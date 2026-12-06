@@ -1,12 +1,12 @@
 
-"""TinyFish Agent REST client with detailed, safe diagnostics."""
+"""TinyFish Agent REST client (official API); keeps credentials local."""
 from __future__ import annotations
 
 import json
 import time
 import urllib.error
-import urllib.request
 import urllib.parse
+import urllib.request
 from typing import Any
 
 
@@ -39,29 +39,6 @@ class TinyFishError(RuntimeError):
     pass
 
 
-def _json_preview(value: Any, limit: int = 1800) -> str:
-    """Return a bounded diagnostic preview without exposing credentials."""
-    try:
-        text = json.dumps(value, ensure_ascii=False, default=str)
-    except Exception:
-        text = str(value)
-
-    if len(text) > limit:
-        return text[:limit] + "... [đã rút gọn]"
-    return text
-
-
-def _error_message(value: Any) -> str:
-    if isinstance(value, dict):
-        return str(
-            value.get("message")
-            or value.get("detail")
-            or value.get("error")
-            or _json_preview(value, 800)
-        )
-    return str(value or "Không có thông tin lỗi")
-
-
 class TinyFishClient:
     def __init__(self, api_key: str, timeout: int = 45):
         if not api_key or not api_key.strip():
@@ -69,6 +46,38 @@ class TinyFishClient:
 
         self.api_key = api_key.strip()
         self.timeout = timeout
+
+    @staticmethod
+    def _json_preview(data: Any, limit: int = 1800) -> str:
+        try:
+            value = json.dumps(
+                data,
+                ensure_ascii=False,
+                default=str,
+            )
+        except Exception:
+            value = str(data)
+
+        if len(value) > limit:
+            return value[:limit] + " ... [đã rút gọn]"
+
+        return value
+
+    @staticmethod
+    def _error_message(result: dict) -> str:
+        error = result.get("error")
+
+        if isinstance(error, dict):
+            return str(
+                error.get("message")
+                or error.get("detail")
+                or error
+            )
+
+        if error:
+            return str(error)
+
+        return "không rõ lỗi"
 
     def _request(
         self,
@@ -78,7 +87,8 @@ class TinyFishClient:
     ) -> dict:
         data = (
             json.dumps(payload).encode("utf-8")
-            if payload is not None else None
+            if payload is not None
+            else None
         )
 
         req = urllib.request.Request(
@@ -94,39 +104,36 @@ class TinyFishClient:
 
         try:
             with urllib.request.urlopen(
-                req, timeout=self.timeout
+                req,
+                timeout=self.timeout,
             ) as response:
-                body = response.read().decode("utf-8", "replace")
+                body = response.read().decode(
+                    "utf-8",
+                    "replace",
+                )
 
                 if not body:
                     return {}
 
-                try:
-                    result = json.loads(body)
-                except json.JSONDecodeError as exc:
-                    raise TinyFishError(
-                        "TinyFish trả về nội dung không phải JSON: "
-                        + body[:800]
-                    ) from exc
+                result = json.loads(body)
 
                 if not isinstance(result, dict):
                     raise TinyFishError(
-                        "Phản hồi TinyFish không phải object JSON: "
-                        + _json_preview(result)
+                        "TinyFish trả về dữ liệu JSON không đúng cấu trúc."
                     )
 
                 return result
 
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(
-                "utf-8", "replace"
+                "utf-8",
+                "replace",
             )[:1000]
 
             if exc.code in (401, 403):
                 raise TinyFishError(
-                    f"TinyFish từ chối API key/quyền truy cập "
-                    f"(HTTP {exc.code}). Kiểm tra key và quyền dịch vụ. "
-                    f"Chi tiết: {detail}"
+                    "TinyFish từ chối API key hoặc quyền truy cập "
+                    f"(HTTP {exc.code}). Hãy kiểm tra key và gói dịch vụ."
                 ) from exc
 
             raise TinyFishError(
@@ -138,24 +145,58 @@ class TinyFishClient:
                 f"Không kết nối được TinyFish: {exc}"
             ) from exc
 
+        except json.JSONDecodeError as exc:
+            raise TinyFishError(
+                "TinyFish trả về dữ liệu không phải JSON hợp lệ."
+            ) from exc
+
     @staticmethod
-    def _decode_result(value: Any) -> dict:
-        if isinstance(value, str):
+    def _parse_result_data(result: dict) -> dict:
+        data = result.get("result") or {}
+
+        if isinstance(data, str):
             try:
-                value = json.loads(value)
+                data = json.loads(data)
             except json.JSONDecodeError as exc:
                 raise TinyFishError(
-                    "Trường result là chuỗi nhưng không phải JSON hợp lệ: "
-                    + value[:1000]
+                    "Kết quả TinyFish không phải JSON hợp lệ: "
+                    + data[:500]
                 ) from exc
 
-        if not isinstance(value, dict):
+        if not isinstance(data, dict):
             raise TinyFishError(
-                "Trường result không phải object JSON. Nhận được: "
-                + _json_preview(value)
+                "Kết quả TinyFish không có cấu trúc object: "
+                + str(type(data).__name__)
             )
 
-        return value
+        return data
+
+    @staticmethod
+    def _page_read_succeeded(page_status: Any) -> bool:
+        """
+        TinyFish có thể trả:
+        - success
+        - success - search results displayed...
+        - completed
+        - ok
+
+        Chấp nhận trạng thái thành công có mô tả đi kèm.
+        """
+        if not isinstance(page_status, str):
+            return False
+
+        status = page_status.strip().lower()
+
+        if not status:
+            return False
+
+        first_word = status.split(maxsplit=1)[0].strip(":-_")
+
+        return first_word in {
+            "success",
+            "completed",
+            "ok",
+        }
 
     def test_connection(self) -> str:
         payload = {
@@ -166,7 +207,9 @@ class TinyFishClient:
             ),
             "output_schema": {
                 "type": "object",
-                "properties": {"title": {"type": "string"}},
+                "properties": {
+                    "title": {"type": "string"},
+                },
                 "required": ["title"],
             },
             "browser_profile": "lite",
@@ -182,18 +225,16 @@ class TinyFishClient:
 
         if status != "COMPLETED":
             raise TinyFishError(
-                "Lượt kiểm tra API không hoàn tất. "
-                f"Status: {status or 'không có'}. "
-                f"Phản hồi: {_json_preview(result)}"
+                "API đã phản hồi nhưng lượt kiểm tra không hoàn tất: "
+                + self._error_message(result)
             )
 
-        data = self._decode_result(result.get("result") or {})
+        data = self._parse_result_data(result)
         title = str(data.get("title", "")).strip()
 
         if not title:
             raise TinyFishError(
-                "API đã nhận yêu cầu nhưng không trả tiêu đề trang thử. "
-                f"Dữ liệu nhận được: {_json_preview(data)}"
+                "API đã nhận yêu cầu nhưng không trả tiêu đề trang kiểm tra."
             )
 
         return title
@@ -211,7 +252,7 @@ class TinyFishClient:
                 "Từ khóa tìm kiếm không được để trống"
             )
 
-        max_products = max(1, min(int(max_products), 10))
+        max_products = max(1, min(int(max_products), 50))
 
         goal = (
             f"Mở trang tìm kiếm Lazada Việt Nam cho từ khóa {query!r}. "
@@ -219,8 +260,8 @@ class TinyFishClient:
             "lấy tên, giá hiện tại, giá gốc nếu hiển thị, "
             "mức giảm nếu hiển thị và URL sản phẩm. "
             "Không mua hàng, không thêm giỏ, không gửi biểu mẫu. "
-            "Nếu CAPTCHA, xác minh hoặc chặn truy cập thì dừng và "
-            "ghi rõ trạng thái; không tìm cách vượt qua."
+            "Nếu CAPTCHA, xác minh hoặc chặn truy cập thì dừng "
+            "và mô tả trạng thái; không vượt qua."
         )
 
         payload: dict[str, Any] = {
@@ -249,71 +290,71 @@ class TinyFishClient:
 
         if not run_id:
             raise TinyFishError(
-                "TinyFish không trả run_id. "
-                f"Phản hồi: {_json_preview(queued)}"
+                "TinyFish không trả run_id: "
+                + self._json_preview(queued)
             )
 
         deadline = time.monotonic() + 240
 
         while time.monotonic() < deadline:
             result = self._request(
-                BASE + "/runs/" + urllib.parse.quote(str(run_id), safe=""),
+                BASE + "/runs/" + str(run_id)
             )
 
-            status = str(result.get("status", "")).upper()
+            status = str(
+                result.get("status", "")
+            ).upper()
 
             if status == "COMPLETED":
-                data = self._decode_result(
-                    result.get("result") or {}
-                )
+                data = self._parse_result_data(result)
 
-                page_status = str(
-                    data.get("page_status", "")
-                ).strip().lower()
+                page_status = data.get("page_status", "")
 
-                if page_status not in (
-                    "success", "completed", "ok"
-                ):
+                # FIX: chấp nhận "success - mô tả..." thay vì
+                # chỉ chấp nhận đúng chuỗi "success".
+                if not self._page_read_succeeded(page_status):
+                    fields = list(data.keys())
+
                     raise TinyFishError(
-                        "TinyFish hoàn tất lượt chạy nhưng "
-                        "không xác nhận đọc trang thành công.\n"
+                        "TinyFish hoàn tất lượt chạy nhưng không "
+                        "xác nhận đọc trang thành công.\n"
                         f"Run ID: {run_id}\n"
-                        f"Page status: {page_status or 'không có'}\n"
-                        f"Các trường nhận được: {list(data.keys())}\n"
-                        f"Dữ liệu phản hồi: {_json_preview(data)}"
+                        f"Page status: {page_status or 'không rõ'}\n"
+                        f"Các trường nhận được: {fields}\n"
+                        "Dữ liệu phản hồi: "
+                        + self._json_preview(data)
                     )
 
                 products = data.get("products")
 
                 if not isinstance(products, list):
                     raise TinyFishError(
-                        "TinyFish không trả danh sách products dạng list.\n"
-                        f"Dữ liệu phản hồi: {_json_preview(data)}"
-                    )
-
-                if not products:
-                    raise TinyFishError(
-                        "TinyFish đọc trang nhưng không tìm thấy sản phẩm.\n"
+                        "Lazada đã mở thành công nhưng TinyFish "
+                        "không trả danh sách products.\n"
                         f"Run ID: {run_id}\n"
-                        f"Dữ liệu phản hồi: {_json_preview(data)}"
+                        "Dữ liệu phản hồi: "
+                        + self._json_preview(data)
                     )
 
-                return products[:max_products]
+                # Chỉ giữ các phần tử sản phẩm dạng object.
+                valid_products = [
+                    item
+                    for item in products
+                    if isinstance(item, dict)
+                ]
+
+                return valid_products[:max_products]
 
             if status in ("FAILED", "CANCELLED"):
-                error = _error_message(result.get("error"))
-
                 raise TinyFishError(
-                    f"Lượt quét TinyFish {status}.\n"
-                    f"Run ID: {run_id}\n"
-                    f"Nguyên nhân: {error}\n"
-                    f"Phản hồi: {_json_preview(result)}"
+                    f"Lượt quét TinyFish {status}: "
+                    + self._error_message(result)
+                    + f"\nRun ID: {run_id}"
                 )
 
             time.sleep(3)
 
         raise TinyFishError(
-            "Quá thời gian chờ TinyFish (240 giây).\n"
-            f"Run ID: {run_id}\n"
-            f"Trạng thái cuối chưa nhận được: {status or 'không rõ'}"
+            "Quá thời gian chờ TinyFish (240 giây). "
+            f"Run ID: {run_id}. Hãy thử lại sau."
         )
