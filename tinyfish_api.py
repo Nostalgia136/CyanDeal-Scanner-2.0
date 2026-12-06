@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -144,16 +145,61 @@ class TinyFishClient:
 
         status = page_status.strip().lower()
 
-        # Loại bỏ thẻ và ký hiệu định dạng thừa.
-        status = status.replace("</page_status>", "")
-        status = status.replace("<page_status>", "")
-        status = status.strip().lstrip("> \t\r\n").strip()
+        # Loại bỏ thẻ HTML/XML nếu TinyFish trả về kèm định dạng.
+        status = re.sub(r"<[^>]*>", " ", status)
+
+        # Chuẩn hóa khoảng trắng và ký hiệu thừa.
+        status = status.replace(">>", " ")
+        status = " ".join(status.split()).strip()
 
         if not status:
             return False
 
+        # Những dấu hiệu thất bại rõ ràng phải được ưu tiên.
+        failure_phrases = (
+            "captcha detected",
+            "captcha required",
+            "verification required",
+            "access denied",
+            "access blocked",
+            "blocked by",
+            "unable to access",
+            "could not access",
+            "failed to load",
+            "failed to read",
+            "page did not load",
+            "not accessible",
+            "access was blocked",
+        )
+
+        if any(phrase in status for phrase in failure_phrases):
+            return False
+
+        # Chấp nhận các cách TinyFish diễn đạt thành công.
+        success_phrases = (
+            "loaded successfully",
+            "load successfully",
+            "loaded without captcha",
+            "loaded without blocking",
+            "page loaded",
+            "page opened successfully",
+            "successfully loaded",
+            "successfully opened",
+            "search results displayed",
+            "search results page",
+            "read successfully",
+            "successfully read",
+            "no captcha",
+            "no access block",
+            "no blocking",
+        )
+
+        if any(phrase in status for phrase in success_phrases):
+            return True
+
+        # Hỗ trợ các định dạng trạng thái ngắn trước đây.
         first_word = status.split(maxsplit=1)[0]
-        first_word = first_word.strip(" :-_\t\r\n")
+        first_word = first_word.strip(" :-_\t\r\n>")
 
         return first_word in {
             "success",
