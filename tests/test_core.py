@@ -47,7 +47,7 @@ class CoreTests(unittest.TestCase):
    item=PriceItem("lazada","same","Item","https://example.test",100)
    results,_=run_marketplaces({"lazada":lambda:[item,item,item,item]},e,min_drop_ratio=.4,cooldown_hours=6,max_alerts=5)
    self.assertEqual(results[0].products_seen,1)
-   with e._db() as db:
+   with e._connection() as db:
     self.assertEqual(db.execute("SELECT COUNT(*) FROM prices").fetchone()[0],1)
 
  def test_alert_limit_and_min_price(self):
