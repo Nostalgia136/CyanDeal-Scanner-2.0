@@ -47,38 +47,6 @@ class TinyFishClient:
         self.api_key = api_key.strip()
         self.timeout = timeout
 
-    @staticmethod
-    def _json_preview(data: Any, limit: int = 1800) -> str:
-        try:
-            value = json.dumps(
-                data,
-                ensure_ascii=False,
-                default=str,
-            )
-        except Exception:
-            value = str(data)
-
-        if len(value) > limit:
-            return value[:limit] + " ... [đã rút gọn]"
-
-        return value
-
-    @staticmethod
-    def _error_message(result: dict) -> str:
-        error = result.get("error")
-
-        if isinstance(error, dict):
-            return str(
-                error.get("message")
-                or error.get("detail")
-                or error
-            )
-
-        if error:
-            return str(error)
-
-        return "không rõ lỗi"
-
     def _request(
         self,
         url: str,
@@ -132,8 +100,8 @@ class TinyFishClient:
 
             if exc.code in (401, 403):
                 raise TinyFishError(
-                    "TinyFish từ chối API key hoặc quyền truy cập "
-                    f"(HTTP {exc.code}). Hãy kiểm tra key và gói dịch vụ."
+                    "TinyFish từ chối API key/quyền truy cập "
+                    f"(HTTP {exc.code}). Kiểm tra key và gói dịch vụ."
                 ) from exc
 
             raise TinyFishError(
@@ -159,44 +127,69 @@ class TinyFishClient:
                 data = json.loads(data)
             except json.JSONDecodeError as exc:
                 raise TinyFishError(
-                    "Kết quả TinyFish không phải JSON hợp lệ: "
-                    + data[:500]
+                    "Kết quả TinyFish không đúng định dạng JSON."
                 ) from exc
 
         if not isinstance(data, dict):
             raise TinyFishError(
-                "Kết quả TinyFish không có cấu trúc object: "
-                + str(type(data).__name__)
+                "Kết quả TinyFish không có cấu trúc object."
             )
 
         return data
 
     @staticmethod
     def _page_read_succeeded(page_status: Any) -> bool:
-        """
-        TinyFish có thể trả:
-        - success
-        - success - search results displayed...
-        - completed
-        - ok
-
-        Chấp nhận trạng thái thành công có mô tả đi kèm.
-        """
         if not isinstance(page_status, str):
             return False
 
         status = page_status.strip().lower()
 
+        # Loại bỏ thẻ và ký hiệu định dạng thừa.
+        status = status.replace("</page_status>", "")
+        status = status.replace("<page_status>", "")
+        status = status.strip().lstrip("> \t\r\n").strip()
+
         if not status:
             return False
 
-        first_word = status.split(maxsplit=1)[0].strip(":-_")
+        first_word = status.split(maxsplit=1)[0]
+        first_word = first_word.strip(" :-_\t\r\n")
 
         return first_word in {
             "success",
+            "successful",
             "completed",
             "ok",
         }
+
+    @staticmethod
+    def _error_message(result: dict) -> str:
+        error = result.get("error")
+
+        if isinstance(error, dict):
+            return str(
+                error.get("message")
+                or error.get("detail")
+                or error
+            )
+
+        return str(error or "không rõ lỗi")
+
+    @staticmethod
+    def _preview(data: Any, limit: int = 1800) -> str:
+        try:
+            result = json.dumps(
+                data,
+                ensure_ascii=False,
+                default=str,
+            )
+        except Exception:
+            result = str(data)
+
+        if len(result) > limit:
+            return result[:limit] + " ... [đã rút gọn]"
+
+        return result
 
     def test_connection(self) -> str:
         payload = {
@@ -261,7 +254,7 @@ class TinyFishClient:
             "mức giảm nếu hiển thị và URL sản phẩm. "
             "Không mua hàng, không thêm giỏ, không gửi biểu mẫu. "
             "Nếu CAPTCHA, xác minh hoặc chặn truy cập thì dừng "
-            "và mô tả trạng thái; không vượt qua."
+            "và báo trạng thái; không vượt qua."
         )
 
         payload: dict[str, Any] = {
@@ -291,7 +284,7 @@ class TinyFishClient:
         if not run_id:
             raise TinyFishError(
                 "TinyFish không trả run_id: "
-                + self._json_preview(queued)
+                + self._preview(queued)
             )
 
         deadline = time.monotonic() + 240
@@ -307,22 +300,17 @@ class TinyFishClient:
 
             if status == "COMPLETED":
                 data = self._parse_result_data(result)
-
                 page_status = data.get("page_status", "")
 
-                # FIX: chấp nhận "success - mô tả..." thay vì
-                # chỉ chấp nhận đúng chuỗi "success".
                 if not self._page_read_succeeded(page_status):
-                    fields = list(data.keys())
-
                     raise TinyFishError(
                         "TinyFish hoàn tất lượt chạy nhưng không "
                         "xác nhận đọc trang thành công.\n"
                         f"Run ID: {run_id}\n"
                         f"Page status: {page_status or 'không rõ'}\n"
-                        f"Các trường nhận được: {fields}\n"
+                        f"Các trường nhận được: {list(data.keys())}\n"
                         "Dữ liệu phản hồi: "
-                        + self._json_preview(data)
+                        + self._preview(data)
                     )
 
                 products = data.get("products")
@@ -330,20 +318,17 @@ class TinyFishClient:
                 if not isinstance(products, list):
                     raise TinyFishError(
                         "Lazada đã mở thành công nhưng TinyFish "
-                        "không trả danh sách products.\n"
+                        "không trả danh sách sản phẩm.\n"
                         f"Run ID: {run_id}\n"
                         "Dữ liệu phản hồi: "
-                        + self._json_preview(data)
+                        + self._preview(data)
                     )
 
-                # Chỉ giữ các phần tử sản phẩm dạng object.
-                valid_products = [
+                return [
                     item
                     for item in products
                     if isinstance(item, dict)
-                ]
-
-                return valid_products[:max_products]
+                ][:max_products]
 
             if status in ("FAILED", "CANCELLED"):
                 raise TinyFishError(
