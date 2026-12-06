@@ -22,6 +22,7 @@ class PriceItem:
 class PriceEngine:
     def __init__(self, db_path: str | Path = "history.db"):
         self.db_path = str(db_path)
+
         with self._connection() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS prices "
@@ -62,6 +63,7 @@ class PriceEngine:
             return None
 
         now = time.time()
+
         with self._connection() as db:
             previous = db.execute(
                 "SELECT price FROM prices WHERE market=? AND pid=? "
@@ -83,13 +85,13 @@ class PriceEngine:
                 ),
             )
 
-            # First three observations establish a baseline.
-            if len(baseline_prices) < 3:
+            # Require at least two previous observations for a more reliable baseline.
+            if len(baseline_prices) < 2:
                 return None
 
             baseline = int(statistics.median(baseline_prices))
 
-            if item.price >= baseline:
+            if baseline <= 0 or item.price >= baseline:
                 return None
 
             drop = (baseline - item.price) / baseline
