@@ -51,6 +51,42 @@ class PriceEngine:
         finally:
             db.close()
 
+    def get_reference(
+        self,
+        marketplace: str,
+        product_id: str,
+        limit: int = 10,
+    ) -> int | None:
+        """
+        Return the median of up to the latest 10 recorded prices.
+
+        At least two historical observations are required.
+        This method only reads history and never records a new price.
+        """
+        if not marketplace or not product_id:
+            return None
+
+        limit = max(2, min(int(limit), 50))
+
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT price FROM prices "
+                "WHERE market=? AND pid=? "
+                "ORDER BY seen DESC LIMIT ?",
+                (marketplace, product_id, limit),
+            ).fetchall()
+
+        prices = [
+            int(row[0])
+            for row in rows
+            if row[0] is not None and int(row[0]) > 0
+        ]
+
+        if len(prices) < 2:
+            return None
+
+        return int(statistics.median(prices))
+
     def record(
         self,
         item: PriceItem,
@@ -85,7 +121,7 @@ class PriceEngine:
                 ),
             )
 
-            # Require at least two previous observations for a more reliable baseline.
+            # Require at least two previous observations for a reliable baseline.
             if len(baseline_prices) < 2:
                 return None
 
