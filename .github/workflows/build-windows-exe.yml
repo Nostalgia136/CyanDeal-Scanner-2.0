@@ -1,0 +1,58 @@
+
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '**.py'
+      - 'requirements.txt'
+      - 'build_windows.bat'
+      - '.github/workflows/build-windows-exe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller
+          if (Test-Path requirements.txt) { python -m pip install -r requirements.txt }
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Compile Python files
+        run: python -m py_compile app_paths.py config_store.py desktop_app.py feed_loader.py main.py marketplace_runner.py page_diagnostics.py price_engine.py secret_store.py telegram_sender.py tinyfish_api.py tinyfish_import.py
+
+      - name: Build Windows executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name CyanDealScanner desktop_app.py
+
+      - name: Verify executable exists
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'dist/CyanDealScanner.exe')) { throw 'EXE was not generated' }
+          Get-Item 'dist/CyanDealScanner.exe' | Format-List Name,Length,FullName
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyanDealScanner-Windows-x64
+          path: dist/CyanDealScanner.exe
+          if-no-files-found: error
+          retention-days: 14
