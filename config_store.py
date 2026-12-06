@@ -1,0 +1,57 @@
+"""Validated local configuration; secrets are never written into sample files."""
+from __future__ import annotations
+import json
+from pathlib import Path
+from typing import Any
+
+DEFAULTS: dict[str, Any] = {
+    "bot_token": "", "chat_id": "", "min_price": 10000,
+    "deep_ratio": 0.6, "error_ratio": 0.8, "interval_min": 15,
+    "cooldown_hours": 6, "max_alert_per_scan": 15,
+    "headless": False, "use_browser": True, "list_alerts": False,
+    "config_ver": 4, "marketplaces": ["shopee", "lazada"]
+}
+
+def load_config(path: str | Path = "config.json") -> dict[str, Any]:
+    p = Path(path)
+    data = dict(DEFAULTS)
+    if p.exists():
+        try:
+            incoming = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(incoming, dict):
+                raise ValueError("config.json phải là một object JSON")
+            data.update(incoming)
+        except (json.JSONDecodeError, OSError) as exc:
+            raise ValueError(f"Không đọc được cấu hình: {exc}") from exc
+    _validate(data)
+    data["config_ver"] = 4
+    return data
+
+def save_config(config: dict[str, Any], path: str | Path = "config.json") -> None:
+    _validate(config)
+    safe = dict(config)
+    # Credentials belong in Windows DPAPI storage, never plain JSON.
+    safe.pop("tinyfish_api_key", None)
+    safe.pop("bot_token", None)
+    safe["config_ver"] = 4
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(safe, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def _validate(c: dict[str, Any]) -> None:
+    for key in ("min_price", "interval_min", "cooldown_hours", "max_alert_per_scan"):
+        if not isinstance(c.get(key), (int, float)) or isinstance(c.get(key), bool) or c[key] < 0:
+            raise ValueError(f"Cấu hình {key} phải là số không âm")
+    for key in ("deep_ratio", "error_ratio"):
+        if not isinstance(c.get(key), (int, float)) or not 0 <= c[key] <= 1:
+            raise ValueError(f"Cấu hình {key} phải nằm trong khoảng 0..1")
+    markets = c.get("marketplaces", ["shopee", "lazada"])
+    if not isinstance(markets, list) or not markets:
+        raise ValueError("marketplaces phải là danh sách không rỗng")
+    if any(not isinstance(m, str) or m not in ("shopee", "lazada") for m in markets):
+        raise ValueError("marketplaces chỉ nhận shopee và lazada")
+    if len(markets) != len(set(markets)):
+        raise ValueError("marketplaces không được chứa mục trùng")
+    for key in ("bot_token", "chat_id"):
+        if not isinstance(c.get(key, ""), (str, int)):
+            raise ValueError(f"{key} phải là chuỗi")

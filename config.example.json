@@ -1,0 +1,18 @@
+{
+  "bot_token": "",
+  "chat_id": "",
+  "min_price": 10000,
+  "deep_ratio": 0.4,
+  "error_ratio": 0.2,
+  "interval_min": 15,
+  "cooldown_hours": 6,
+  "max_alert_per_scan": 15,
+  "headless": false,
+  "use_browser": true,
+  "list_alerts": false,
+  "config_ver": 3,
+  "marketplaces": [
+    "shopee",
+    "lazada"
+  ]
+}
