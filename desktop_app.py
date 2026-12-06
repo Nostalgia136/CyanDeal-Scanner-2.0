@@ -65,7 +65,6 @@ class CyanDealApp:
             if not self.telegram_secret_path.exists():
                 save_secret(legacy_token, self.telegram_secret_path)
 
-            # Remove any legacy plaintext Telegram token from config.json.
             save_config(self.cfg, self.config_path)
 
         self.cfg["bot_token"] = load_secret(self.telegram_secret_path)
@@ -73,11 +72,9 @@ class CyanDealApp:
         legacy_key = str(self.cfg.pop("tinyfish_api_key", "") or "")
 
         if legacy_key:
-            # One-time migration from older plaintext config to Windows DPAPI.
             if not self.secret_path.exists():
                 save_secret(legacy_key, self.secret_path)
 
-            # Remove any legacy plaintext copy even when a DPAPI secret already exists.
             save_config(self.cfg, self.config_path)
 
         stored_key = load_secret(self.secret_path)
@@ -340,25 +337,13 @@ class CyanDealApp:
             height=8
         )
 
-        self.product_table.heading(
-            "title", text="Tên sản phẩm"
-        )
-        self.product_table.heading(
-            "price", text="Giá"
-        )
-        self.product_table.heading(
-            "url", text="Đường dẫn"
-        )
+        self.product_table.heading("title", text="Tên sản phẩm")
+        self.product_table.heading("price", text="Giá")
+        self.product_table.heading("url", text="Đường dẫn")
 
-        self.product_table.column(
-            "title", width=350, anchor="w"
-        )
-        self.product_table.column(
-            "price", width=110, anchor="e"
-        )
-        self.product_table.column(
-            "url", width=250, anchor="w"
-        )
+        self.product_table.column("title", width=350, anchor="w")
+        self.product_table.column("price", width=110, anchor="e")
+        self.product_table.column("url", width=250, anchor="w")
 
         scrollbar = ttk.Scrollbar(
             products_box,
@@ -961,10 +946,12 @@ class CyanDealApp:
                         f"{alert['url']}"
                     )
 
+                    # Gửi URL riêng để Telegram tạo nút MUA NGAY có thể bấm.
                     send_message(
                         self.cfg["bot_token"],
                         self.cfg["chat_id"],
-                        message
+                        message,
+                        url=alert.get("url", "")
                     )
 
                     self.root.after(
