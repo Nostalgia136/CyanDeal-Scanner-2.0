@@ -1,13 +1,14 @@
 
-"""Simple Vietnamese desktop setup and control panel for CyanDeal Scanner."""
+"""CyanDeal Scanner 2.0 - Vietnamese desktop control panel."""
 from __future__ import annotations
 
 import json
-import logging
 import threading
 import time
 import sys
+import webbrowser
 from pathlib import Path
+from urllib.parse import urlparse
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
@@ -50,8 +51,8 @@ class CyanDealApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("CyanDeal Scanner 2.0")
-        root.geometry("900x800")
-        root.minsize(680, 560)
+        root.geometry("900x820")
+        root.minsize(680, 600)
 
         self.config_path = DATA_DIR / "config.json"
         self.cfg = load_config(self.config_path)
@@ -64,7 +65,6 @@ class CyanDealApp:
         if legacy_token:
             if not self.telegram_secret_path.exists():
                 save_secret(legacy_token, self.telegram_secret_path)
-
             save_config(self.cfg, self.config_path)
 
         self.cfg["bot_token"] = load_secret(self.telegram_secret_path)
@@ -74,12 +74,12 @@ class CyanDealApp:
         if legacy_key:
             if not self.secret_path.exists():
                 save_secret(legacy_key, self.secret_path)
-
             save_config(self.cfg, self.config_path)
 
         stored_key = load_secret(self.secret_path)
 
         self.running = False
+        self.stop_event = threading.Event()
         self.worker = None
 
         self.feed_path = tk.StringVar(
@@ -107,20 +107,23 @@ class CyanDealApp:
         )
 
         self.status = tk.StringVar(
-            value="Chưa chạy. Hãy cấu hình Telegram và chọn nguồn dữ liệu."
+            value="Sẵn sàng. Hãy kiểm tra cấu hình rồi bấm BẮT ĐẦU QUÉT."
         )
+        self.product_count = tk.StringVar(value="0 sản phẩm")
+        self.scan_button_text = tk.StringVar(value="▶ BẮT ĐẦU QUÉT")
 
         self._build()
 
-    def _build(self):
-        pad = {"padx": 12, "pady": 6}
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
-        title = ttk.Label(
+    def _build(self):
+        pad = {"padx": 12, "pady": 5}
+
+        ttk.Label(
             self.root,
             text="CyanDeal Scanner 2.0",
             font=("Segoe UI", 18, "bold")
-        )
-        title.pack(anchor="w", padx=16, pady=(14, 2))
+        ).pack(anchor="w", padx=16, pady=(12, 2))
 
         ttk.Label(
             self.root,
@@ -131,7 +134,7 @@ class CyanDealApp:
         # 1. Telegram
         box = ttk.LabelFrame(
             self.root,
-            text="1. Kết nối Telegram (nhập trên máy anh, không gửi cho Bé)"
+            text="1. Kết nối Telegram"
         )
         box.pack(fill="x", **pad)
 
@@ -203,7 +206,7 @@ class CyanDealApp:
 
         ttk.Label(
             live,
-            text="TinyFish API Key (nhập tại máy anh)"
+            text="TinyFish API Key"
         ).grid(row=0, column=0, sticky="w", **pad)
 
         ttk.Entry(
@@ -241,8 +244,8 @@ class CyanDealApp:
         ttk.Label(
             live,
             text=(
-                "Cần API key TinyFish riêng; không dùng được kết nối "
-                "plugin ChatGPT thay cho API key. Không dán key vào chat."
+                "Cần API key TinyFish riêng. Không dán key vào chat. "
+                "Nếu gặp CAPTCHA hoặc chặn truy cập, ứng dụng sẽ báo lỗi."
             ),
             foreground="#8a4b08",
             wraplength=680
@@ -287,39 +290,63 @@ class CyanDealApp:
             rules,
             text=(
                 "Mặc định: giảm sâu 60%, nghi vấn lỗi giá 80%. "
-                "Cần ít nhất 3 lần ghi nhận trước khi cảnh báo."
+                "Cần ít nhất 2 lần ghi nhận trước đó để so sánh giá."
             ),
             foreground="#555"
         ).grid(
             row=2, column=0, columnspan=4, sticky="w", **pad
         )
 
-        # Controls
-        controls = ttk.Frame(self.root)
+        # 5. Main controls and live status
+        controls = ttk.LabelFrame(
+            self.root,
+            text="5. Điều khiển quét"
+        )
         controls.pack(fill="x", **pad)
 
+        control_row = ttk.Frame(controls)
+        control_row.pack(fill="x", padx=10, pady=8)
+
+        self.scan_button = ttk.Button(
+            control_row,
+            textvariable=self.scan_button_text,
+            command=self.toggle_scan
+        )
+        self.scan_button.pack(side="left", padx=5)
+
         ttk.Button(
-            controls,
+            control_row,
             text="Kiểm tra file dữ liệu",
             command=self.check_feed
         ).pack(side="left", padx=5)
 
-        ttk.Button(
+        self.progress = ttk.Progressbar(
             controls,
-            text="Bắt đầu theo dõi",
-            command=self.start
-        ).pack(side="left", padx=5)
+            mode="indeterminate",
+            length=400
+        )
+        self.progress.pack(fill="x", padx=15, pady=(3, 8))
 
-        ttk.Button(
-            controls,
-            text="Dừng",
-            command=self.stop
-        ).pack(side="left", padx=5)
+        status_frame = ttk.Frame(controls)
+        status_frame.pack(fill="x", padx=12, pady=(0, 8))
 
-        # 5. Product list
+        ttk.Label(
+            status_frame,
+            textvariable=self.status,
+            foreground="#174a75",
+            wraplength=650
+        ).pack(side="left", fill="x", expand=True)
+
+        ttk.Label(
+            status_frame,
+            textvariable=self.product_count,
+            font=("Segoe UI", 10, "bold")
+        ).pack(side="right", padx=8)
+
+        # 6. Product list
         products_box = ttk.LabelFrame(
             self.root,
-            text="5. Danh sách sản phẩm tìm được"
+            text="6. Danh sách sản phẩm tìm được (nhấp đúp để mở link)"
         )
         products_box.pack(
             fill="both",
@@ -328,22 +355,24 @@ class CyanDealApp:
             pady=6
         )
 
-        columns = ("title", "price", "url")
+        columns = ("market", "title", "price", "url")
 
         self.product_table = ttk.Treeview(
             products_box,
             columns=columns,
             show="headings",
-            height=8
+            height=7
         )
 
+        self.product_table.heading("market", text="Sàn")
         self.product_table.heading("title", text="Tên sản phẩm")
         self.product_table.heading("price", text="Giá")
         self.product_table.heading("url", text="Đường dẫn")
 
-        self.product_table.column("title", width=350, anchor="w")
+        self.product_table.column("market", width=75, anchor="center")
+        self.product_table.column("title", width=300, anchor="w")
         self.product_table.column("price", width=110, anchor="e")
-        self.product_table.column("url", width=250, anchor="w")
+        self.product_table.column("url", width=280, anchor="w")
 
         scrollbar = ttk.Scrollbar(
             products_box,
@@ -360,24 +389,27 @@ class CyanDealApp:
             fill="both",
             expand=True
         )
-        scrollbar.pack(
-            side="right",
-            fill="y"
+        scrollbar.pack(side="right", fill="y")
+
+        self.product_table.bind(
+            "<Double-1>",
+            self.open_selected_product
         )
 
-        ttk.Label(
+        # 7. Log
+        log_box = ttk.LabelFrame(
             self.root,
-            textvariable=self.status,
-            wraplength=850,
-            foreground="#174a75"
-        ).pack(
-            anchor="w",
-            padx=18,
+            text="7. Nhật ký hoạt động"
+        )
+        log_box.pack(
+            fill="both",
+            expand=True,
+            padx=12,
             pady=6
         )
 
         self.log = tk.Text(
-            self.root,
+            log_box,
             height=7,
             wrap="word",
             state="disabled"
@@ -385,14 +417,29 @@ class CyanDealApp:
         self.log.pack(
             fill="both",
             expand=True,
-            padx=16,
-            pady=(4, 14)
+            padx=8,
+            pady=8
         )
 
+        self._log("CyanDeal đã khởi động.")
         self._log(
-            "Lưu ý: đăng nhập Shopee/Lazada chỉ dùng khi có tích hợp "
-            "nguồn dữ liệu được cấp quyền; không nhập mật khẩu vào ứng dụng này."
+            "Lưu ý: TinyFish hiện quét Lazada tự động. "
+            "Shopee chỉ đọc được khi có nguồn feed phù hợp."
         )
+
+    # ---------------------------------------------------------
+    # Safe UI helpers
+    # ---------------------------------------------------------
+
+    def _post(self, callback, *args):
+        """Schedule a GUI update from a worker thread."""
+        try:
+            self.root.after(0, callback, *args)
+        except (tk.TclError, RuntimeError):
+            pass
+
+    def _set_status(self, message: str):
+        self.status.set(message)
 
     def _log(self, text: str):
         self.log.configure(state="normal")
@@ -409,10 +456,7 @@ class CyanDealApp:
 
         for marketplace, products in data.items():
             for product in products:
-                title = str(
-                    product.get("title", "Không có tên")
-                )
-
+                title = str(product.get("title", "Không có tên"))
                 price = product.get("price", 0)
                 url = str(product.get("url", ""))
 
@@ -424,14 +468,44 @@ class CyanDealApp:
                 self.product_table.insert(
                     "",
                     "end",
-                    values=(title, price_text, url)
+                    values=(
+                        marketplace.upper(),
+                        title,
+                        price_text,
+                        url
+                    )
                 )
-
                 count += 1
 
-        self.status.set(
-            f"Đang hiển thị {count} sản phẩm."
-        )
+        self.product_count.set(f"{count} sản phẩm")
+
+    def open_selected_product(self, _event=None):
+        """Open the selected product URL in the default browser."""
+        selected = self.product_table.selection()
+
+        if not selected:
+            return
+
+        values = self.product_table.item(selected[0], "values")
+
+        if len(values) < 4:
+            return
+
+        url = str(values[3]).strip()
+        parsed = urlparse(url)
+
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            messagebox.showwarning(
+                "Link không hợp lệ",
+                "Sản phẩm này không có đường dẫn HTTP/HTTPS hợp lệ."
+            )
+            return
+
+        webbrowser.open(url)
+
+    # ---------------------------------------------------------
+    # Configuration
+    # ---------------------------------------------------------
 
     def _save(self):
         try:
@@ -492,12 +566,9 @@ class CyanDealApp:
             )
 
             self.status.set(
-                "Telegram kết nối thành công. Anh đã nhận tin nhắn thử."
+                "Telegram kết nối thành công. Đã nhận tin nhắn thử."
             )
-
-            self._log(
-                "Đã gửi tin nhắn thử Telegram thành công."
-            )
+            self._log("Đã gửi tin nhắn thử Telegram thành công.")
 
             messagebox.showinfo(
                 "Thành công",
@@ -506,10 +577,11 @@ class CyanDealApp:
 
         except Exception as exc:
             self._log(f"Telegram lỗi: {exc}")
-            messagebox.showerror(
-                "Không gửi được",
-                str(exc)
-            )
+            messagebox.showerror("Không gửi được", str(exc))
+
+    # ---------------------------------------------------------
+    # Feed and TinyFish
+    # ---------------------------------------------------------
 
     def choose_feed(self):
         path = filedialog.askopenfilename(
@@ -549,12 +621,13 @@ class CyanDealApp:
             )
 
             converted = convert_result(source, market)
+            market = market.lower()
 
             output = DATA_DIR / "products_tinyfish.json"
 
             output.write_text(
                 json.dumps(
-                    {market.lower(): converted[market.lower()]},
+                    {market: converted[market]},
                     ensure_ascii=False,
                     indent=2
                 ),
@@ -562,17 +635,12 @@ class CyanDealApp:
             )
 
             self.feed_path.set(str(output))
-
-            self._show_products({
-                market.lower(): converted[market.lower()]
-            })
+            self._show_products({market: converted[market]})
 
             info = converted["_import_info"]
-
             self.status.set(
                 f"Đã nhập {info['imported']} sản phẩm TinyFish vào feed."
             )
-
             self._log(self.status.get())
 
             for warning in info["skipped"]:
@@ -582,8 +650,7 @@ class CyanDealApp:
                 "Nhập TinyFish thành công",
                 (
                     f"Đã nhập {info['imported']} sản phẩm. "
-                    "File đã được chọn làm nguồn dữ liệu. "
-                    "Kiểm tra file trước khi bắt đầu theo dõi."
+                    "File đã được chọn làm nguồn dữ liệu."
                 )
             )
 
@@ -600,14 +667,13 @@ class CyanDealApp:
         if not self.cfg.get("tinyfish_api_key"):
             messagebox.showwarning(
                 "Thiếu API key",
-                "Anh nhập TinyFish API key tại máy này trước nhé. Không gửi key qua chat."
+                "Anh nhập TinyFish API key tại máy này trước nhé."
             )
             return
 
         self.status.set("Đang kiểm tra API TinyFish…")
-        self._log(
-            "Đang kiểm tra API key bằng một lượt đọc trang thử an toàn."
-        )
+        self.progress.start(10)
+        self._log("Đang kiểm tra API TinyFish.")
 
         def worker():
             try:
@@ -616,51 +682,48 @@ class CyanDealApp:
                     timeout=60
                 ).test_connection()
 
-                self.root.after(
-                    0,
-                    self.status.set,
-                    "TinyFish API hoạt động. Đọc được trang thử: " + title
+                self._post(
+                    self._set_status,
+                    "TinyFish API hoạt động. Đọc được: " + title
                 )
-
-                self.root.after(
-                    0,
+                self._post(
                     self._log,
-                    "Kiểm tra API thành công; xác thực và nhận kết quả đọc trang đều hoạt động."
+                    "Kiểm tra API TinyFish thành công."
                 )
-
-                self.root.after(
-                    0,
+                self._post(
                     messagebox.showinfo,
                     "Kết nối thành công",
                     "TinyFish API hoạt động. Đã đọc được trang thử: " + title
                 )
 
             except Exception as exc:
-                self.root.after(
-                    0,
-                    self.status.set,
+                self._post(
+                    self._set_status,
                     "Kiểm tra TinyFish API thất bại."
                 )
-
-                self.root.after(
-                    0,
+                self._post(
                     self._log,
                     "Kiểm tra TinyFish API: " + str(exc)
                 )
-
-                self.root.after(
-                    0,
+                self._post(
                     messagebox.showerror,
                     "Kiểm tra API thất bại",
                     str(exc)
                 )
 
-        threading.Thread(
-            target=worker,
-            daemon=True
-        ).start()
+            finally:
+                self._post(self.progress.stop)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def live_lazada_test(self):
+        if self.running:
+            messagebox.showwarning(
+                "Đang theo dõi",
+                "Anh hãy dừng lượt theo dõi trước khi chạy thử riêng."
+            )
+            return
+
         if not self._save():
             return
 
@@ -669,23 +732,17 @@ class CyanDealApp:
         if not self.cfg.get("tinyfish_api_key"):
             messagebox.showwarning(
                 "Thiếu API key",
-                "Anh cần nhập TinyFish API key lấy từ TinyFish Console. Không gửi key qua chat."
+                "Anh cần nhập TinyFish API key tại máy này."
             )
             return
 
-        self.status.set(
-            "Đang yêu cầu TinyFish quét Lazada…"
-        )
-
-        self._log(
-            "Bắt đầu quét Lazada trực tiếp qua TinyFish API."
-        )
+        self.status.set("Đang kết nối TinyFish và quét Lazada…")
+        self.progress.start(10)
+        self._log(f"Bắt đầu quét thử Lazada với từ khóa: {query}")
 
         def worker():
             try:
-                client = TinyFishClient(
-                    self.cfg["tinyfish_api_key"]
-                )
+                client = TinyFishClient(self.cfg["tinyfish_api_key"])
 
                 products = client.search_products(
                     query,
@@ -709,61 +766,44 @@ class CyanDealApp:
                     encoding="utf-8"
                 )
 
-                self.root.after(
-                    0,
-                    self.feed_path.set,
-                    str(output)
-                )
-
-                self.root.after(
-                    0,
+                self._post(self.feed_path.set, str(output))
+                self._post(
                     self._show_products,
                     {"lazada": converted["lazada"]}
                 )
 
-                self.root.after(
-                    0,
-                    self.status.set,
-                    f"Quét Lazada thành công: {len(converted['lazada'])} sản phẩm."
+                self._post(
+                    self._set_status,
+                    f"Quét thử thành công: {len(converted['lazada'])} sản phẩm Lazada."
                 )
-
-                self.root.after(
-                    0,
+                self._post(
                     self._log,
-                    f"TinyFish trả về {len(converted['lazada'])} sản phẩm; đã lưu feed."
+                    f"Quét thử hoàn tất. Tìm thấy {len(converted['lazada'])} sản phẩm."
                 )
 
                 for warning in converted["_import_info"]["skipped"]:
-                    self.root.after(
-                        0,
-                        self._log,
-                        "Bỏ qua: " + warning
-                    )
+                    self._post(self._log, "Bỏ qua: " + warning)
 
             except Exception as exc:
-                self.root.after(
-                    0,
-                    self.status.set,
-                    "Quét Lazada thất bại."
+                self._post(
+                    self._set_status,
+                    "Quét thử Lazada thất bại."
                 )
-
-                self.root.after(
-                    0,
-                    self._log,
-                    f"TinyFish: {exc}"
-                )
-
-                self.root.after(
-                    0,
+                self._post(self._log, f"Lỗi TinyFish: {exc}")
+                self._post(
                     messagebox.showerror,
                     "Không quét được Lazada",
                     str(exc)
                 )
 
-        threading.Thread(
-            target=worker,
-            daemon=True
-        ).start()
+            finally:
+                self._post(self.progress.stop)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ---------------------------------------------------------
+    # Feed check
+    # ---------------------------------------------------------
 
     def check_feed(self):
         try:
@@ -773,23 +813,26 @@ class CyanDealApp:
             )
 
             counts = ", ".join(
-                f"{m}: {len(items)} sản phẩm"
-                for m, items in data.items()
+                f"{market}: {len(items)} sản phẩm"
+                for market, items in data.items()
             )
 
             self._show_products(data)
-
-            self.status.set(
-                "Đọc dữ liệu thành công: " + counts
-            )
-
+            self.status.set("Đọc dữ liệu thành công: " + counts)
             self._log(self.status.get())
 
         except Exception as exc:
-            messagebox.showerror(
-                "File dữ liệu có lỗi",
-                str(exc)
-            )
+            messagebox.showerror("File dữ liệu có lỗi", str(exc))
+
+    # ---------------------------------------------------------
+    # Start / stop
+    # ---------------------------------------------------------
+
+    def toggle_scan(self):
+        if self.running:
+            self.stop()
+        else:
+            self.start()
 
     def start(self):
         if self.running:
@@ -799,7 +842,7 @@ class CyanDealApp:
             return
 
         try:
-            validate_start_mode(
+            mode = validate_start_mode(
                 self.cfg,
                 self.feed_path.get()
             )
@@ -810,13 +853,33 @@ class CyanDealApp:
                 (
                     f"{exc}\n\n"
                     "Hãy cấu hình Telegram và chọn CSV/JSON, "
-                    "hoặc nhập API key TinyFish để quét Lazada trực tiếp."
+                    "hoặc nhập API key TinyFish để quét Lazada."
                 )
             )
             return
 
         self.running = True
+        self.stop_event.clear()
+
+        # Capture GUI values before starting the background thread.
         self.scan_query = self.tf_query.get().strip() or "tai nghe"
+        self.scan_feed_path = self.feed_path.get()
+        self.scan_config = dict(self.cfg)
+        self.scan_mode = mode
+
+        self.scan_button_text.set("■ DỪNG QUÉT")
+        self.status.set("Đang khởi động lượt quét đầu tiên…")
+        self.progress.start(10)
+
+        self._log("----------------------------------------")
+        self._log("ĐÃ BẮT ĐẦU THEO DÕI.")
+        self._log(f"Chế độ dữ liệu: {mode.upper()}")
+
+        if mode == "tinyfish":
+            self._log(f"Từ khóa Lazada: {self.scan_query}")
+            self._log("TinyFish sẽ lấy tối đa 10 sản phẩm mỗi lượt.")
+        else:
+            self._log(f"Đọc feed: {self.scan_feed_path}")
 
         self.worker = threading.Thread(
             target=self._loop,
@@ -824,162 +887,270 @@ class CyanDealApp:
         )
         self.worker.start()
 
-        self.status.set(
-            "Đang theo dõi. Có thể bấm Dừng bất cứ lúc nào."
-        )
-
     def stop(self):
-        self.running = False
+        if not self.running:
+            return
+
+        self.stop_event.set()
+        self.scan_button_text.set("ĐANG DỪNG…")
+        self.scan_button.configure(state="disabled")
 
         self.status.set(
-            "Đã yêu cầu dừng sau lượt quét hiện tại."
+            "Đang yêu cầu dừng. Sẽ dừng sau khi lượt xử lý hiện tại kết thúc."
         )
+        self._log("Đã nhận yêu cầu dừng quét.")
+
+    def _finish_run(self):
+        self.running = False
+        self.progress.stop()
+
+        self.scan_button.configure(state="normal")
+        self.scan_button_text.set("▶ BẮT ĐẦU QUÉT")
+
+        self.status.set("Đã dừng theo dõi. Anh có thể bắt đầu lượt mới.")
+        self._log("ĐÃ DỪNG THEO DÕI.")
+        self._log("----------------------------------------")
+
+    # ---------------------------------------------------------
+    # Background scan loop
+    # ---------------------------------------------------------
 
     def _loop(self):
-        engine = PriceEngine(
-            DATA_DIR / "history.db"
-        )
+        try:
+            engine = PriceEngine(DATA_DIR / "history.db")
+            cfg = self.scan_config
 
-        while self.running:
-            try:
-                if self.cfg.get("tinyfish_api_key"):
-                    products = TinyFishClient(
-                        self.cfg["tinyfish_api_key"]
-                    ).search_products(
-                        self.scan_query,
-                        self.cfg.get("tinyfish_profile_id", ""),
-                        10
+            while not self.stop_event.is_set():
+                try:
+                    if self.scan_mode == "tinyfish":
+                        self._post(
+                            self._set_status,
+                            "Đang kết nối TinyFish, quét Lazada…"
+                        )
+                        self._post(
+                            self._log,
+                            "Đang gửi yêu cầu tìm kiếm đến TinyFish."
+                        )
+
+                        products = TinyFishClient(
+                            cfg["tinyfish_api_key"]
+                        ).search_products(
+                            self.scan_query,
+                            cfg.get("tinyfish_profile_id", ""),
+                            10
+                        )
+
+                        if self.stop_event.is_set():
+                            break
+
+                        converted = convert_result(
+                            {"products": products},
+                            "lazada"
+                        )
+
+                        live_path = DATA_DIR / "products_tinyfish.json"
+
+                        live_path.write_text(
+                            json.dumps(
+                                {"lazada": converted["lazada"]},
+                                ensure_ascii=False,
+                                indent=2
+                            ),
+                            encoding="utf-8"
+                        )
+
+                        data = {
+                            "lazada": load_feed(
+                                live_path,
+                                ["lazada"]
+                            ).get("lazada", [])
+                        }
+
+                        self._post(
+                            self.feed_path.set,
+                            str(live_path)
+                        )
+
+                        self._post(
+                            self._log,
+                            f"TinyFish tìm thấy {len(data['lazada'])} sản phẩm Lazada."
+                        )
+
+                    else:
+                        self._post(
+                            self._set_status,
+                            "Đang đọc file dữ liệu sản phẩm…"
+                        )
+
+                        data = load_feed(
+                            self.scan_feed_path,
+                            cfg.get("marketplaces", ["shopee", "lazada"])
+                        )
+
+                    if self.stop_event.is_set():
+                        break
+
+                    self._post(self._show_products, data)
+
+                    total_products = sum(len(items) for items in data.values())
+
+                    self._post(
+                        self._set_status,
+                        f"Đã lấy dữ liệu. Đang phân tích {total_products} sản phẩm…"
                     )
 
-                    converted = convert_result(
-                        {"products": products},
-                        "lazada"
-                    )
-
-                    live_path = DATA_DIR / "products_tinyfish.json"
-
-                    live_path.write_text(
-                        json.dumps(
-                            {"lazada": converted["lazada"]},
-                            ensure_ascii=False,
-                            indent=2
-                        ),
-                        encoding="utf-8"
-                    )
-
-                    self.root.after(
-                        0,
-                        self.feed_path.set,
-                        str(live_path)
-                    )
-
-                    data = {
-                        "lazada": load_feed(
-                            live_path,
-                            ["lazada"]
-                        ).get("lazada", [])
+                    collectors = {
+                        market: (lambda items=items: items)
+                        for market, items in data.items()
                     }
 
-                    self.root.after(
-                        0,
-                        self._show_products,
-                        data
+                    results, alerts = run_marketplaces(
+                        collectors,
+                        engine,
+                        min_drop_ratio=cfg["deep_ratio"],
+                        error_ratio=cfg["error_ratio"],
+                        cooldown_hours=cfg["cooldown_hours"],
+                        max_alerts=cfg["max_alert_per_scan"],
+                        min_price=cfg["min_price"]
                     )
 
-                    self.root.after(
-                        0,
-                        self._log,
-                        f"TinyFish cập nhật {len(converted['lazada'])} sản phẩm Lazada."
-                    )
+                    total_alerts = 0
 
-                else:
-                    data = load_feed(
-                        self.feed_path.get(),
-                        self.cfg.get("marketplaces", ["shopee", "lazada"])
-                    )
+                    for result in results:
+                        self._post(
+                            self._log,
+                            (
+                                f"{result.marketplace.upper()}: "
+                                f"{result.status}, "
+                                f"{result.products_seen} sản phẩm, "
+                                f"{result.alerts} cảnh báo"
+                            )
+                        )
 
-                    self.root.after(
-                        0,
-                        self._show_products,
-                        data
-                    )
+                    if not alerts:
+                        self._post(
+                            self._log,
+                            "Lượt này chưa có sản phẩm đạt điều kiện cảnh báo."
+                        )
 
-                collectors = {
-                    m: (lambda items=items: items)
-                    for m, items in data.items()
-                }
+                    for alert in alerts:
+                        if self.stop_event.is_set():
+                            break
 
-                results, alerts = run_marketplaces(
-                    collectors,
-                    engine,
-                    min_drop_ratio=self.cfg["deep_ratio"],
-                    error_ratio=self.cfg["error_ratio"],
-                    cooldown_hours=self.cfg["cooldown_hours"],
-                    max_alerts=self.cfg["max_alert_per_scan"],
-                    min_price=self.cfg["min_price"]
-                )
+                        kind = (
+                            "⚠️ NGHI VẤN LỖI GIÁ"
+                            if alert["alert_type"] == "price_error_suspected"
+                            else "🔥 GIẢM SÂU"
+                        )
 
-                for result in results:
-                    self.root.after(
-                        0,
-                        self._log,
+                        message = (
+                            f"{kind}\n"
+                            f"{alert['title']}\n"
+                            f"Giá tham chiếu: {alert['old_price']:,}đ\n"
+                            f"Giá hiện tại: {alert['price']:,}đ\n"
+                            f"Giảm: {alert['drop_ratio']:.1%}\n"
+                            f"{alert['url']}"
+                        )
+
+                        try:
+                            send_message(
+                                cfg["bot_token"],
+                                cfg["chat_id"],
+                                message,
+                                url=alert.get("url", "")
+                            )
+
+                            total_alerts += 1
+
+                            self._post(
+                                self._log,
+                                "ĐÃ GỬI TELEGRAM: " + alert["title"]
+                            )
+
+                        except Exception as exc:
+                            self._post(
+                                self._log,
+                                f"GỬI TELEGRAM THẤT BẠI: {exc}"
+                            )
+
+                    self._post(
+                        self._set_status,
                         (
-                            f"{result.marketplace}: {result.status}, "
-                            f"{result.products_seen} sản phẩm, "
-                            f"{result.alerts} cảnh báo"
+                            f"Hoàn tất lượt quét: {total_products} sản phẩm, "
+                            f"{total_alerts} cảnh báo đã gửi Telegram. "
+                            f"Chờ lượt tiếp theo."
                         )
                     )
 
-                for alert in alerts:
-                    kind = (
-                        "⚠️ NGHI VẤN LỖI GIÁ"
-                        if alert["alert_type"] == "price_error_suspected"
-                        else "🔥 GIẢM SÂU"
-                    )
-
-                    message = (
-                        f"{kind}\n"
-                        f"{alert['title']}\n"
-                        f"Giá tham chiếu: {alert['old_price']:,}đ\n"
-                        f"Giá hiện tại: {alert['price']:,}đ\n"
-                        f"Giảm: {alert['drop_ratio']:.1%}\n"
-                        f"{alert['url']}"
-                    )
-
-                    # Gửi URL riêng để Telegram tạo nút MUA NGAY có thể bấm.
-                    send_message(
-                        self.cfg["bot_token"],
-                        self.cfg["chat_id"],
-                        message,
-                        url=alert.get("url", "")
-                    )
-
-                    self.root.after(
-                        0,
+                    self._post(
                         self._log,
-                        "Đã gửi cảnh báo: " + alert["title"]
+                        (
+                            f"Kết thúc lượt quét: {total_products} sản phẩm; "
+                            f"{total_alerts} tin Telegram gửi thành công."
+                        )
                     )
 
-            except Exception as exc:
-                self.root.after(
-                    0,
-                    self._log,
-                    f"Lỗi lượt quét: {exc}"
-                )
+                except Exception as exc:
+                    self._post(
+                        self._set_status,
+                        "Lượt quét gặp lỗi. Xem nhật ký để biết chi tiết."
+                    )
+                    self._post(
+                        self._log,
+                        f"LỖI LƯỢT QUÉT: {exc}"
+                    )
 
-            for _ in range(
-                max(60, int(self.cfg["interval_min"]) * 60)
-            ):
-                if not self.running:
+                if self.stop_event.is_set():
                     break
 
-                time.sleep(1)
+                interval_seconds = max(
+                    60,
+                    int(cfg["interval_min"]) * 60
+                )
 
-        self.root.after(
-            0,
-            self.status.set,
-            "Đã dừng theo dõi."
-        )
+                self._post(
+                    self._log,
+                    f"Chờ {int(interval_seconds / 60)} phút trước lượt quét tiếp theo."
+                )
+
+                self._post(
+                    self._set_status,
+                    (
+                        f"Đã hoàn tất lượt quét. "
+                        f"Chờ {int(interval_seconds / 60)} phút để quét tiếp."
+                    )
+                )
+
+                # Event.wait allows a prompt stop during the waiting period.
+                if self.stop_event.wait(interval_seconds):
+                    break
+
+        except Exception as exc:
+            self._post(
+                self._log,
+                f"LỖI CHƯƠNG TRÌNH: {exc}"
+            )
+
+        finally:
+            self._post(self._finish_run)
+
+    # ---------------------------------------------------------
+    # Application close
+    # ---------------------------------------------------------
+
+    def _on_close(self):
+        if self.running:
+            answer = messagebox.askyesno(
+                "Đang theo dõi",
+                "Bot đang chạy. Anh muốn dừng và đóng chương trình?"
+            )
+
+            if not answer:
+                return
+
+            self.stop_event.set()
+
+        self.root.destroy()
 
 
 if __name__ == "__main__":
