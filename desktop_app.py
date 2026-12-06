@@ -113,43 +113,135 @@ class CyanDealApp:
         self.scan_button_text = tk.StringVar(value="▶ BẮT ĐẦU QUÉT")
 
         self._build()
-
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    # ---------------------------------------------------------
+    # Build interface
+    # ---------------------------------------------------------
 
     def _build(self):
         pad = {"padx": 12, "pady": 5}
 
+        # Khung cuộn toàn bộ giao diện
+        outer = ttk.Frame(self.root)
+        outer.pack(fill="both", expand=True)
+
+        canvas = tk.Canvas(
+            outer,
+            highlightthickness=0,
+            borderwidth=0
+        )
+
+        page_scrollbar = ttk.Scrollbar(
+            outer,
+            orient="vertical",
+            command=canvas.yview
+        )
+
+        canvas.configure(yscrollcommand=page_scrollbar.set)
+
+        page_scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+
+        content = ttk.Frame(canvas, padding=(0, 0, 0, 8))
+
+        page_window = canvas.create_window(
+            (0, 0),
+            window=content,
+            anchor="nw"
+        )
+
+        def update_scroll_region(_event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def update_content_width(event):
+            canvas.itemconfigure(page_window, width=event.width)
+
+        content.bind("<Configure>", update_scroll_region)
+        canvas.bind("<Configure>", update_content_width)
+
+        # Cuộn chuột: bảng sản phẩm và nhật ký cuộn riêng,
+        # các khu vực còn lại cuộn toàn bộ trang.
+        def mouse_wheel(event):
+            widget = self.root.winfo_containing(
+                event.x_root,
+                event.y_root
+            )
+
+            current = widget
+            target = None
+
+            while current is not None:
+                if current == self.product_table:
+                    target = self.product_table
+                    break
+
+                if current == self.log:
+                    target = self.log
+                    break
+
+                current = getattr(current, "master", None)
+
+            event_num = getattr(event, "num", None)
+
+            if event_num == 4:
+                amount = -1
+            elif event_num == 5:
+                amount = 1
+            else:
+                delta = getattr(event, "delta", 0)
+                amount = -int(delta / 120)
+
+            if amount == 0:
+                return
+
+            if target == self.product_table:
+                self.product_table.yview_scroll(amount, "units")
+            elif target == self.log:
+                self.log.yview_scroll(amount, "units")
+            else:
+                canvas.yview_scroll(amount, "units")
+
+        self.root.bind_all("<MouseWheel>", mouse_wheel)
+        self.root.bind_all("<Button-4>", mouse_wheel)
+        self.root.bind_all("<Button-5>", mouse_wheel)
+
+        # 1. Tiêu đề
         ttk.Label(
-            self.root,
+            content,
             text="CyanDeal Scanner 2.0",
             font=("Segoe UI", 18, "bold")
         ).pack(anchor="w", padx=16, pady=(12, 2))
 
         ttk.Label(
-            self.root,
+            content,
             text="Trợ lý săn deal công nghệ · cảnh báo qua Telegram",
             foreground="#555"
         ).pack(anchor="w", padx=16)
 
-        # 1. Telegram
-        box = ttk.LabelFrame(
-            self.root,
-            text="1. Kết nối Telegram"
-        )
+        # 2. Telegram
+        box = ttk.LabelFrame(content, text="1. Kết nối Telegram")
         box.pack(fill="x", **pad)
 
         ttk.Label(box, text="Bot Token").grid(
             row=0, column=0, sticky="w", **pad
         )
+
         ttk.Entry(
-            box, textvariable=self.token, show="•", width=64
+            box,
+            textvariable=self.token,
+            show="•",
+            width=64
         ).grid(row=0, column=1, sticky="ew", **pad)
 
         ttk.Label(box, text="Chat ID").grid(
             row=1, column=0, sticky="w", **pad
         )
+
         ttk.Entry(
-            box, textvariable=self.chat, width=64
+            box,
+            textvariable=self.chat,
+            width=64
         ).grid(row=1, column=1, sticky="ew", **pad)
 
         ttk.Button(
@@ -160,15 +252,16 @@ class CyanDealApp:
 
         box.columnconfigure(1, weight=1)
 
-        # 2. Feed
+        # 3. Feed
         feed = ttk.LabelFrame(
-            self.root,
+            content,
             text="2. Nguồn dữ liệu sản phẩm"
         )
         feed.pack(fill="x", **pad)
 
         ttk.Entry(
-            feed, textvariable=self.feed_path
+            feed,
+            textvariable=self.feed_path
         ).grid(row=0, column=0, sticky="ew", **pad)
 
         ttk.Button(
@@ -192,14 +285,18 @@ class CyanDealApp:
             foreground="#315b36",
             wraplength=680
         ).grid(
-            row=1, column=0, columnspan=3, sticky="w", **pad
+            row=1,
+            column=0,
+            columnspan=3,
+            sticky="w",
+            **pad
         )
 
         feed.columnconfigure(0, weight=1)
 
-        # 3. TinyFish
+        # 4. TinyFish
         live = ttk.LabelFrame(
-            self.root,
+            content,
             text="3. Quét Lazada tự động qua TinyFish API"
         )
         live.pack(fill="x", **pad)
@@ -210,23 +307,32 @@ class CyanDealApp:
         ).grid(row=0, column=0, sticky="w", **pad)
 
         ttk.Entry(
-            live, textvariable=self.tf_key, show="•", width=48
+            live,
+            textvariable=self.tf_key,
+            show="•",
+            width=48
         ).grid(row=0, column=1, sticky="ew", **pad)
 
         ttk.Label(
-            live, text="Profile ID đã lưu"
+            live,
+            text="Profile ID đã lưu"
         ).grid(row=1, column=0, sticky="w", **pad)
 
         ttk.Entry(
-            live, textvariable=self.tf_profile, width=48
+            live,
+            textvariable=self.tf_profile,
+            width=48
         ).grid(row=1, column=1, sticky="ew", **pad)
 
         ttk.Label(
-            live, text="Từ khóa Lazada"
+            live,
+            text="Từ khóa Lazada"
         ).grid(row=2, column=0, sticky="w", **pad)
 
         ttk.Entry(
-            live, textvariable=self.tf_query, width=48
+            live,
+            textvariable=self.tf_query,
+            width=48
         ).grid(row=2, column=1, sticky="ew", **pad)
 
         ttk.Button(
@@ -250,40 +356,53 @@ class CyanDealApp:
             foreground="#8a4b08",
             wraplength=680
         ).grid(
-            row=4, column=0, columnspan=2, sticky="w", **pad
+            row=4,
+            column=0,
+            columnspan=2,
+            sticky="w",
+            **pad
         )
 
         live.columnconfigure(1, weight=1)
 
-        # 4. Price rules
+        # 5. Quy tắc giá
         rules = ttk.LabelFrame(
-            self.root,
+            content,
             text="4. Quy tắc cảnh báo"
         )
         rules.pack(fill="x", **pad)
 
         ttk.Label(
-            rules, text="Giảm sâu từ (%)"
+            rules,
+            text="Giảm sâu từ (%)"
         ).grid(row=0, column=0, sticky="w", **pad)
 
         ttk.Entry(
-            rules, textvariable=self.threshold, width=8
+            rules,
+            textvariable=self.threshold,
+            width=8
         ).grid(row=0, column=1, sticky="w", **pad)
 
         ttk.Label(
-            rules, text="Nghi vấn lỗi giá từ (%)"
+            rules,
+            text="Nghi vấn lỗi giá từ (%)"
         ).grid(row=0, column=2, sticky="w", **pad)
 
         ttk.Entry(
-            rules, textvariable=self.error_threshold, width=8
+            rules,
+            textvariable=self.error_threshold,
+            width=8
         ).grid(row=0, column=3, sticky="w", **pad)
 
         ttk.Label(
-            rules, text="Chu kỳ quét (phút)"
+            rules,
+            text="Chu kỳ quét (phút)"
         ).grid(row=1, column=0, sticky="w", **pad)
 
         ttk.Entry(
-            rules, textvariable=self.interval, width=8
+            rules,
+            textvariable=self.interval,
+            width=8
         ).grid(row=1, column=1, sticky="w", **pad)
 
         ttk.Label(
@@ -294,12 +413,16 @@ class CyanDealApp:
             ),
             foreground="#555"
         ).grid(
-            row=2, column=0, columnspan=4, sticky="w", **pad
+            row=2,
+            column=0,
+            columnspan=4,
+            sticky="w",
+            **pad
         )
 
-        # 5. Main controls and live status
+        # 6. Điều khiển
         controls = ttk.LabelFrame(
-            self.root,
+            content,
             text="5. Điều khiển quét"
         )
         controls.pack(fill="x", **pad)
@@ -343,9 +466,9 @@ class CyanDealApp:
             font=("Segoe UI", 10, "bold")
         ).pack(side="right", padx=8)
 
-        # 6. Product list
+        # 7. Danh sách sản phẩm
         products_box = ttk.LabelFrame(
-            self.root,
+            content,
             text="6. Danh sách sản phẩm tìm được (nhấp đúp để mở link)"
         )
         products_box.pack(
@@ -361,7 +484,7 @@ class CyanDealApp:
             products_box,
             columns=columns,
             show="headings",
-            height=7
+            height=10
         )
 
         self.product_table.heading("market", text="Sàn")
@@ -369,19 +492,35 @@ class CyanDealApp:
         self.product_table.heading("price", text="Giá")
         self.product_table.heading("url", text="Đường dẫn")
 
-        self.product_table.column("market", width=75, anchor="center")
-        self.product_table.column("title", width=300, anchor="w")
-        self.product_table.column("price", width=110, anchor="e")
-        self.product_table.column("url", width=280, anchor="w")
+        self.product_table.column(
+            "market",
+            width=75,
+            anchor="center"
+        )
+        self.product_table.column(
+            "title",
+            width=300,
+            anchor="w"
+        )
+        self.product_table.column(
+            "price",
+            width=110,
+            anchor="e"
+        )
+        self.product_table.column(
+            "url",
+            width=280,
+            anchor="w"
+        )
 
-        scrollbar = ttk.Scrollbar(
+        product_scrollbar = ttk.Scrollbar(
             products_box,
             orient="vertical",
             command=self.product_table.yview
         )
 
         self.product_table.configure(
-            yscrollcommand=scrollbar.set
+            yscrollcommand=product_scrollbar.set
         )
 
         self.product_table.pack(
@@ -389,16 +528,16 @@ class CyanDealApp:
             fill="both",
             expand=True
         )
-        scrollbar.pack(side="right", fill="y")
+        product_scrollbar.pack(side="right", fill="y")
 
         self.product_table.bind(
             "<Double-1>",
             self.open_selected_product
         )
 
-        # 7. Log
+        # 8. Nhật ký
         log_box = ttk.LabelFrame(
-            self.root,
+            content,
             text="7. Nhật ký hoạt động"
         )
         log_box.pack(
@@ -408,18 +547,26 @@ class CyanDealApp:
             pady=6
         )
 
+        log_frame = ttk.Frame(log_box)
+        log_frame.pack(fill="both", expand=True, padx=8, pady=8)
+
         self.log = tk.Text(
-            log_box,
-            height=7,
+            log_frame,
+            height=6,
             wrap="word",
             state="disabled"
         )
-        self.log.pack(
-            fill="both",
-            expand=True,
-            padx=8,
-            pady=8
+
+        log_scrollbar = ttk.Scrollbar(
+            log_frame,
+            orient="vertical",
+            command=self.log.yview
         )
+
+        self.log.configure(yscrollcommand=log_scrollbar.set)
+
+        self.log.pack(side="left", fill="both", expand=True)
+        log_scrollbar.pack(side="right", fill="y")
 
         self._log("CyanDeal đã khởi động.")
         self._log(
@@ -861,7 +1008,7 @@ class CyanDealApp:
         self.running = True
         self.stop_event.clear()
 
-        # Capture GUI values before starting the background thread.
+        # Lưu lại giá trị giao diện trước khi chạy luồng nền.
         self.scan_query = self.tf_query.get().strip() or "tai nghe"
         self.scan_feed_path = self.feed_path.get()
         self.scan_config = dict(self.cfg)
@@ -992,7 +1139,9 @@ class CyanDealApp:
 
                     self._post(self._show_products, data)
 
-                    total_products = sum(len(items) for items in data.values())
+                    total_products = sum(
+                        len(items) for items in data.values()
+                    )
 
                     self._post(
                         self._set_status,
@@ -1121,7 +1270,7 @@ class CyanDealApp:
                     )
                 )
 
-                # Event.wait allows a prompt stop during the waiting period.
+                # Event.wait cho phép dừng ngay trong thời gian chờ.
                 if self.stop_event.wait(interval_seconds):
                     break
 
