@@ -242,6 +242,12 @@ def matching_keywords(text: str) -> tuple[str, ...]:
 
 
 PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
+DISCOUNT_AMOUNT_PATTERN = re.compile(
+    r"(?:giam|toi\s+da|den|up\s+to|max(?:imum)?)\s*"
+    r"(?:(?:toi\s+da|den|max)\s*)?"
+    r"(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*"
+    r"(k|nghin|ngan|tr|trieu|million|đ|dong)\b"
+)
 
 
 def voucher_discount_percent(text: str) -> float | None:
@@ -258,12 +264,36 @@ def voucher_discount_percent(text: str) -> float | None:
     return max(values) if values else None
 
 
+def discount_amount_vnd(text: str) -> int | None:
+    """Return the highest explicitly stated discount amount, not an ordinary product price."""
+    normalized = _plain_text(text)
+    values = []
+    for match in DISCOUNT_AMOUNT_PATTERN.finditer(normalized):
+        raw = match.group(1).replace(",", ".")
+        unit = match.group(2)
+        try:
+            if "." in raw and len(raw.rsplit(".", 1)[-1]) == 3:
+                amount = float(raw.replace(".", ""))
+            else:
+                amount = float(raw)
+        except ValueError:
+            continue
+        if unit in {"k", "nghin", "ngan"}:
+            amount *= 1_000
+        elif unit in {"tr", "trieu", "million"}:
+            amount *= 1_000_000
+        values.append(int(amount))
+    return max(values) if values else None
+
+
 def voucher_alert_kind(text: str) -> str | None:
-    """Route percentage mentions: 35-49% to deals, 50%+ to suspected price errors."""
+    """Route 50%+ to errors; 35%+ or discount amounts >=500,000 VND to deals."""
     percent = voucher_discount_percent(text)
-    if percent is None or percent < 35:
-        return None
-    return "error" if percent >= 50 else "deal"
+    if percent is not None and percent >= 50:
+        return "error"
+    if (percent is not None and percent >= 35) or (discount_amount_vnd(text) or 0) >= 500_000:
+        return "deal"
+    return None
 
 
 def _plain_text(text: str) -> str:
