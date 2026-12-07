@@ -20,6 +20,7 @@ from telegram_sender import send_message, send_photo
 from tinyfish_import import convert_result
 from tinyfish_api import TinyFishClient
 from category_scanner import CategoryScanner
+from telegram_channel_watcher import TelegramChannelWatcher
 from secret_store import load_secret, save_secret, default_secret_path
 from app_paths import user_data_dir
 
@@ -87,6 +88,9 @@ class CyanDealApp:
 
         self.price_engine = PriceEngine(DATA_DIR / "history.db")
         self.category_scanner = CategoryScanner(DATA_DIR / "category_cursor.json")
+        self.channel_watcher = TelegramChannelWatcher(
+            DATA_DIR / "channel_watch_state.json"
+        )
 
         self.feed_path = tk.StringVar(value=str(APP_DIR / "products.csv"))
         self.token = tk.StringVar(value=self.cfg.get("bot_token", ""))
@@ -982,6 +986,10 @@ class CyanDealApp:
 
         self._log("----------------------------------------")
         self._log("ĐÃ BẮT ĐẦU THEO DÕI.")
+        self._log(
+            "Theo dõi kênh công khai @cuongtruewireless; "
+            "lọc từ khóa lỗi giá và chuyển sang Telegram."
+        )
         self._log(f"Chế độ dữ liệu: {mode.upper()}")
 
         if mode == "tinyfish":
@@ -1028,6 +1036,32 @@ class CyanDealApp:
 
             while not self.stop_event.is_set():
                 try:
+                    # The public channel watcher is independent of the marketplace source.
+                    try:
+                        channel_result = self.channel_watcher.poll(
+                            cfg["bot_token"], cfg["chat_id"]
+                        )
+                        if channel_result["baseline"]:
+                            self._post(
+                                self._log,
+                                "Đã ghi nhận mốc kênh Telegram hiện tại; "
+                                "chỉ xử lý bài đăng mới từ bây giờ."
+                            )
+                        elif channel_result["new_posts"]:
+                            self._post(
+                                self._log,
+                                (
+                                    "Kênh @cuongtruewireless: "
+                                    f"{channel_result['new_posts']} bài mới, "
+                                    f"{channel_result['sent']} bài khớp từ khóa đã gửi Telegram."
+                                )
+                            )
+                    except Exception as channel_error:
+                        self._post(
+                            self._log,
+                            f"Theo dõi kênh @cuongtruewireless gặp lỗi: {channel_error}"
+                        )
+
                     if self.scan_mode == "tinyfish":
                         self._post(
                             self._set_status,
