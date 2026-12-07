@@ -357,20 +357,19 @@ class TelegramChannelWatcher:
         )
 
         if photo_url:
-            caption = (
-                "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\\n"
-                f"🏷️ Phân loại: {category}\\n"
-                f"🔎 Từ khóa: {', '.join(matched)}"
-            )
             try:
-                send_photo(token, chat_id, photo_url, caption, url=product_url)
-                chunks = _split_message(message)
-                for index, chunk in enumerate(chunks):
-                    send_message(token, chat_id, chunk, url=product_url if index == 0 else "")
-                return True
+                if len(message) <= 1024:
+                    send_photo(token, chat_id, photo_url, message, url=product_url)
+                    return True
+                short_caption = (
+                    "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\\n"
+                    f"🏷️ Phân loại: {category}\\n"
+                    f"🔎 Từ khóa: {', '.join(matched)}"
+                )
+                send_photo(token, chat_id, photo_url, short_caption, url=product_url)
             except Exception:
                 # If Telegram cannot fetch the preview image, continue with text.
-                pass
+                photo_url = ""
 
         chunks = _split_message(message)
         for index, chunk in enumerate(chunks):
