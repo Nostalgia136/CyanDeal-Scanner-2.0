@@ -6,6 +6,7 @@ import json
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 import urllib.parse
 import urllib.request
@@ -34,7 +35,7 @@ class ChannelSource:
 
 
 CHANNEL_SOURCES = (
-    ChannelSource("cuongtruewireless", "Cuồng True Wireless", error_only=True),
+    ChannelSource("cuongtruewireless", "Cuồng True Wireless"),
     ChannelSource("ankervn", "Cộng Đồng Sử Dụng Phụ Kiện Anker"),
     ChannelSource("congdongchoisacvn", "Cộng Đồng Chơi Sạc VN"),
     ChannelSource("gocsandeal", "Góc Săn Deal"),
@@ -390,30 +391,37 @@ class TelegramChannelWatcher:
         """Check every configured public preview without sending or moving cursors."""
         with self._poll_lock:
             results = []
-            for source in self.channels:
-                try:
-                    posts = self._fetch_page(source.url)
-                    results.append({
-                        "username": source.username,
-                        "label": source.label,
-                        "ok": True,
-                        "posts_read": len(posts),
-                        "matched_visible": sum(
-                            1 for post in posts if self._source_match(post, source)
-                        ),
-                        "images_visible": sum(1 for post in posts if post.photo_url),
-                        "latest_post_id": max(post.post_id for post in posts),
-                    })
-                except Exception as exc:
-                    results.append({
-                        "username": source.username,
-                        "label": source.label,
-                        "ok": False,
-                        "error": str(exc),
-                        "posts_read": 0,
-                        "matched_visible": 0,
-                        "images_visible": 0,
-                    })
+            worker_count = max(1, min(len(self.channels), 7))
+            with ThreadPoolExecutor(max_workers=worker_count) as executor:
+                pending = {
+                    executor.submit(self._fetch_page, source.url): source
+                    for source in self.channels
+                }
+                for future in as_completed(pending):
+                    source = pending[future]
+                    try:
+                        posts = future.result()
+                        results.append({
+                            "username": source.username,
+                            "label": source.label,
+                            "ok": True,
+                            "posts_read": len(posts),
+                            "matched_visible": sum(
+                                1 for post in posts if self._source_match(post, source)
+                            ),
+                            "images_visible": sum(1 for post in posts if post.photo_url),
+                            "latest_post_id": max(post.post_id for post in posts),
+                        })
+                    except Exception as exc:
+                        results.append({
+                            "username": source.username,
+                            "label": source.label,
+                            "ok": False,
+                            "error": str(exc),
+                            "posts_read": 0,
+                            "matched_visible": 0,
+                            "images_visible": 0,
+                        })
             ok_count = sum(1 for item in results if item["ok"])
             diagnostic = {
                 "ok": ok_count > 0,
@@ -504,11 +512,131 @@ class TelegramChannelWatcher:
             return ""
 
     @staticmethod
+    def _canonical_product_key(url: str) -> str:
+        try:
+            parsed = urllib.parse.urlparse(str(url).strip())
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                return ""
+            host = parsed.hostname.lower()
+            path = re.sub(r"/+", "/", parsed.path or "/").rstrip("/")
+            return f"{host}{path}".casefold()
+        except ValueError:
+            return ""
+
+    @staticmethod
+    def _price_values(text: str) -> list[int]:
+        values = set()
+        pattern = re.compile(
+            r"(?<![a-z0-9])(\d[\d.,]*)(?:\s*)(k|tr|trieu|đ|d|vnd)(?![a-z])"
+        )
+        for match in pattern.finditer(_plain_text(text)):
+            raw, unit = match.groups()
+            unit = unit.casefold()
+            try:
+                if unit == "k":
+                    amount = int(round(float(raw.replace(",", ".")) * 1000))
+                elif unit in ("tr", "trieu"):
+                    amount = int(round(float(raw.replace(",", ".")) * 1_000_000))
+                else:
+                    amount = int(re.sub(r"[^0-9]", "", raw))
+                if amount > 0:
+                    values.add(amount)
+            except (TypeError, ValueError, OverflowError):
+                continue
+        return sorted(values)
+
+    @staticmethod
+    def _deal_signature(post: ChannelPost) -> dict:
+        text = _plain_text(post.text)
+        text = re.sub(r"https?://\S+", " ", text)
+        text = re.sub(
+            r"(?<![a-z0-9])\d[\d.,]*(?:\s*)(?:k|tr|trieu|đ|d|vnd)(?![a-z])",
+            " ", text,
+        )
+        text = DEAL_CUE_PATTERN.sub(" ", text)
+        text = re.sub(r"\b(?:loi gia|gia loi|bug gia|gia sap|gia ao)\b", " ", text)
+        stopwords = {
+            "tai", "nghe", "sale", "deal", "hot", "gia", "con", "chi",
+            "giam", "soc", "voucher", "freeship", "ma", "uu", "dai",
+            "mua", "ngay", "hang", "san", "pham", "chinh", "moi",
+            "bao", "hanh", "toan", "quoc", "viet", "nam", "dong", "re",
+        }
+        tokens = sorted({
+            token for token in re.findall(r"[a-z0-9]{2,}", text)
+            if token not in stopwords
+        })
+        links = sorted({
+            TelegramChannelWatcher._canonical_product_key(link)
+            for link in post.links if _is_product_url(link)
+        } - {""})
+        return {
+            "tokens": tokens,
+            "prices": TelegramChannelWatcher._price_values(post.text),
+            "links": links,
+        }
+
+    @staticmethod
     def _fingerprint(post: ChannelPost) -> str:
-        links = sorted(link for link in post.links if _is_product_url(link))
-        text = re.sub(r"\s+", " ", _plain_text(post.text)).strip()
-        payload = text + "|" + "|".join(links)
+        signature = TelegramChannelWatcher._deal_signature(post)
+        payload = (
+            " ".join(signature["tokens"])
+            + "|" + ",".join(map(str, signature["prices"]))
+            + "|" + "|".join(signature["links"])
+        )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def _load_sent_deals(self) -> list[dict]:
+        saved = self._load_state().get("sent_deal_signatures", [])
+        if not isinstance(saved, list):
+            return []
+        cutoff = time.time() - 24 * 60 * 60
+        return [
+            item for item in saved
+            if isinstance(item, dict)
+            and isinstance(item.get("timestamp"), (int, float))
+            and item["timestamp"] >= cutoff
+        ]
+
+    def _is_duplicate_deal(self, post: ChannelPost, sent_deals: list[dict]) -> bool:
+        current = self._deal_signature(post)
+        current_tokens = set(current["tokens"])
+        current_links = set(current["links"])
+        current_prices = current["prices"]
+        for previous in sent_deals:
+            if previous.get("prices", []) != current_prices:
+                continue
+            previous_links = set(previous.get("links", []))
+            if current_links and current_links.intersection(previous_links):
+                return True
+            previous_tokens = set(previous.get("tokens", []))
+            common = current_tokens.intersection(previous_tokens)
+            union = current_tokens.union(previous_tokens)
+            if not union or len(common) < 3:
+                continue
+            similarity = len(common) / len(union)
+            minimum_similarity = 0.82 if current_prices else 0.9
+            if similarity >= minimum_similarity:
+                return True
+        return False
+
+    def _save_deal_signature(self, post: ChannelPost):
+        state = self._load_state()
+        saved = state.get("sent_deal_signatures", [])
+        if not isinstance(saved, list):
+            saved = []
+        cutoff = time.time() - 24 * 60 * 60
+        saved = [
+            item for item in saved
+            if isinstance(item, dict)
+            and isinstance(item.get("timestamp"), (int, float))
+            and item["timestamp"] >= cutoff
+        ]
+        saved.append({
+            **self._deal_signature(post),
+            "timestamp": time.time(),
+        })
+        state["sent_deal_signatures"] = saved[-500:]
+        self._write_state(state)
 
     def _seen_fingerprints(self) -> dict:
         saved = self._load_state().get("sent_fingerprints", {})
@@ -636,12 +764,14 @@ class TelegramChannelWatcher:
         token: str,
         chat_id: str | int,
         error_chat_id: str | int | None = None,
+        latest_posts: list[ChannelPost] | None = None,
     ) -> dict:
         state = self._load_state()
         channel_state = state.get("channels", {}).get(source.username, {})
         last_seen_id = channel_state.get("last_seen_id")
 
-        latest_posts = self._fetch_page(source.url)
+        if latest_posts is None:
+            latest_posts = self._fetch_page(source.url)
         latest_id = max(post.post_id for post in latest_posts)
         matched_visible = sum(
             1 for post in latest_posts if self._source_match(post, source)
@@ -700,23 +830,35 @@ class TelegramChannelWatcher:
         matched = sent = duplicates = 0
         cursor = last_seen_id
         fingerprints = self._seen_fingerprints()
+        sent_deals = self._load_sent_deals()
+        delivery = {
+            "images_sent": 0,
+            "images_missing": 0,
+            "image_send_failures": 0,
+            "image_warnings": [],
+        }
 
         for post in new_posts:
             match = self._source_match(post, source)
             if match:
                 matched += 1
                 fingerprint = self._fingerprint(post)
-                if fingerprint in fingerprints:
+                if fingerprint in fingerprints or self._is_duplicate_deal(post, sent_deals):
                     duplicates += 1
                 else:
                     kind, _ = match
                     self._relay_post(
                         post, token, chat_id, watcher=self, kind=kind,
-                        error_chat_id=error_chat_id,
+                        error_chat_id=error_chat_id, diagnostics=delivery,
                     )
                     sent += 1
                     self._save_fingerprint(fingerprint)
+                    self._save_deal_signature(post)
                     fingerprints[fingerprint] = time.time()
+                    sent_deals.append({
+                        **self._deal_signature(post),
+                        "timestamp": time.time(),
+                    })
             self._save_cursor(post.post_id, source.username)
             cursor = post.post_id
 
@@ -726,6 +868,7 @@ class TelegramChannelWatcher:
             "matched": matched, "sent": sent, "duplicates": duplicates,
             "last_seen_id": cursor, "latest_post_id": latest_id,
             "posts_read": len(latest_posts), "matched_visible": matched_visible,
+            **delivery,
         }
 
     def poll(
@@ -743,17 +886,28 @@ class TelegramChannelWatcher:
         with self._poll_lock:
             results = []
             errors = []
-            for source in self.channels:
-                try:
-                    results.append(
-                        self._poll_channel(source, token, chat_id, error_chat_id)
-                    )
-                except Exception as exc:
-                    errors.append({
-                        "username": source.username,
-                        "label": source.label,
-                        "error": str(exc),
-                    })
+            # Fetch all channel previews together; handle each channel as soon
+            # as its first page arrives, so one slow channel cannot block others.
+            worker_count = max(1, min(len(self.channels), 7))
+            with ThreadPoolExecutor(max_workers=worker_count) as executor:
+                pending = {
+                    executor.submit(self._fetch_page, source.url): source
+                    for source in self.channels
+                }
+                for future in as_completed(pending):
+                    source = pending[future]
+                    try:
+                        posts = future.result()
+                        results.append(self._poll_channel(
+                            source, token, chat_id, error_chat_id,
+                            latest_posts=posts,
+                        ))
+                    except Exception as exc:
+                        errors.append({
+                            "username": source.username,
+                            "label": source.label,
+                            "error": str(exc),
+                        })
 
             ok_count = len(results)
             diagnostic = {
@@ -772,6 +926,13 @@ class TelegramChannelWatcher:
                 "matched_new": sum(item["matched"] for item in results),
                 "sent": sum(item["sent"] for item in results),
                 "duplicates": sum(item["duplicates"] for item in results),
+                "images_sent": sum(item.get("images_sent", 0) for item in results),
+                "images_missing": sum(item.get("images_missing", 0) for item in results),
+                "image_send_failures": sum(item.get("image_send_failures", 0) for item in results),
+                "image_warnings": [
+                    warning for item in results
+                    for warning in item.get("image_warnings", [])
+                ][:10],
                 "errors": errors,
                 "message": "Đã theo dõi các nguồn Telegram công khai.",
             }
@@ -784,7 +945,11 @@ class TelegramChannelWatcher:
                 else {}
             )
             return {
-                "baseline": bool(results) and all(item["baseline"] for item in results),
+                "baseline": (
+                    len(results) == len(self.channels)
+                    and not errors
+                    and all(item["baseline"] for item in results)
+                ),
                 "new_posts": diagnostic["new_posts"],
                 "matched": diagnostic["matched_new"],
                 "sent": diagnostic["sent"],
@@ -797,4 +962,8 @@ class TelegramChannelWatcher:
                 "errors": errors,
                 "channels_ok": ok_count,
                 "channels_total": len(self.channels),
+                "images_sent": diagnostic["images_sent"],
+                "images_missing": diagnostic["images_missing"],
+                "image_send_failures": diagnostic["image_send_failures"],
+                "image_warnings": diagnostic["image_warnings"],
             }
