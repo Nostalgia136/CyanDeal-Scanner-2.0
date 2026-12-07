@@ -409,7 +409,8 @@ def voucher_filter_self_test() -> list[dict]:
 
 def _plain_text(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", str(text).casefold())
-    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    without_marks = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return without_marks.replace("đ", "d")
 
 
 def classify_product(text: str) -> str:
