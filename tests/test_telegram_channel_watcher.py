@@ -214,6 +214,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             )
             watcher = TelegramChannelWatcher(state_path, channels=(CHANNEL_SOURCES[0],))
             posts = [
+                ChannelPost(51044, "Bài cũ"),
                 ChannelPost(51045, "Bug giá tai nghe", "https://cdn.example/photo.jpg"),
             ]
             with patch.object(watcher, "_fetch_page", return_value=posts), \
