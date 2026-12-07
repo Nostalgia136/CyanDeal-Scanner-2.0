@@ -60,6 +60,17 @@ Các deal được chuyển tiếp là nội dung do kênh nguồn đăng, **kh�
 - Chỉ mở khóa bằng nút **Mở khóa TinyFish (sau khi nạp tiền)** sau khi người dùng xác nhận đã xử lý nguyên nhân. Mở khóa không tự chạy; người dùng phải bấm BẮT ĐẦU QUÉT.
 - Bộ bảo vệ không tự nạp tiền và không bật auto-reload. Việc giới hạn lỗi/rỗng không thay thế giới hạn chi phí ở phía nhà cung cấp; số tiền đã dùng trong một lượt TinyFish vẫn có thể bị tính phí trước khi ứng dụng nhận kết quả.
 
+## Phân tích sản phẩm và voucher (đang phát triển)
+
+- Giao diện Windows có ô dán link sản phẩm Shopee/Lazada để phân tích.
+- Có thể gửi link cho bot Telegram khi CyanDeal đang chạy. Chat ID nhận link phải được chủ máy thêm vào danh sách cho phép; gửi `/start` cho bot để xem Chat ID. Bot không phân tích link từ cuộc trò chuyện chưa được cấp quyền.
+- Lưu quan sát giá trong SQLite riêng tại `%LOCALAPPDATA%\\CyanDealScanner\\product_intelligence.db`; lịch sử bắt đầu từ lần đầu Cyan ghi nhận, không phải lịch sử giá đầy đủ trước đó.
+- Phân loại ngành hàng hiện dùng quy tắc từ khóa và dữ liệu tên sản phẩm; chưa phải phân loại AI bao phủ mọi ngành.
+- Khi TinyFish API key và Profile ID đã cấu hình, module có thể yêu cầu agent đọc trang sản phẩm và các voucher đang hiển thị trong phiên trình duyệt. Tác vụ chỉ đọc: không bấm nhận/lưu voucher, không áp mã, không thêm giỏ và không đặt hàng.
+- Voucher và link lưu mã được xem là ứng viên chưa xác minh. Phiên bản hiện tại chưa tự thử áp voucher trong checkout, nên không khẳng định mã dùng được hoặc giá cuối cùng. Chỉ đánh dấu xác minh khi có bằng chứng trạng thái áp dụng thực tế từ một luồng kiểm tra riêng.
+- Link lưu mã chỉ được cung cấp khi trang thực sự hiển thị URL tương ứng; không tự tạo link voucher. Một số sàn có thể không cung cấp link riêng hoặc chỉ hiển thị voucher theo tài khoản/khu vực.
+- Telegram product-link intake dùng Bot API `getUpdates`; không tương thích đồng thời với webhook hoặc một tiến trình khác đang đọc update của cùng bot. Tính năng nhận link hoạt động khi CyanDeal đang mở và bấm BẮT ĐẦU QUÉT.
+
 ## Những gì chưa hoàn thiện
 
 - Chỉ luồng Lazada trực tiếp qua TinyFish được tích hợp. Shopee chưa có collector tự động ổn định.
