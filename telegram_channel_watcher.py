@@ -402,6 +402,7 @@ class TelegramChannelWatcher:
                         "matched_visible": sum(
                             1 for post in posts if self._source_match(post, source)
                         ),
+                        "images_visible": sum(1 for post in posts if post.photo_url),
                         "latest_post_id": max(post.post_id for post in posts),
                     })
                 except Exception as exc:
@@ -412,6 +413,7 @@ class TelegramChannelWatcher:
                         "error": str(exc),
                         "posts_read": 0,
                         "matched_visible": 0,
+                        "images_visible": 0,
                     })
             ok_count = sum(1 for item in results if item["ok"])
             diagnostic = {
@@ -422,6 +424,7 @@ class TelegramChannelWatcher:
                 "channels_total": len(results),
                 "posts_read": sum(item["posts_read"] for item in results),
                 "matched_visible": sum(item["matched_visible"] for item in results),
+                "images_visible": sum(item.get("images_visible", 0) for item in results),
                 "latest_post_id": max(
                     (item["latest_post_id"] for item in results
                      if item.get("ok") and item.get("latest_post_id") is not None),
@@ -542,6 +545,7 @@ class TelegramChannelWatcher:
         watcher=None,
         kind: str | None = None,
         error_chat_id: str | int | None = None,
+        diagnostics: dict | None = None,
     ):
         error_matches = matching_keywords(post.text)
         if kind is None:
@@ -597,6 +601,8 @@ class TelegramChannelWatcher:
             try:
                 if len(message) <= 1024:
                     send_photo(token, destination_chat_id, photo_url, message, url=product_url)
+                    if diagnostics is not None:
+                        diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
                     return True
                 short_caption = (
                     f"{heading}\n"
@@ -604,8 +610,21 @@ class TelegramChannelWatcher:
                     f"📣 Nguồn: @{post.channel_username}"
                 )
                 send_photo(token, destination_chat_id, photo_url, short_caption, url=product_url)
-            except Exception:
+                if diagnostics is not None:
+                    diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
+            except Exception as exc:
+                if diagnostics is not None:
+                    diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
+                    diagnostics.setdefault("image_warnings", []).append(
+                        f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
+                    )
                 photo_url = ""
+        else:
+            if diagnostics is not None:
+                diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
+                diagnostics.setdefault("image_warnings", []).append(
+                    f"@{post.channel_username}/{post.post_id}: không tìm thấy URL ảnh công khai"
+                )
 
         chunks = _split_message(message)
         for index, chunk in enumerate(chunks):
@@ -628,15 +647,46 @@ class TelegramChannelWatcher:
         matched_visible = sum(
             1 for post in latest_posts if self._source_match(post, source)
         )
+        delivery = {
+            "images_sent": 0,
+            "images_missing": 0,
+            "image_send_failures": 0,
+            "image_warnings": [],
+        }
 
         if last_seen_id is None:
+            # First run: forward a small sample of current matching posts so new
+            # channels do not appear silent, without flooding the destination.
+            matching_posts = [
+                (post, self._source_match(post, source))
+                for post in sorted(latest_posts, key=lambda item: item.post_id)
+            ]
+            matching_posts = [(post, match) for post, match in matching_posts if match]
+            selected_posts = matching_posts[-INITIAL_BACKFILL_LIMIT:]
+            fingerprints = self._seen_fingerprints()
+            sent = duplicates = 0
+            for post, match in selected_posts:
+                fingerprint = self._fingerprint(post)
+                if fingerprint in fingerprints:
+                    duplicates += 1
+                    continue
+                kind, _ = match
+                self._relay_post(
+                    post, token, chat_id, watcher=self, kind=kind,
+                    error_chat_id=error_chat_id, diagnostics=delivery,
+                )
+                sent += 1
+                self._save_fingerprint(fingerprint)
+                fingerprints[fingerprint] = time.time()
             self._save_cursor(latest_id, source.username)
             return {
                 "username": source.username, "label": source.label,
-                "baseline": True, "new_posts": 0, "matched": 0,
-                "sent": 0, "duplicates": 0, "last_seen_id": latest_id,
-                "latest_post_id": latest_id, "posts_read": len(latest_posts),
-                "matched_visible": matched_visible,
+                "baseline": True, "new_posts": 0,
+                "matched": len(matching_posts), "sent": sent,
+                "duplicates": duplicates, "backfill_sent": sent,
+                "last_seen_id": latest_id, "latest_post_id": latest_id,
+                "posts_read": len(latest_posts), "matched_visible": matched_visible,
+                **delivery,
             }
 
         try:
@@ -695,7 +745,7 @@ class TelegramChannelWatcher:
                     kind, _ = match
                     self._relay_post(
                         post, token, chat_id, watcher=self, kind=kind,
-                        error_chat_id=error_chat_id,
+                        error_chat_id=error_chat_id, diagnostics=delivery,
                     )
                     sent += 1
                     self._save_fingerprint(fingerprint)
@@ -709,6 +759,7 @@ class TelegramChannelWatcher:
             "matched": matched, "sent": sent, "duplicates": duplicates,
             "last_seen_id": cursor, "latest_post_id": latest_id,
             "posts_read": len(latest_posts), "matched_visible": matched_visible,
+            **delivery,
         }
 
     def poll(
@@ -755,6 +806,14 @@ class TelegramChannelWatcher:
                 "matched_new": sum(item["matched"] for item in results),
                 "sent": sum(item["sent"] for item in results),
                 "duplicates": sum(item["duplicates"] for item in results),
+                "backfill_sent": sum(item.get("backfill_sent", 0) for item in results),
+                "images_sent": sum(item.get("images_sent", 0) for item in results),
+                "images_missing": sum(item.get("images_missing", 0) for item in results),
+                "image_send_failures": sum(item.get("image_send_failures", 0) for item in results),
+                "image_warnings": [
+                    warning for item in results
+                    for warning in item.get("image_warnings", [])
+                ][:20],
                 "errors": errors,
                 "message": "Đã theo dõi các nguồn Telegram công khai.",
             }
@@ -772,6 +831,10 @@ class TelegramChannelWatcher:
                 "matched": diagnostic["matched_new"],
                 "sent": diagnostic["sent"],
                 "duplicates": diagnostic["duplicates"],
+                "backfill_sent": diagnostic["backfill_sent"],
+                "images_sent": diagnostic["images_sent"],
+                "images_missing": diagnostic["images_missing"],
+                "image_send_failures": diagnostic["image_send_failures"],
                 "last_seen_id": single_channel.get("last_seen_id"),
                 "latest_post_id": single_channel.get("latest_post_id"),
                 "posts_read": diagnostic["posts_read"],
