@@ -1763,7 +1763,7 @@ class CyanDealApp:
     def _product_bot_loop(self, cfg: dict):
         allowed = {
             item.strip()
-            for item in re.split(r"[,;\\s]+", str(cfg.get("product_chat_ids", "")))
+            for item in re.split(r"[,;\s]+", str(cfg.get("product_chat_ids", "")))
             if item.strip()
         }
         allowed.discard("")
