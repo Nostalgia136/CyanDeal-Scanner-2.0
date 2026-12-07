@@ -6,8 +6,10 @@ from unittest.mock import patch
 from telegram_channel_watcher import (
     ChannelPost,
     TelegramChannelWatcher,
+    classify_product,
     matching_keywords,
     parse_channel_posts,
+    parse_preview_image,
 )
 
 
@@ -34,6 +36,81 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(posts[0].photo_url, "https://cdn.example/photo.jpg")
         self.assertIn("https://s.lazada.vn/example", posts[0].links)
         self.assertEqual(posts[0].url, "https://t.me/cuongtruewireless/51045")
+
+    def test_product_category_detection_uses_vietnamese_keywords(self):
+        self.assertEqual(classify_product("Tai nghe Bluetooth không dây"), "Tai nghe")
+        self.assertEqual(classify_product("Điện thoại iPhone 16"), "Điện thoại")
+        self.assertEqual(classify_product("Máy hút bụi mini"), "Gia dụng")
+        self.assertEqual(classify_product("Một món hàng không rõ"), "Khác")
+        self.assertEqual(classify_product("Loại hàng này chưa rõ"), "Khác")
+        self.assertEqual(classify_product("Loa Bluetooth mini"), "Loa & âm thanh")
+
+    def test_open_graph_product_image_parser(self):
+        html = '''
+        <html><head>
+          <meta property="og:title" content="Tai nghe không dây">
+          <meta property="og:image" content="//cdn.example/item.jpg">
+        </head></html>
+        '''
+        self.assertEqual(
+            parse_preview_image(html, "https://www.lazada.vn/products/item"),
+            "https://cdn.example/item.jpg",
+        )
+
+    def test_relay_includes_category_product_link_and_purchase_button(self):
+        post = ChannelPost(
+            51047,
+            "Lỗi giá tai nghe Bluetooth",
+            "https://cdn.example/post.jpg",
+            ["https://www.lazada.vn/products/earbuds"],
+        )
+        with patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send_image, \
+             patch("telegram_channel_watcher.send_message") as send_text:
+            result = TelegramChannelWatcher._relay_post(post, "token", "123")
+        self.assertTrue(result)
+        send_image.assert_called_once()
+        self.assertIn("Phân loại: Tai nghe", send_image.call_args.args[3])
+        self.assertIn("https://www.lazada.vn/products/earbuds", send_image.call_args.args[3])
+        self.assertEqual(send_image.call_args.kwargs["url"], "https://www.lazada.vn/products/earbuds")
+        send_text.assert_not_called()
+
+    def test_product_page_image_is_used_when_channel_post_has_no_photo(self):
+        post = ChannelPost(
+            51048,
+            "Lỗi giá tai nghe Bluetooth",
+            "",
+            ["https://www.lazada.vn/products/earbuds"],
+        )
+        with patch.object(TelegramChannelWatcher, "_fetch_product_image",
+                          return_value="https://cdn.example/product.jpg") as fetch_image, \
+             patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send_image:
+            result = TelegramChannelWatcher._relay_post(
+                post, "token", "123", watcher=TelegramChannelWatcher("unused.json")
+            )
+        self.assertTrue(result)
+        fetch_image.assert_called_once_with("https://www.lazada.vn/products/earbuds")
+        self.assertEqual(send_image.call_args.args[2], "https://cdn.example/product.jpg")
+
+    def test_text_alert_includes_product_link_and_button_when_no_image(self):
+        post = ChannelPost(
+            51049,
+            "Bug giá điện thoại",
+            "",
+            ["https://www.shopee.vn/product/123"],
+        )
+        with patch("telegram_channel_watcher.send_message") as send_text:
+            TelegramChannelWatcher._relay_post(post, "token", "123")
+        send_text.assert_called_once()
+        self.assertIn("Phân loại: Điện thoại", send_text.call_args.args[2])
+        self.assertIn("https://www.shopee.vn/product/123", send_text.call_args.args[2])
+        self.assertEqual(send_text.call_args.kwargs["url"], "https://www.shopee.vn/product/123")
+
+    def test_product_preview_image_is_only_fetched_from_supported_marketplaces(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            with patch("telegram_channel_watcher.urllib.request.urlopen") as open_url:
+                self.assertEqual(watcher._fetch_product_image("https://evil.example/item"), "")
+                open_url.assert_not_called()
 
     def test_keyword_matching_is_case_insensitive_and_limited_to_agreed_terms(self):
         self.assertEqual(matching_keywords("⚠️ LỖI GIÁ tai nghe"), ("lỗi giá",))
