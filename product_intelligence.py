@@ -328,7 +328,13 @@ class ProductIntelligence:
             save_url = str(item.get("save_url") or "").strip()
             if save_url:
                 parsed = urllib.parse.urlparse(save_url)
-                if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                allowed_hosts = MARKET_HOSTS[market]
+                host = (parsed.hostname or "").lower()
+                if (
+                    parsed.scheme not in ("http", "https")
+                    or not host
+                    or not any(host == item or host.endswith("." + item) for item in allowed_hosts)
+                ):
                     save_url = ""
             result.vouchers.append(VoucherCandidate(
                 code=str(item.get("code") or ""),
