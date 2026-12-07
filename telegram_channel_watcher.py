@@ -601,9 +601,12 @@ class TelegramChannelWatcher:
         current = self._deal_signature(post)
         current_tokens = set(current["tokens"])
         current_links = set(current["links"])
-        current_prices = current["prices"]
+        current_prices = set(current["prices"])
         for previous in sent_deals:
-            if previous.get("prices", []) != current_prices:
+            previous_prices = set(previous.get("prices", []))
+            if bool(current_prices) != bool(previous_prices):
+                continue
+            if current_prices and not current_prices.intersection(previous_prices):
                 continue
             previous_links = set(previous.get("links", []))
             if current_links and current_links.intersection(previous_links):
