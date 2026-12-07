@@ -33,6 +33,7 @@ from telegram_channel_watcher import (
 )
 from secret_store import load_secret, save_secret, default_secret_path
 from app_paths import user_data_dir
+from product_intelligence import ProductIntelligence, analyze_with_tinyfish, format_analysis
 
 
 TELEGRAM_POLL_INTERVAL_SECONDS = 30
@@ -106,6 +107,9 @@ class CyanDealApp:
         self.telegram_worker = None
 
         self.price_engine = PriceEngine(DATA_DIR / "history.db")
+        self.product_intelligence = ProductIntelligence(DATA_DIR / "product_intelligence.db")
+        self.product_analysis_running = False
+        self.product_link = tk.StringVar(value="")
         self.category_scanner = CategoryScanner(DATA_DIR / "category_cursor.json")
         self.channel_watcher = TelegramChannelWatcher(
             DATA_DIR / "channel_watch_state.json"
@@ -416,8 +420,34 @@ class CyanDealApp:
             wraplength=760
         ).grid(row=2, column=0, columnspan=4, sticky="w", **pad)
 
+        # Product intelligence
+        product_box = ttk.LabelFrame(content, text="5. Phân tích link sản phẩm Shopee / Lazada")
+        product_box.pack(fill="x", **pad)
+        ttk.Label(product_box, text="Dán link sản phẩm").grid(
+            row=0, column=0, sticky="w", **pad
+        )
+        ttk.Entry(product_box, textvariable=self.product_link, width=78).grid(
+            row=0, column=1, sticky="ew", **pad
+        )
+        self.product_analyze_button = ttk.Button(
+            product_box, text="Phân tích sản phẩm + voucher",
+            command=self.analyze_product_link
+        )
+        self.product_analyze_button.grid(row=0, column=2, sticky="e", **pad)
+        self.product_result = tk.Text(
+            product_box, height=9, wrap="word", state="disabled",
+            font=("Segoe UI", 9)
+        )
+        self.product_result.grid(row=1, column=0, columnspan=3, sticky="ew", padx=12, pady=(0, 8))
+        ttk.Label(
+            product_box,
+            text="Lưu lịch sử giá từ thời điểm bắt đầu theo dõi. Voucher tìm thấy được đánh dấu chưa xác minh cho đến khi sàn cho phép kiểm tra áp dụng thực tế.",
+            foreground="#555", wraplength=850
+        ).grid(row=2, column=0, columnspan=3, sticky="w", **pad)
+        product_box.columnconfigure(1, weight=1)
+
         # Controls
-        controls = ttk.LabelFrame(content, text="5. Điều khiển quét")
+        controls = ttk.LabelFrame(content, text="6. Điều khiển quét")
         controls.pack(fill="x", **pad)
 
         control_row = ttk.Frame(controls)
@@ -1122,6 +1152,64 @@ class CyanDealApp:
         except Exception as exc:
             self._log(f"Gửi tin thử nhóm lỗi giá thất bại: {exc}")
             messagebox.showerror("Không gửi được nhóm lỗi giá", str(exc))
+
+    # ---------------------------------------------------------
+    # Product intelligence
+    # ---------------------------------------------------------
+
+    def analyze_product_link(self):
+        if self.product_analysis_running:
+            return
+        url = self.product_link.get().strip()
+        if not url:
+            messagebox.showwarning("Thiếu link", "Anh dán link Shopee hoặc Lazada trước nhé.")
+            return
+        self.product_analysis_running = True
+        self.product_analyze_button.configure(state="disabled")
+        self.status.set("Đang phân tích sản phẩm và tìm voucher…")
+        self._log("Bắt đầu phân tích link sản phẩm.")
+
+        def worker():
+            try:
+                result = self.product_intelligence.analyze_public(url)
+                # Prefer the existing TinyFish browser profile when configured.
+                # This can incur one TinyFish automation run; never retry on timeout.
+                if self.cfg.get("tinyfish_api_key") and not self.tinyfish_guard.disabled:
+                    try:
+                        client = TinyFishClient(self.cfg["tinyfish_api_key"], timeout=60)
+                        result = analyze_with_tinyfish(
+                            self.product_intelligence,
+                            client,
+                            url,
+                            self.cfg.get("tinyfish_profile_id", ""),
+                        )
+                    except Exception as agent_error:
+                        result.notes.append(
+                            "Không hoàn tất phân tích bằng trình duyệt TinyFish: "
+                            + str(agent_error)
+                        )
+                formatted = format_analysis(result)
+                self._post(self._show_product_analysis, formatted)
+                self._post(self._set_status, "Đã phân tích xong link sản phẩm.")
+                self._post(self._log, "Hoàn tất phân tích sản phẩm: " + (result.title or result.product_url))
+            except Exception as exc:
+                self._post(self._show_product_analysis, "Không phân tích được link: " + str(exc))
+                self._post(self._set_status, "Phân tích sản phẩm chưa thành công.")
+                self._post(self._log, "Phân tích link thất bại: " + str(exc))
+            finally:
+                self._post(self._finish_product_analysis)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_product_analysis(self, value: str):
+        self.product_result.configure(state="normal")
+        self.product_result.delete("1.0", "end")
+        self.product_result.insert("1.0", str(value))
+        self.product_result.configure(state="disabled")
+
+    def _finish_product_analysis(self):
+        self.product_analysis_running = False
+        self.product_analyze_button.configure(state="normal")
 
     # ---------------------------------------------------------
     # Feed and TinyFish
