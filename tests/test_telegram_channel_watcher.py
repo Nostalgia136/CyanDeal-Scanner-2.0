@@ -270,7 +270,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_text.call_args_list[0].args[1], "main-chat")
         self.assertIn("Voucher giảm 35%", send_text.call_args_list[0].args[2])
         self.assertEqual(send_text.call_args_list[1].args[1], "error-chat")
-        self.assertIn("Voucher giảm 50%", send_text.call_args_list[1].args[2])
+        self.assertIn("Mã giảm giá 50%", send_text.call_args_list[1].args[2])
 
     def test_manual_check_reads_channel_without_sending_or_advancing_cursor(self):
         with tempfile.TemporaryDirectory() as folder:
