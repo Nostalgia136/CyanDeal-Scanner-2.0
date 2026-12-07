@@ -105,10 +105,12 @@ def convert_result(source: dict, marketplace: str = "lazada") -> dict:
                 verified = _sku_url_is_verified(candidate_url, sku_id)
                 final_url = candidate_url if verified else url
                 variant_key = re.sub(r"[^a-z0-9]+", "-", variant_name.lower()).strip("-")[:72]
-                row_id = (
-                    f"{product_id}:{sku_id}" if sku_id
-                    else f"{product_id}:variant:{variant_key or 'default'}"
-                )
+                if sku_id:
+                    row_id = f"{product_id}:{sku_id}"
+                elif valid_variants:
+                    row_id = f"{product_id}:variant:{variant_key or variant_index}"
+                else:
+                    row_id = product_id
                 if row_id in seen:
                     continue
                 seen.add(row_id)
