@@ -42,7 +42,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
     def test_product_category_detection_uses_vietnamese_keywords(self):
         self.assertEqual(classify_product("Tai nghe Bluetooth không dây"), "Tai nghe")
         self.assertEqual(classify_product("Điện thoại iPhone 16"), "Điện thoại")
-        self.assertEqual(classify_product("Máy hút bụi mini"), "Gia dụng")
+        self.assertEqual(classify_product("Máy hút bụi mini"), "Gia dụng điện tử")
         self.assertEqual(classify_product("Một món hàng không rõ"), "Khác")
         self.assertEqual(classify_product("Loại hàng này chưa rõ"), "Khác")
         self.assertEqual(classify_product("Loa Bluetooth mini"), "Loa & âm thanh")
@@ -154,8 +154,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],))
             with patch.object(watcher, "_fetch_page", side_effect=RuntimeError("HTTP 503")):
-                with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
-                    watcher.check_now()
+                result = watcher.check_now()
+            self.assertFalse(result["ok"])
             diagnostic = watcher.get_diagnostics()
             self.assertFalse(diagnostic["ok"])
             self.assertIn("HTTP 503", diagnostic["error"])
@@ -219,8 +219,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             with patch.object(watcher, "_fetch_page", return_value=posts), \
                  patch("telegram_channel_watcher.send_photo", side_effect=RuntimeError("photo failed")), \
                  patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")):
-                with self.assertRaises(RuntimeError):
-                    watcher.poll("token", "123")
+                result = watcher.poll("token", "123")
+            self.assertEqual(len(result["errors"]), 1)
             self.assertEqual(
                 watcher._load_state()["channels"]["cuongtruewireless"]["last_seen_id"],
                 51044,
@@ -290,7 +290,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                     ),
                 ],
             }
-            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), patch("telegram_channel_watcher.send_message") as send_text:
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), patch.object(watcher, "_fetch_product_image", return_value=""), patch("telegram_channel_watcher.send_message") as send_text:
                 result = watcher.poll("token", "123")
             self.assertEqual(result["sent"], 1)
             self.assertEqual(result["new_posts"], 1)
