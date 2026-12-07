@@ -457,9 +457,12 @@ class TinyFishClient:
         }
 
         goal = (
-            f"Mục tiêu: tìm sản phẩm thuộc danh mục {category_name!r} "
-            f"trên Lazada Việt Nam bằng cụm danh mục {query!r}. "
+            f"Mục tiêu: tìm sản phẩm thuộc phạm vi {category_name!r} "
+            f"trên Lazada Việt Nam bằng cụm tìm kiếm {query!r}. "
             f"Lấy tối đa {max_products} sản phẩm đầu tiên từ kết quả tìm kiếm. "
+            "Ưu tiên sản phẩm khớp trực tiếp với từ khóa; cũng chấp nhận sản phẩm "
+            "cùng thương hiệu, dòng hoặc loại có liên quan rõ ràng. Không lấy "
+            "sản phẩm không liên quan chỉ vì tình cờ chứa một phần từ khóa. "
             "Với từng sản phẩm, mở trang chi tiết nếu trang cho phép và đọc "
             "TẤT CẢ mã phân loại/SKU đang hiển thị (màu sắc, dung lượng, "
             "RAM/ROM, kích thước, cấu hình hoặc phiên bản). Trả từng SKU "
