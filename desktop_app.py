@@ -677,29 +677,39 @@ class CyanDealApp:
             "TinyFish đã tạm khóa để bảo vệ số dư. CyanDeal vẫn theo dõi các kênh Telegram."
         )
 
+    def _record_tinyfish_failure(self, exc: Exception):
+        reason = str(exc)
+        lowered = reason.lower()
+        # A timed-out run may still be executing and consuming credits.
+        # Fail closed immediately instead of launching another run.
+        if "quá thời gian chờ" in lowered or "timed out" in lowered:
+            self._trip_tinyfish_guard(
+                "Lượt TinyFish bị timeout; không thể xác nhận đã dừng phía máy chủ. "
+                + reason
+            )
+            return
+        if self.tinyfish_guard.record_failure(reason):
+            self._trip_tinyfish_guard(
+                "Nhiều lượt quét TinyFish liên tiếp gặp lỗi. " + reason
+            )
+        else:
+            self._post(self._refresh_tinyfish_guard_status)
+            self._post(
+                self._log,
+                "TinyFish gặp lỗi; bộ bảo vệ đã ghi nhận "
+                f"{self.tinyfish_guard.state.get('error_streak', 0)}/"
+                f"{self.tinyfish_guard.ERROR_LIMIT} lượt lỗi liên tiếp."
+            )
+
     def _search_tinyfish_guarded(self, client, *args, **kwargs):
         try:
-            products = client.search_category_products(*args, **kwargs)
+            return client.search_category_products(*args, **kwargs)
         except TinyFishInsufficientBalance as exc:
             self._trip_tinyfish_guard(str(exc))
             raise
         except Exception as exc:
-            if self.tinyfish_guard.record_failure(str(exc)):
-                self._trip_tinyfish_guard(
-                    "Nhiều lượt quét TinyFish liên tiếp gặp lỗi. " + str(exc)
-                )
-            else:
-                self._post(self._refresh_tinyfish_guard_status)
-                self._post(
-                    self._log,
-                    "TinyFish gặp lỗi; bộ bảo vệ đã ghi nhận "
-                    f"{self.tinyfish_guard.state.get('error_streak', 0)}/"
-                    f"{self.tinyfish_guard.ERROR_LIMIT} lượt lỗi liên tiếp."
-                )
+            self._record_tinyfish_failure(exc)
             raise
-        self.tinyfish_guard.record_success()
-        self._post(self._refresh_tinyfish_guard_status)
-        return products
 
     def _record_tinyfish_empty_result(self):
         if self.tinyfish_guard.record_empty():
@@ -1134,7 +1144,11 @@ class CyanDealApp:
                         client, category_name, category_query, profile_id, 5
                     )
 
-                converted = convert_result({"products": products}, "lazada")
+                try:
+                    converted = convert_result({"products": products}, "lazada")
+                except Exception as exc:
+                    self._record_tinyfish_failure(exc)
+                    raise
                 rows = converted["lazada"]
                 if rows:
                     self.tinyfish_guard.record_success()
@@ -1221,8 +1235,6 @@ class CyanDealApp:
                 )
 
             except Exception as exc:
-                if isinstance(exc, TinyFishInsufficientBalance):
-                    self._trip_tinyfish_guard(str(exc))
                 self._post(
                     self._set_status, "Quét thử Lazada thất bại."
                 )
@@ -1472,7 +1484,11 @@ class CyanDealApp:
                         if self.stop_event.is_set():
                             break
 
-                        converted = convert_result({"products": products}, "lazada")
+                        try:
+                            converted = convert_result({"products": products}, "lazada")
+                        except Exception as exc:
+                            self._record_tinyfish_failure(exc)
+                            raise
                         if converted["lazada"]:
                             self.tinyfish_guard.record_success()
                             self._post(self._refresh_tinyfish_guard_status)
