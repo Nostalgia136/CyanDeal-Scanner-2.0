@@ -16,9 +16,9 @@
 
 ## Theo dõi nhiều kênh Telegram công khai
 
-Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng đọc các trang xem trước công khai theo chu kỳ quét hiện tại. Danh sách nguồn mặc định:
+Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng theo dõi độc lập các trang xem trước công khai của 7 kênh. Các trang được tải đồng thời; kênh phản hồi trước được xử lý trước. Chu kỳ kiểm tra mặc định khoảng 30 giây, không bị chờ lượt quét TinyFish/feed. Danh sách nguồn:
 
-- `@cuongtruewireless`: giữ bộ lọc nghi vấn lỗi giá như phiên bản trước.
+- `@cuongtruewireless`: deal công nghệ/phụ kiện và bài có dấu hiệu nghi vấn lỗi giá.
 - `@ankervn`: phụ kiện Anker, sạc, cáp, pin dự phòng và thiết bị liên quan.
 - `@congdongchoisacvn`: sạc, cáp, phụ kiện và các deal công nghệ.
 - `@gocsandeal`: nguồn deal tổng hợp; chỉ chuyển bài thuộc nhóm công nghệ/phụ kiện được nhận diện.
@@ -27,17 +27,17 @@ Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng đọc các trang xem trước c�
 - `@sansalelinhkienpc1`: linh kiện PC, CPU/GPU và deal công nghệ.
 
 Cơ chế lọc:
-- Với `@cuongtruewireless`, chỉ chuyển bài có cụm từ `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo`.
-- Với các nguồn còn lại, chuyển bài có dấu hiệu deal/giá và nhận diện được sản phẩm công nghệ/phụ kiện. Không bắt buộc link sản phẩm phải nằm trong phần chữ của bài; link trên nút/media cũng được thu thập nếu trang công khai cung cấp. Bài voucher chung không nêu sản phẩm công nghệ sẽ bị bỏ qua.
+- Cả 7 nguồn đều được xét deal thông thường. Bài có cụm từ `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo` được ưu tiên phân luồng vào nhóm Lỗi giá; deal thường gửi vào nhóm CyanDeal.
+- Chuyển bài có dấu hiệu deal/giá và nhận diện được sản phẩm công nghệ/phụ kiện. Không bắt buộc link sản phẩm phải nằm trong phần chữ của bài; link trên nút/media cũng được thu thập nếu trang công khai cung cấp. Bài voucher chung không nêu sản phẩm công nghệ sẽ bị bỏ qua.
 - Phân loại theo từ khóa minh bạch (tai nghe, điện thoại, laptop, máy tính bảng, đồng hồ, loa, linh kiện PC, sạc/phụ kiện, gaming, gia dụng điện tử). Đây không phải nhận diện AI; bài không rõ nhóm sẽ không được chuyển như deal thường.
-- Mỗi kênh có mốc bài đọc riêng. Khi theo dõi một kênh lần đầu, ứng dụng chỉ chuyển tiếp tối đa 3 bài khớp mới nhất đang hiển thị để tránh bỏ lỡ deal hiện có và tránh gửi dồn lịch sử; các lượt sau chỉ xử lý bài mới.
-- Chống gửi lặp giữa các kênh bằng dấu vân tay nội dung/link trong 24 giờ; giữ tối đa 500 dấu vân tay gần nhất.
+- Mỗi kênh có mốc bài đọc riêng. Lần đầu bật theo dõi, ứng dụng chỉ ghi nhận bài mới nhất làm mốc; toàn bộ bài đã tồn tại trước thời điểm đó được bỏ qua, không gửi và không tính là deal/spam.
+- Các lượt sau chỉ xử lý bài mới hơn mốc đã lưu. Chống trùng chéo giữa 7 kênh trong 24 giờ bằng link sản phẩm đã chuẩn hóa, giá và độ tương đồng nội dung; giữ tối đa 500 dấu nhận diện gần nhất.
 - Ưu tiên ảnh có sẵn trong bài (CSS background, `img/src` hoặc `srcset`); nếu không có, thử lấy ảnh xem trước `og:image` từ link sản phẩm trên các sàn được hỗ trợ. Khi Telegram không tải được ảnh qua URL, ứng dụng thử tải ảnh về máy rồi upload trực tiếp lên Telegram. Nếu cả hai cách đều thất bại, gửi nội dung dạng chữ và ghi lý do trong chẩn đoán.
 - Tin gửi kèm tên nguồn, link sản phẩm tìm thấy và link bài đăng gốc. Link sản phẩm đầu tiên hợp lệ có nút **MUA NGAY**.
 
 Nút **Kiểm tra kênh ngay** đọc cả danh sách nguồn để báo kênh nào truy cập được, số bài đọc và số bài khớp; thao tác này không gửi tin nhắn và không thay đổi mốc bài đã đọc.
 
-Đây là polling trang xem trước công khai, không phải Telegram Bot API và không cần quyền admin của kênh. Không phải nguồn nào cũng cập nhật liên tục; ứng dụng chỉ kiểm tra khi đang mở và chế độ theo dõi bật, không có dịch vụ nền khi đóng EXE. Tốc độ phụ thuộc chu kỳ quét và khả năng truy cập từng trang.
+Đây là polling trang xem trước công khai, không phải Telegram push và không cần quyền admin của kênh. Ứng dụng kiểm tra khoảng 30 giây/lần khi đang mở và chế độ theo dõi bật; không có dịch vụ nền khi đóng EXE. Vì vậy đây là theo dõi gần realtime, độ trễ còn phụ thuộc khả năng truy cập từng trang.
 
 Các deal được chuyển tiếp là nội dung do kênh nguồn đăng, **không có nghĩa CyanDeal đã xác minh giá cuối cùng hoặc tính khả dụng của voucher**. Anh vẫn cần mở link và kiểm tra biến thể, giá sau xu/voucher, phí vận chuyển và tài khoản trước khi mua.
 
