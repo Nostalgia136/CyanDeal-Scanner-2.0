@@ -16,6 +16,16 @@ class StartupModeTests(unittest.TestCase):
             path.write_text('{"lazada": []}', encoding="utf-8")
             self.assertEqual(validate_start_mode(cfg, path), "feed")
 
+    def test_telegram_only_mode_does_not_require_feed(self):
+        cfg = {"bot_token": "token", "chat_id": "123", "tinyfish_api_key": "key"}
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(
+                validate_start_mode(
+                    cfg, Path(folder) / "missing.csv", tinyfish_disabled=True
+                ),
+                "telegram_only",
+            )
+
     def test_telegram_required_for_both_modes(self):
         cfg = {"tinyfish_api_key": "key"}
         with tempfile.TemporaryDirectory() as folder:

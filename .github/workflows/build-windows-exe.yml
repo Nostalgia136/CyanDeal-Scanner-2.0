@@ -45,7 +45,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Compile Python files
-        run: python -m py_compile app_paths.py category_scanner.py config_store.py desktop_app.py feed_loader.py main.py marketplace_runner.py page_diagnostics.py price_engine.py secret_store.py telegram_channel_watcher.py telegram_sender.py tinyfish_api.py tinyfish_import.py
+        run: python -m py_compile app_paths.py category_scanner.py config_store.py desktop_app.py feed_loader.py main.py marketplace_runner.py page_diagnostics.py price_engine.py secret_store.py telegram_channel_watcher.py telegram_sender.py tinyfish_api.py tinyfish_guard.py tinyfish_import.py
 
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name CyanDealScanner desktop_app.py
