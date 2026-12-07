@@ -254,9 +254,9 @@ DISCOUNT_VALUE_PATTERN = re.compile(
     r"(k|nghin|ngan|tr|trieu|million|d|đ|dong)\b"
 )
 USAGE_PERCENT_PREFIX = re.compile(
-    r"(?:\\b(?:ma|voucher|coupon|luot)\\b.{0,28}\\b"
-    r"(?:da dung|da su dung|su dung|da ap dung|ap dung|da doi|da nhan)\\b"
-    r"|\\b(?:da dung|da su dung|su dung|da ap dung|ap dung)\\b)\\s*$"
+    r"(?:\b(?:ma|voucher|coupon|luot)\b.{0,28}\b"
+    r"(?:da dung|da su dung|su dung|da ap dung|ap dung|da doi|da nhan)\b"
+    r"|\b(?:da dung|da su dung|su dung|da ap dung|ap dung)\b)\s*$"
 )
 HYPE_ERROR_PHRASES = (
     "keo quy", "keo huy diet", "keo diet", "keo dien", "keo khung",
