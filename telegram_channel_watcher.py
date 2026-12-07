@@ -207,9 +207,8 @@ def classify_product(text: str) -> str:
     return "Khác"
 
 
-DEAL_CUES = (
-    "deal", "sale", "gia", "day", "re", "hup", "keo", "giam",
-    "con", "ve", "check", "ma", "uu dai", "voucher", "xu",
+DEAL_CUE_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:deal|sale|gia|day|re|hup|keo|giam|check|ma|voucher|xu|uu\\s+dai)(?![a-z0-9])"
 )
 
 
@@ -220,7 +219,7 @@ def is_relevant_deal(text: str, links: list[str] | None = None) -> bool:
     if not any(_is_product_url(link) for link in (links or [])):
         return False
     normalized = _plain_text(text)
-    has_deal_cue = any(cue in normalized for cue in DEAL_CUES)
+    has_deal_cue = bool(DEAL_CUE_PATTERN.search(normalized))
     has_price = bool(re.search(
         r"(?<![a-z0-9])\d[\d.,]*(?:\s*)(?:k|tr|trieu|đ|d|vnd)(?![a-z])",
         normalized,
