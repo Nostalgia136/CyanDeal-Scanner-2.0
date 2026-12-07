@@ -292,7 +292,7 @@ class CyanDealApp:
         )
         ttk.Label(
             live,
-            text="Công nghệ – Điện tử (tự động luân phiên danh mục)",
+            text="8 danh mục mặc định; ưu tiên từ khóa tùy chỉnh nếu có",
             foreground="#174a75",
         ).grid(row=2, column=1, sticky="w", **pad)
 
@@ -963,7 +963,7 @@ class CyanDealApp:
             category_name, category_query = self.category_scanner.current()
 
         self.test_running = True
-        self.status.set("Đang kết nối TinyFish và quét danh mục Lazada…")
+        self.status.set("Đang kết nối TinyFish và quét Lazada…")
         self.progress.start(10)
         self._log(f"Bắt đầu quét thử: {category_name}")
 
