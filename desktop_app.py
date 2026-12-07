@@ -1762,14 +1762,10 @@ class CyanDealApp:
 
     def _product_bot_loop(self, cfg: dict):
         allowed = {
-            str(cfg.get("chat_id", "")).strip(),
-            str(cfg.get("error_chat_id", "")).strip(),
-        }
-        allowed.update(
             item.strip()
             for item in re.split(r"[,;\\s]+", str(cfg.get("product_chat_ids", "")))
             if item.strip()
-        )
+        }
         allowed.discard("")
         bot = TelegramProductLinkBot(
             DATA_DIR / "telegram_product_updates.json",
