@@ -101,8 +101,9 @@ def convert_result(source: dict, marketplace: str = "lazada") -> dict:
                     ("SKU " + sku_id if sku_id else "Phiên bản " + str(variant_index))
                 ).strip()
                 variant_url = str(variant.get("variant_url") or variant.get("url") or "").strip()
-                verified = _sku_url_is_verified(variant_url, sku_id)
-                final_url = variant_url if verified else url
+                candidate_url = variant_url or url
+                verified = _sku_url_is_verified(candidate_url, sku_id)
+                final_url = candidate_url if verified else url
                 variant_key = re.sub(r"[^a-z0-9]+", "-", variant_name.lower()).strip("-")[:72]
                 row_id = (
                     f"{product_id}:{sku_id}" if sku_id
