@@ -348,12 +348,12 @@ class TelegramChannelWatcher:
             link_lines.append("🔗 Link sản phẩm: Không thấy trong bài đăng")
 
         message = (
-            "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\\n"
-            f"🏷️ Phân loại: {category}\\n"
-            f"🔎 Từ khóa: {', '.join(matched)}\\n\\n"
-            f"{post.text}\\n\\n"
-            + "\\n".join(link_lines)
-            + f"\\n\\n📣 Bài gốc: {post.url}"
+            "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\n"
+            f"🏷️ Phân loại: {category}\n"
+            f"🔎 Từ khóa: {', '.join(matched)}\n\n"
+            f"{post.text}\n\n"
+            + "\n".join(link_lines)
+            + f"\n\n📣 Bài gốc: {post.url}"
         )
 
         if photo_url:
@@ -362,8 +362,8 @@ class TelegramChannelWatcher:
                     send_photo(token, chat_id, photo_url, message, url=product_url)
                     return True
                 short_caption = (
-                    "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\\n"
-                    f"🏷️ Phân loại: {category}\\n"
+                    "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\n"
+                    f"🏷️ Phân loại: {category}\n"
                     f"🔎 Từ khóa: {', '.join(matched)}"
                 )
                 send_photo(token, chat_id, photo_url, short_caption, url=product_url)
