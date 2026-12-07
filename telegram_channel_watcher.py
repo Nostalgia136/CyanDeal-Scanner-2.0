@@ -18,6 +18,21 @@ CHANNEL_URL = f"https://t.me/s/{CHANNEL_USERNAME}"
 KEYWORDS = ("lỗi giá", "giá lỗi", "bug giá", "giá sập", "giá ảo")
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_BACKFILL_PAGES = 25
+PRODUCT_HOSTS = (
+    "lazada.vn", "shopee.vn", "tiki.vn", "sendo.vn",
+    "tiktok.com", "dienmayxanh.com", "thegioididong.com",
+)
+PRODUCT_CATEGORIES = (
+    ("Tai nghe", ("tai nghe", "earbuds", "earphone", "headphone", "airpods", "bluetooth tws")),
+    ("Điện thoại", ("điện thoại", "smartphone", "iphone", "samsung galaxy", "redmi", "oppo", "vivo")),
+    ("Laptop & máy tính", ("laptop", "macbook", "máy tính", "pc gaming", "notebook")),
+    ("Máy tính bảng", ("máy tính bảng", "tablet", "ipad")),
+    ("Đồng hồ", ("đồng hồ", "smartwatch", "watch ultra", "vòng đeo tay")),
+    ("Loa & âm thanh", ("loa bluetooth", "loa", "soundbar", "dac", "amply", "micro")),
+    ("Phụ kiện", ("sạc", "cáp", "củ sạc", "adapter", "ốp lưng", "bao da", "pin dự phòng")),
+    ("Gia dụng", ("máy hút bụi", "nồi chiên", "nồi cơm", "máy lọc", "gia dụng", "robot hút bụi")),
+    ("Gaming", ("gaming", "tay cầm", "controller", "bàn phím cơ", "chuột gaming", "console")),
+)
 
 
 @dataclass
@@ -135,6 +150,59 @@ def matching_keywords(text: str) -> tuple[str, ...]:
     return tuple(keyword for keyword in KEYWORDS if keyword in normalized)
 
 
+def _plain_text(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", str(text).casefold())
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+
+
+def classify_product(text: str) -> str:
+    """Classify using transparent product keywords; never infer a price verdict."""
+    normalized = _plain_text(text)
+    for category, terms in PRODUCT_CATEGORIES:
+        if any(_plain_text(term) in normalized for term in terms):
+            return category
+    return "Khác"
+
+
+def _is_product_url(url: str) -> bool:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower()
+        return parsed.scheme in ("http", "https") and any(
+            host == domain or host.endswith("." + domain)
+            for domain in PRODUCT_HOSTS
+        )
+    except ValueError:
+        return False
+
+
+class _OpenGraphImageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.image = ""
+
+    def handle_starttag(self, tag, attrs_list):
+        if tag.lower() != "meta" or self.image:
+            return
+        attrs = {str(k).lower(): v for k, v in attrs_list}
+        key = (attrs.get("property") or attrs.get("name") or "").lower()
+        if key in ("og:image", "twitter:image", "twitter:image:src"):
+            value = (attrs.get("content") or "").strip()
+            if value:
+                self.image = value
+
+
+def parse_preview_image(html: str, page_url: str) -> str:
+    parser = _OpenGraphImageParser()
+    parser.feed(html)
+    parser.close()
+    image_url = urllib.parse.urljoin(page_url, parser.image) if parser.image else ""
+    parsed = urllib.parse.urlparse(image_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    return image_url
+
+
 def _split_message(message: str, limit: int = 3900) -> list[str]:
     """Split long text below Telegram's message-size limit."""
     remaining = message.strip()
@@ -225,29 +293,88 @@ class TelegramChannelWatcher:
             )
         return posts
 
+    def _fetch_product_image(self, product_url: str) -> str:
+        if not _is_product_url(product_url):
+            return ""
+        request = urllib.request.Request(
+            product_url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.fetch_timeout) as response:
+                final_url = response.geturl()
+                if not _is_product_url(final_url):
+                    return ""
+                content_type = response.headers.get("Content-Type", "")
+                if "html" not in content_type.lower():
+                    return ""
+                raw = response.read(512 * 1024 + 1)
+                if len(raw) > 512 * 1024:
+                    return ""
+                charset_match = re.search(r"charset=([\\w-]+)", content_type, re.IGNORECASE)
+                charset = charset_match.group(1) if charset_match else "utf-8"
+                try:
+                    html = raw.decode(charset, errors="replace")
+                except LookupError:
+                    html = raw.decode("utf-8", errors="replace")
+                return parse_preview_image(html, final_url)
+        except Exception:
+            return ""
+
     @staticmethod
-    def _relay_post(post: ChannelPost, token: str, chat_id: str | int):
+    def _relay_post(post: ChannelPost, token: str, chat_id: str | int, watcher=None):
         matched = matching_keywords(post.text)
         if not matched:
             return False
 
+        product_links = []
+        for link in post.links:
+            if _is_product_url(link) and link not in product_links:
+                product_links.append(link)
+        product_url = product_links[0] if product_links else ""
+        category = classify_product(post.text)
+        photo_url = post.photo_url
+        if not photo_url and product_url and watcher is not None:
+            photo_url = watcher._fetch_product_image(product_url)
+
+        link_lines = []
+        if product_links:
+            link_lines.append("🔗 Link sản phẩm:")
+            link_lines.extend(f"• {link}" for link in product_links[:3])
+        else:
+            link_lines.append("🔗 Link sản phẩm: Không thấy trong bài đăng")
+
         message = (
-            "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\n"
-            f"Từ khóa: {', '.join(matched)}\n\n"
-            f"{post.text}\n\n"
-            f"🔗 Bài gốc: {post.url}"
+            "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\\n"
+            f"🏷️ Phân loại: {category}\\n"
+            f"🔎 Từ khóa: {', '.join(matched)}\\n\\n"
+            f"{post.text}\\n\\n"
+            + "\\n".join(link_lines)
+            + f"\\n\\n📣 Bài gốc: {post.url}"
         )
 
-        if post.photo_url and len(message) <= 1024:
+        if photo_url:
+            caption = (
+                "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\\n"
+                f"🏷️ Phân loại: {category}\\n"
+                f"🔎 Từ khóa: {', '.join(matched)}"
+            )
             try:
-                send_photo(token, chat_id, post.photo_url, message)
+                send_photo(token, chat_id, photo_url, caption, url=product_url)
+                chunks = _split_message(message)
+                for index, chunk in enumerate(chunks):
+                    send_message(token, chat_id, chunk, url=product_url if index == 0 else "")
                 return True
             except Exception:
-                # Fall back to a text relay if Telegram cannot fetch the public image.
+                # If Telegram cannot fetch the preview image, continue with text.
                 pass
 
-        for chunk in _split_message(message):
-            send_message(token, chat_id, chunk)
+        chunks = _split_message(message)
+        for index, chunk in enumerate(chunks):
+            send_message(token, chat_id, chunk, url=product_url if index == 0 else "")
         return True
 
     def poll(self, token: str, chat_id: str | int) -> dict:
@@ -325,7 +452,7 @@ class TelegramChannelWatcher:
             keywords = matching_keywords(post.text)
             if keywords:
                 matched += 1
-                self._relay_post(post, token, chat_id)
+                self._relay_post(post, token, chat_id, watcher=self)
                 sent += 1
             # Advance only after a matching post has been delivered successfully.
             self._save_cursor(post.post_id)
