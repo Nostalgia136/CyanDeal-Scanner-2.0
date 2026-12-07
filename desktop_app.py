@@ -34,6 +34,7 @@ from telegram_channel_watcher import (
 from secret_store import load_secret, save_secret, default_secret_path
 from app_paths import user_data_dir
 from product_intelligence import ProductIntelligence, analyze_with_tinyfish, format_analysis
+from telegram_product_bot import TelegramProductLinkBot
 
 
 TELEGRAM_POLL_INTERVAL_SECONDS = 30
@@ -110,6 +111,8 @@ class CyanDealApp:
         self.product_intelligence = ProductIntelligence(DATA_DIR / "product_intelligence.db")
         self.product_analysis_running = False
         self.product_link = tk.StringVar(value="")
+        self.product_chat_ids = tk.StringVar(value=str(self.cfg.get("product_chat_ids", "") or ""))
+        self.product_bot_worker = None
         self.category_scanner = CategoryScanner(DATA_DIR / "category_cursor.json")
         self.channel_watcher = TelegramChannelWatcher(
             DATA_DIR / "channel_watch_state.json"
@@ -284,6 +287,17 @@ class CyanDealApp:
             ),
             foreground="#555", wraplength=760
         ).grid(row=4, column=0, columnspan=2, sticky="w", **pad)
+        ttk.Label(box, text="Chat ID nhận link phân tích").grid(
+            row=5, column=0, sticky="w", **pad
+        )
+        ttk.Entry(box, textvariable=self.product_chat_ids, width=64).grid(
+            row=5, column=1, sticky="ew", **pad
+        )
+        ttk.Label(
+            box,
+            text="Nhập Chat ID Telegram cá nhân được phép gửi link (nhiều ID cách nhau bằng dấu phẩy). Gửi /start cho bot để lấy ID. Có thể dùng Chat ID nhóm chính/nhóm lỗi đã cấu hình.",
+            foreground="#555", wraplength=760
+        ).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
         box.columnconfigure(1, weight=1)
 
         # Feed
@@ -1059,6 +1073,7 @@ class CyanDealApp:
                 ),
                 "chat_id": self.chat.get().strip(),
                 "error_chat_id": self.error_chat.get().strip(),
+                "product_chat_ids": self.product_chat_ids.get().strip(),
                 "deep_ratio": deep,
                 "error_ratio": err,
                 "interval_min": interval,
@@ -1636,6 +1651,12 @@ class CyanDealApp:
             daemon=True,
         )
         self.telegram_worker.start()
+        self.product_bot_worker = threading.Thread(
+            target=self._product_bot_loop,
+            args=(dict(self.scan_config),),
+            daemon=True,
+        )
+        self.product_bot_worker.start()
         self.worker = threading.Thread(
             target=self._loop, daemon=True
         )
@@ -1733,6 +1754,50 @@ class CyanDealApp:
             wait_seconds = max(0, TELEGRAM_POLL_INTERVAL_SECONDS - elapsed)
             if self.stop_event.wait(wait_seconds):
                 break
+
+    # ---------------------------------------------------------
+    # Telegram product-link intake
+    # ---------------------------------------------------------
+
+    def _product_bot_loop(self, cfg: dict):
+        allowed = {
+            str(cfg.get("chat_id", "")).strip(),
+            str(cfg.get("error_chat_id", "")).strip(),
+        }
+        allowed.update(
+            item.strip()
+            for item in re.split(r"[,;\\s]+", str(cfg.get("product_chat_ids", "")))
+            if item.strip()
+        )
+        allowed.discard("")
+        bot = TelegramProductLinkBot(
+            DATA_DIR / "telegram_product_updates.json",
+            sorted(allowed),
+        )
+
+        def analyze(url: str) -> str:
+            result = self.product_intelligence.analyze_public(url)
+            if cfg.get("tinyfish_api_key") and not self.tinyfish_guard.disabled:
+                try:
+                    result = analyze_with_tinyfish(
+                        self.product_intelligence,
+                        TinyFishClient(cfg["tinyfish_api_key"], timeout=60),
+                        url,
+                        cfg.get("tinyfish_profile_id", ""),
+                    )
+                except Exception as exc:
+                    result.notes.append("TinyFish chưa đọc được trang/voucher: " + str(exc))
+            return format_analysis(result)
+
+        def log_error(message: str):
+            self._post(self._log, "Telegram nhận link sản phẩm: " + message)
+
+        if not allowed:
+            self._post(
+                self._log,
+                "Chưa có Chat ID được cấp quyền nhận link phân tích. Gửi /start cho bot để lấy ID, sau đó nhập vào cấu hình."
+            )
+        bot.run(cfg.get("bot_token", ""), analyze, self.stop_event, on_error=log_error)
 
     # ---------------------------------------------------------
     # Background scan loop
@@ -2008,6 +2073,9 @@ class CyanDealApp:
             telegram_worker = self.telegram_worker
             if telegram_worker and telegram_worker.is_alive():
                 telegram_worker.join()
+            product_worker = self.product_bot_worker
+            if product_worker and product_worker.is_alive():
+                product_worker.join(timeout=2)
             self._post(self._finish_run)
 
     # ---------------------------------------------------------
