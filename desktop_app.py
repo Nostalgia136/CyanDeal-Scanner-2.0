@@ -19,7 +19,11 @@ from price_engine import PriceEngine
 from telegram_sender import send_message, send_photo
 from tinyfish_import import convert_result
 from tinyfish_api import TinyFishClient
-from category_scanner import CategoryScanner
+from category_scanner import (
+    CategoryScanner,
+    PriorityKeywordScanner,
+    parse_priority_keywords,
+)
 from telegram_channel_watcher import TelegramChannelWatcher
 from secret_store import load_secret, save_secret, default_secret_path
 from app_paths import user_data_dir
@@ -106,7 +110,16 @@ class CyanDealApp:
         self.tf_profile = tk.StringVar(
             value=self.cfg.get("tinyfish_profile_id", "")
         )
-        self.tf_query = tk.StringVar(value="tai nghe")
+        self.priority_keywords_text = tk.StringVar(
+            value=str(self.cfg.get("priority_keywords", "") or "")
+        )
+        self.priority_keywords_lock = threading.Lock()
+        self.active_priority_keywords = parse_priority_keywords(
+            self.priority_keywords_text.get()
+        )
+        self.priority_keyword_scanner = PriorityKeywordScanner(
+            DATA_DIR / "priority_keyword_cursor.json"
+        )
         self.error_threshold = tk.StringVar(
             value=str(round(float(self.cfg.get("error_ratio", 0.8)) * 100))
         )
@@ -283,26 +296,38 @@ class CyanDealApp:
             foreground="#174a75",
         ).grid(row=2, column=1, sticky="w", **pad)
 
+        ttk.Label(live, text="Từ khóa ưu tiên (cách nhau bằng dấu phẩy)").grid(
+            row=3, column=0, sticky="w", **pad
+        )
+        ttk.Entry(
+            live, textvariable=self.priority_keywords_text, width=64
+        ).grid(row=3, column=1, sticky="ew", **pad)
+        ttk.Button(
+            live, text="Áp dụng từ khóa",
+            command=self.apply_priority_keywords
+        ).grid(row=4, column=1, sticky="e", **pad)
+
         ttk.Button(
             live, text="Kiểm tra API key",
             command=self.test_tinyfish_api
-        ).grid(row=3, column=0, sticky="w", **pad)
+        ).grid(row=5, column=0, sticky="w", **pad)
 
         ttk.Button(
             live, text="Lưu & quét thử Lazada",
             command=self.live_lazada_test
-        ).grid(row=3, column=1, sticky="e", **pad)
+        ).grid(row=5, column=1, sticky="e", **pad)
 
         ttk.Label(
             live,
             text=(
-                "Cần API key TinyFish riêng. Không dán key vào chat. "
-                "Nếu gặp CAPTCHA hoặc chặn truy cập, ứng dụng sẽ báo lỗi. "
-                "Quét thử sẽ gửi tối đa 3 sản phẩm mẫu lên Telegram."
+                "Để trống để quét luân phiên 8 danh mục mặc định. "
+                "Khi có từ khóa, ứng dụng ưu tiên quét lần lượt từng từ; "
+                "bấm “Áp dụng từ khóa” để cập nhật ngay cả khi đang chạy. "
+                "Mỗi lượt lấy tối đa 5 sản phẩm. Quét thử gửi tối đa 3 mẫu lên Telegram."
             ),
             foreground="#8a4b08",
             wraplength=760
-        ).grid(row=4, column=0, columnspan=2, sticky="w", **pad)
+        ).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
         live.columnconfigure(1, weight=1)
 
         # Price rules
@@ -711,7 +736,8 @@ class CyanDealApp:
                 "deep_ratio": deep,
                 "error_ratio": err,
                 "interval_min": interval,
-                "tinyfish_profile_id": self.tf_profile.get().strip()
+                "tinyfish_profile_id": self.tf_profile.get().strip(),
+                "priority_keywords": self.priority_keywords_text.get().strip(),
             })
 
             self.cfg["tinyfish_api_key"] = (
@@ -724,6 +750,36 @@ class CyanDealApp:
         except Exception as exc:
             messagebox.showerror("Cấu hình chưa hợp lệ", str(exc))
             return False
+
+    def apply_priority_keywords(self):
+        if not self._save():
+            return
+
+        keywords = parse_priority_keywords(
+            self.priority_keywords_text.get()
+        )
+        with self.priority_keywords_lock:
+            self.active_priority_keywords = keywords
+
+        if keywords:
+            self._log(
+                "Đã áp dụng từ khóa ưu tiên: "
+                + ", ".join(keywords)
+                + ". Từ lượt tiếp theo, ứng dụng sẽ quét lần lượt từng từ khóa."
+            )
+            self.status.set(
+                f"Đã áp dụng {len(keywords)} từ khóa ưu tiên."
+            )
+        else:
+            self._log(
+                "Đã xóa toàn bộ từ khóa ưu tiên. "
+                "Ứng dụng sẽ trở về luân phiên 8 danh mục mặc định từ lượt tiếp theo."
+            )
+            self.status.set("Đã tắt chế độ từ khóa ưu tiên.")
+
+    def _get_active_priority_keywords(self):
+        with self.priority_keywords_lock:
+            return list(self.active_priority_keywords)
 
     def test_telegram(self):
         if not self._save():
@@ -891,7 +947,13 @@ class CyanDealApp:
         if not self._save():
             return
 
-        category_name, category_query = self.category_scanner.current()
+        priority_keywords = self._get_active_priority_keywords()
+        if priority_keywords:
+            keyword = self.priority_keyword_scanner.take_next(priority_keywords)
+            category_name = f"Từ khóa ưu tiên: {keyword}"
+            category_query = keyword
+        else:
+            category_name, category_query = self.category_scanner.current()
 
         if not self.cfg.get("tinyfish_api_key"):
             messagebox.showwarning(
@@ -903,7 +965,7 @@ class CyanDealApp:
         self.test_running = True
         self.status.set("Đang kết nối TinyFish và quét danh mục Lazada…")
         self.progress.start(10)
-        self._log(f"Bắt đầu quét thử danh mục: {category_name}")
+        self._log(f"Bắt đầu quét thử: {category_name}")
 
         # Chụp cấu hình trước khi chạy luồng nền.
         api_key = self.cfg["tinyfish_api_key"]
@@ -914,12 +976,20 @@ class CyanDealApp:
         def worker():
             try:
                 client = TinyFishClient(api_key)
-                products = client.search_category_products(
-                    category_name, category_query, profile_id, 5
-                )
+                if priority_keywords:
+                    products = client.search_category_products(
+                        "sản phẩm liên quan đến từ khóa tùy chỉnh",
+                        category_query, profile_id, 5
+                    )
+                else:
+                    # Advance before the request so a failed test also skips
+                    # this category instead of retrying it forever.
+                    self.category_scanner.advance()
+                    products = client.search_category_products(
+                        category_name, category_query, profile_id, 5
+                    )
 
                 converted = convert_result({"products": products}, "lazada")
-                self.category_scanner.advance()
                 rows = converted["lazada"]
 
                 output = DATA_DIR / "products_tinyfish.json"
@@ -1086,6 +1156,10 @@ class CyanDealApp:
         self.scan_feed_path = self.feed_path.get()
         self.scan_config = dict(self.cfg)
         self.scan_mode = mode
+        with self.priority_keywords_lock:
+            self.active_priority_keywords = parse_priority_keywords(
+                self.scan_config.get("priority_keywords", "")
+            )
 
         self.scan_button_text.set("■ DỪNG QUÉT")
         self.status.set("Đang khởi động lượt quét đầu tiên…")
@@ -1100,9 +1174,18 @@ class CyanDealApp:
         self._log(f"Chế độ dữ liệu: {mode.upper()}")
 
         if mode == "tinyfish":
-            category_name, _ = self.category_scanner.current()
-            self._log("Quét luân phiên danh mục Công nghệ – Điện tử.")
-            self._log(f"Danh mục kế tiếp: {category_name}; tối đa 5 sản phẩm mỗi lượt.")
+            keywords = self._get_active_priority_keywords()
+            if keywords:
+                self._log(
+                    f"Chế độ từ khóa ưu tiên: {len(keywords)} từ khóa; "
+                    "mỗi lượt quét một từ, tối đa 5 sản phẩm."
+                )
+            else:
+                category_name, _ = self.category_scanner.current()
+                self._log("Quét luân phiên danh mục Công nghệ – Điện tử.")
+                self._log(
+                    f"Danh mục kế tiếp: {category_name}; tối đa 5 sản phẩm mỗi lượt."
+                )
         else:
             self._log(f"Đọc feed: {self.scan_feed_path}")
 
@@ -1178,30 +1261,54 @@ class CyanDealApp:
                         )
 
                     if self.scan_mode == "tinyfish":
-                        self._post(
-                            self._set_status,
-                            "Đang kết nối TinyFish, quét danh mục Công nghệ – Điện tử…"
-                        )
-                        category_name, category_query = self.category_scanner.current()
-                        self._post(
-                            self._log,
-                            f"Đang quét danh mục Lazada: {category_name}."
-                        )
+                        client = TinyFishClient(cfg["tinyfish_api_key"])
+                        priority_keywords = self._get_active_priority_keywords()
 
-                        products = TinyFishClient(
-                            cfg["tinyfish_api_key"]
-                        ).search_category_products(
-                            category_name,
-                            category_query,
-                            cfg.get("tinyfish_profile_id", ""),
-                            5
-                        )
+                        if priority_keywords:
+                            keyword = self.priority_keyword_scanner.take_next(
+                                priority_keywords
+                            )
+                            category_name = f"Từ khóa ưu tiên: {keyword}"
+                            self._post(
+                                self._set_status,
+                                f"Đang quét Lazada theo từ khóa ưu tiên: {keyword}…"
+                            )
+                            self._post(
+                                self._log,
+                                f"Đang quét từ khóa ưu tiên Lazada: {keyword}."
+                            )
+                            # Advance before the request so a timeout/failure
+                            # cannot trap the scanner on the same keyword.
+                            products = client.search_category_products(
+                                "sản phẩm liên quan đến từ khóa tùy chỉnh",
+                                keyword,
+                                cfg.get("tinyfish_profile_id", ""),
+                                5
+                            )
+                        else:
+                            category_name, category_query = self.category_scanner.current()
+                            self.category_scanner.advance()
+                            self._post(
+                                self._set_status,
+                                "Đang kết nối TinyFish, quét danh mục Công nghệ – Điện tử…"
+                            )
+                            self._post(
+                                self._log,
+                                f"Đang quét danh mục Lazada: {category_name}."
+                            )
+                            # Advance before the request so a timeout/failure
+                            # cannot trap the scanner on the same category.
+                            products = client.search_category_products(
+                                category_name,
+                                category_query,
+                                cfg.get("tinyfish_profile_id", ""),
+                                5
+                            )
 
                         if self.stop_event.is_set():
                             break
 
                         converted = convert_result({"products": products}, "lazada")
-                        self.category_scanner.advance()
 
                         live_path = DATA_DIR / "products_tinyfish.json"
                         live_path.write_text(
