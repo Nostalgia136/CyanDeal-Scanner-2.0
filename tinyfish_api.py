@@ -399,7 +399,10 @@ class TinyFishClient:
 
             if status == "COMPLETED":
                 data = self._parse_result_data(result)
-                if _is_insufficient_balance(data):
+                if (
+                    _is_insufficient_balance(data.get("page_status"))
+                    or _is_insufficient_balance(data.get("error"))
+                ):
                     raise TinyFishInsufficientBalance(
                         "Ví TinyFish không đủ số dư/credits. Đã khóa quét TinyFish. "
                         + self._preview(data)
@@ -557,6 +560,14 @@ class TinyFishClient:
             status = str(result.get("status", "")).upper()
             if status == "COMPLETED":
                 data = self._parse_result_data(result)
+                if (
+                    _is_insufficient_balance(data.get("page_status"))
+                    or _is_insufficient_balance(data.get("error"))
+                ):
+                    raise TinyFishInsufficientBalance(
+                        "Ví TinyFish không đủ số dư/credits. Đã khóa quét TinyFish. "
+                        + self._preview(data)
+                    )
                 page_status = data.get("page_status", "")
                 if not self._page_read_succeeded(page_status):
                     raise TinyFishError(
