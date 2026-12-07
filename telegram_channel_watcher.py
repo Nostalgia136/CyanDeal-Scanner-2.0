@@ -1,9 +1,11 @@
 """Monitor a public Telegram channel preview and relay keyword-matched posts."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
+import time
 from datetime import datetime
 import urllib.parse
 import urllib.request
@@ -18,6 +20,28 @@ from telegram_sender import send_message, send_photo
 CHANNEL_USERNAME = "cuongtruewireless"
 CHANNEL_URL = f"https://t.me/s/{CHANNEL_USERNAME}"
 KEYWORDS = ("lỗi giá", "giá lỗi", "bug giá", "giá sập", "giá ảo")
+
+
+@dataclass(frozen=True)
+class ChannelSource:
+    username: str
+    label: str
+    error_only: bool = False
+
+    @property
+    def url(self) -> str:
+        return f"https://t.me/s/{self.username}"
+
+
+CHANNEL_SOURCES = (
+    ChannelSource("cuongtruewireless", "Cuồng True Wireless", error_only=True),
+    ChannelSource("ankervn", "Cộng Đồng Sử Dụng Phụ Kiện Anker"),
+    ChannelSource("congdongchoisacvn", "Cộng Đồng Chơi Sạc VN"),
+    ChannelSource("gocsandeal", "Góc Săn Deal"),
+    ChannelSource("stevendealcongnghe", "Thông báo Deal công nghệ"),
+    ChannelSource("hoisansalepc", "Hội săn sale PC"),
+    ChannelSource("sansalelinhkienpc1", "Săn Sale Linh Kiện PC"),
+)
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_BACKFILL_PAGES = 25
 PRODUCT_HOSTS = (
@@ -26,14 +50,15 @@ PRODUCT_HOSTS = (
 )
 PRODUCT_CATEGORIES = (
     ("Tai nghe", ("tai nghe", "earbuds", "earphone", "headphone", "airpods", "bluetooth tws")),
-    ("Điện thoại", ("điện thoại", "smartphone", "iphone", "samsung galaxy", "redmi", "oppo", "vivo")),
-    ("Laptop & máy tính", ("laptop", "macbook", "máy tính", "pc gaming", "notebook")),
+    ("Điện thoại", ("điện thoại", "smartphone", "iphone", "samsung galaxy", "redmi", "oppo", "vivo", "note 15 pro")),
+    ("Laptop & máy tính", ("laptop", "macbook", "máy tính", "notebook", "mini pc")),
     ("Máy tính bảng", ("máy tính bảng", "tablet", "ipad")),
     ("Đồng hồ", ("đồng hồ", "smartwatch", "watch ultra", "vòng đeo tay")),
-    ("Loa & âm thanh", ("loa bluetooth", "loa", "soundbar", "dac", "amply", "micro")),
-    ("Phụ kiện", ("sạc", "cáp", "củ sạc", "adapter", "ốp lưng", "bao da", "pin dự phòng")),
-    ("Gia dụng", ("máy hút bụi", "nồi chiên", "nồi cơm", "máy lọc", "gia dụng", "robot hút bụi")),
-    ("Gaming", ("gaming", "tay cầm", "controller", "bàn phím cơ", "chuột gaming", "console")),
+    ("Loa & âm thanh", ("loa bluetooth", "loa", "soundbar", "dac", "amply", "micro", "speaker")),
+    ("Linh kiện PC", ("rtx", "geforce", "gpu", "cpu", "ryzen", "intel core", "i5 14400", "7800x3d", "mainboard", "bo mạch chủ", "ram", "ssd", "vga", "card màn hình", "nguồn pc", "tản nhiệt", "case máy tính")),
+    ("Sạc & phụ kiện", ("sạc", "cáp", "củ sạc", "adapter", "ốp lưng", "bao da", "pin dự phòng", "power bank", "usb tester", "anker", "ugreen", "cuktech", "baseus", "pisen", "movespeed")),
+    ("Gaming", ("gaming", "tay cầm", "controller", "bàn phím cơ", "bàn phím", "chuột gaming", "console", "aula", "mechanical keyboard", "pad chuột")),
+    ("Gia dụng điện tử", ("máy hút bụi", "nồi chiên", "nồi cơm", "máy lọc", "gia dụng", "robot hút bụi", "máy sấy tóc", "quạt mini")),
 )
 
 
@@ -43,10 +68,12 @@ class ChannelPost:
     text: str = ""
     photo_url: str = ""
     links: list[str] = field(default_factory=list)
+    channel_username: str = CHANNEL_USERNAME
+    channel_label: str = ""
 
     @property
     def url(self) -> str:
-        return f"https://t.me/{CHANNEL_USERNAME}/{self.post_id}"
+        return f"https://t.me/{self.channel_username}/{self.post_id}"
 
 
 class _TelegramPostParser(HTMLParser):
@@ -55,8 +82,10 @@ class _TelegramPostParser(HTMLParser):
     _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img",
                   "input", "link", "meta", "param", "source", "track", "wbr"}
 
-    def __init__(self):
+    def __init__(self, channel_username: str = CHANNEL_USERNAME):
         super().__init__(convert_charrefs=True)
+        self.channel_username = channel_username
+        self.channel_url = f"https://t.me/s/{channel_username}"
         self.posts: list[ChannelPost] = []
         self.current: ChannelPost | None = None
         self.capture_depth = 0
@@ -95,7 +124,15 @@ class _TelegramPostParser(HTMLParser):
             self._finish_post()
             raw_id = str(attrs["data-post"]).rsplit("/", 1)[-1]
             try:
-                self.current = ChannelPost(post_id=int(raw_id))
+                self.current = ChannelPost(
+                    post_id=int(raw_id),
+                    channel_username=self.channel_username,
+                    channel_label=next(
+                        (source.label for source in CHANNEL_SOURCES
+                         if source.username == self.channel_username),
+                        self.channel_username,
+                    ),
+                )
             except ValueError:
                 self.current = None
             return
@@ -106,7 +143,7 @@ class _TelegramPostParser(HTMLParser):
         if "tgme_widget_message_photo_wrap" in classes:
             photo = self._photo_from_style(attrs.get("style") or "")
             if photo and not self.current.photo_url:
-                self.current.photo_url = urllib.parse.urljoin(CHANNEL_URL, photo)
+                self.current.photo_url = urllib.parse.urljoin(self.channel_url, photo)
 
         if "tgme_widget_message_text" in classes:
             self.capture_depth = 1
@@ -118,7 +155,7 @@ class _TelegramPostParser(HTMLParser):
             elif tag not in self._VOID_TAGS:
                 self.capture_depth += 1
             if tag == "a" and attrs.get("href"):
-                href = urllib.parse.urljoin(CHANNEL_URL, attrs["href"])
+                href = urllib.parse.urljoin(self.channel_url, attrs["href"])
                 if href.startswith(("https://", "http://")) and href not in self.current.links:
                     self.current.links.append(href)
 
@@ -140,8 +177,10 @@ class _TelegramPostParser(HTMLParser):
         self._finish_post()
 
 
-def parse_channel_posts(html: str) -> list[ChannelPost]:
-    parser = _TelegramPostParser()
+def parse_channel_posts(
+    html: str, channel_username: str = CHANNEL_USERNAME
+) -> list[ChannelPost]:
+    parser = _TelegramPostParser(channel_username)
     parser.feed(html)
     parser.close()
     return parser.posts
@@ -166,6 +205,27 @@ def classify_product(text: str) -> str:
             if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", normalized):
                 return category
     return "Khác"
+
+
+DEAL_CUES = (
+    "deal", "sale", "gia", "day", "re", "hup", "keo", "giam",
+    "con", "ve", "check", "ma", "uu dai", "voucher", "xu",
+)
+
+
+def is_relevant_deal(text: str, links: list[str] | None = None) -> bool:
+    """Accept a normal deal only when it names a supported tech category and has a product link."""
+    if classify_product(text) == "Khác":
+        return False
+    if not any(_is_product_url(link) for link in (links or [])):
+        return False
+    normalized = _plain_text(text)
+    has_deal_cue = any(cue in normalized for cue in DEAL_CUES)
+    has_price = bool(re.search(
+        r"(?<![a-z0-9])\\d[\\d.,]*(?:\\s*)(?:k|tr|trieu|đ|d|vnd)(?![a-z])",
+        normalized,
+    ))
+    return has_deal_cue or has_price
 
 
 def _is_product_url(url: str) -> bool:
@@ -223,70 +283,20 @@ def _split_message(message: str, limit: int = 3900) -> list[str]:
 
 
 class TelegramChannelWatcher:
-    """Poll one public channel, process only new posts, and persist its cursor."""
+    """Poll a curated set of public Telegram previews with independent cursors."""
 
     def __init__(
         self,
         state_path: str | Path,
         fetch_timeout: int = 20,
         max_backfill_pages: int = MAX_BACKFILL_PAGES,
+        channels: tuple[ChannelSource, ...] = CHANNEL_SOURCES,
     ):
         self.state_path = Path(state_path)
         self.fetch_timeout = fetch_timeout
         self.max_backfill_pages = max(1, int(max_backfill_pages))
+        self.channels = tuple(channels)
         self._poll_lock = threading.Lock()
-
-    def _save_channel_state(self, updates: dict):
-        state = self._load_state()
-        channels = state.setdefault("channels", {})
-        channel_state = channels.setdefault(CHANNEL_USERNAME, {})
-        channel_state.update(updates)
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
-        temp.write_text(
-            json.dumps(state, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        temp.replace(self.state_path)
-
-    def _record_check(self, result: dict):
-        diagnostic = {
-            "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            **result,
-        }
-        self._save_channel_state({"diagnostics": diagnostic})
-        return diagnostic
-
-    def get_diagnostics(self) -> dict:
-        state = self._load_state()
-        channel_state = state.get("channels", {}).get(CHANNEL_USERNAME, {})
-        diagnostic = channel_state.get("diagnostics", {})
-        return diagnostic if isinstance(diagnostic, dict) else {}
-
-    def check_now(self) -> dict:
-        """Read the public preview for diagnostics only; never sends or advances cursor."""
-        with self._poll_lock:
-            try:
-                posts = self._fetch_page(CHANNEL_URL)
-                result = {
-                    "ok": True,
-                    "mode": "manual",
-                    "posts_read": len(posts),
-                    "matched_visible": sum(
-                        1 for post in posts if matching_keywords(post.text)
-                    ),
-                    "latest_post_id": max(post.post_id for post in posts),
-                    "message": "Đọc được trang công khai của kênh Telegram.",
-                }
-                return self._record_check(result)
-            except Exception as exc:
-                self._record_check({
-                    "ok": False,
-                    "mode": "manual",
-                    "error": str(exc),
-                    "message": "Không đọc được trang công khai của kênh Telegram.",
-                })
-                raise
 
     def _load_state(self) -> dict:
         if not self.state_path.exists():
@@ -299,8 +309,90 @@ class TelegramChannelWatcher:
             raise RuntimeError("File trạng thái theo dõi kênh không đúng định dạng.")
         return data
 
-    def _save_cursor(self, post_id: int):
-        self._save_channel_state({"last_seen_id": int(post_id)})
+    def _write_state(self, state: dict):
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
+        temp.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temp.replace(self.state_path)
+
+    def _save_channel_state(self, channel_username: str, updates: dict):
+        state = self._load_state()
+        channels = state.setdefault("channels", {})
+        channel_state = channels.setdefault(channel_username, {})
+        channel_state.update(updates)
+        self._write_state(state)
+
+    def _save_cursor(self, post_id: int, channel_username: str = CHANNEL_USERNAME):
+        self._save_channel_state(channel_username, {"last_seen_id": int(post_id)})
+
+    def _record_diagnostics(self, diagnostic: dict):
+        state = self._load_state()
+        state["last_diagnostics"] = {
+            "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            **diagnostic,
+        }
+        self._write_state(state)
+        return state["last_diagnostics"]
+
+    def get_diagnostics(self) -> dict:
+        state = self._load_state()
+        diagnostic = state.get("last_diagnostics")
+        if isinstance(diagnostic, dict):
+            return diagnostic
+        legacy = state.get("channels", {}).get(CHANNEL_USERNAME, {}).get("diagnostics", {})
+        return legacy if isinstance(legacy, dict) else {}
+
+    def _source_match(self, post: ChannelPost, source: ChannelSource):
+        error_matches = matching_keywords(post.text)
+        if error_matches:
+            return ("error", error_matches)
+        if source.error_only:
+            return None
+        if is_relevant_deal(post.text, post.links):
+            return ("deal", ())
+        return None
+
+    def check_now(self) -> dict:
+        """Check every configured public preview without sending or moving cursors."""
+        with self._poll_lock:
+            results = []
+            for source in self.channels:
+                try:
+                    posts = self._fetch_page(source.url)
+                    results.append({
+                        "username": source.username,
+                        "label": source.label,
+                        "ok": True,
+                        "posts_read": len(posts),
+                        "matched_visible": sum(
+                            1 for post in posts if self._source_match(post, source)
+                        ),
+                        "latest_post_id": max(post.post_id for post in posts),
+                    })
+                except Exception as exc:
+                    results.append({
+                        "username": source.username,
+                        "label": source.label,
+                        "ok": False,
+                        "error": str(exc),
+                        "posts_read": 0,
+                        "matched_visible": 0,
+                    })
+            ok_count = sum(1 for item in results if item["ok"])
+            diagnostic = {
+                "ok": ok_count > 0,
+                "mode": "manual",
+                "channels": results,
+                "channels_ok": ok_count,
+                "channels_total": len(results),
+                "posts_read": sum(item["posts_read"] for item in results),
+                "matched_visible": sum(item["matched_visible"] for item in results),
+                "message": "Đã kiểm tra các trang xem trước công khai.",
+            }
+            return self._record_diagnostics(diagnostic)
 
     def _fetch_page(self, url: str) -> list[ChannelPost]:
         request = urllib.request.Request(
@@ -317,24 +409,24 @@ class TelegramChannelWatcher:
         try:
             with urllib.request.urlopen(request, timeout=self.fetch_timeout) as response:
                 raw = response.read(MAX_PAGE_BYTES + 1)
+                content_type = response.headers.get("Content-Type", "")
         except Exception as exc:
             raise RuntimeError(f"Không tải được trang công khai Telegram: {exc}") from exc
         if len(raw) > MAX_PAGE_BYTES:
             raise RuntimeError("Trang Telegram vượt giới hạn dung lượng an toàn.")
         charset = "utf-8"
-        content_type = ""
-        try:
-            content_type = response.headers.get("Content-Type", "")
-        except Exception:
-            pass
-        match = re.search(r"charset=([\w-]+)", content_type, flags=re.IGNORECASE)
+        match = re.search(r"charset=([\\w-]+)", content_type, flags=re.IGNORECASE)
         if match:
             charset = match.group(1)
         try:
             html = raw.decode(charset, errors="replace")
         except LookupError:
             html = raw.decode("utf-8", errors="replace")
-        posts = parse_channel_posts(html)
+        parts = urllib.parse.urlparse(url).path.strip("/").split("/")
+        username = parts[-1] if parts else CHANNEL_USERNAME
+        if username == "s" and len(parts) > 1:
+            username = parts[-1]
+        posts = parse_channel_posts(html, username)
         if not posts:
             raise RuntimeError(
                 "Telegram không trả về bài đăng theo cấu trúc công khai dự kiến."
@@ -373,10 +465,54 @@ class TelegramChannelWatcher:
             return ""
 
     @staticmethod
-    def _relay_post(post: ChannelPost, token: str, chat_id: str | int, watcher=None):
-        matched = matching_keywords(post.text)
-        if not matched:
-            return False
+    def _fingerprint(post: ChannelPost) -> str:
+        links = sorted(link for link in post.links if _is_product_url(link))
+        text = re.sub(r"\\s+", " ", _plain_text(post.text)).strip()
+        payload = text + "|" + "|".join(links)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def _seen_fingerprints(self) -> dict:
+        saved = self._load_state().get("sent_fingerprints", {})
+        if not isinstance(saved, dict):
+            return {}
+        cutoff = time.time() - 24 * 60 * 60
+        return {
+            key: value for key, value in saved.items()
+            if isinstance(value, (int, float)) and value >= cutoff
+        }
+
+    def _save_fingerprint(self, fingerprint: str):
+        state = self._load_state()
+        saved = state.get("sent_fingerprints", {})
+        if not isinstance(saved, dict):
+            saved = {}
+        cutoff = time.time() - 24 * 60 * 60
+        saved = {
+            key: value for key, value in saved.items()
+            if isinstance(value, (int, float)) and value >= cutoff
+        }
+        saved[fingerprint] = time.time()
+        if len(saved) > 500:
+            saved = dict(sorted(saved.items(), key=lambda item: item[1])[-500:])
+        state["sent_fingerprints"] = saved
+        self._write_state(state)
+
+    @staticmethod
+    def _relay_post(
+        post: ChannelPost,
+        token: str,
+        chat_id: str | int,
+        watcher=None,
+        kind: str | None = None,
+    ):
+        error_matches = matching_keywords(post.text)
+        if kind is None:
+            if error_matches:
+                kind = "error"
+            elif is_relevant_deal(post.text, post.links):
+                kind = "deal"
+            else:
+                return False
 
         product_links = []
         for link in post.links:
@@ -395,13 +531,21 @@ class TelegramChannelWatcher:
         else:
             link_lines.append("🔗 Link sản phẩm: Không thấy trong bài đăng")
 
+        if kind == "error":
+            heading = "🚨 TIN CÓ DẤU HIỆU LỖI GIÁ"
+            detail = f"🔎 Từ khóa: {', '.join(error_matches)}"
+        else:
+            heading = "🔥 DEAL CÔNG NGHỆ TỪ KÊNH TELEGRAM"
+            detail = "🔎 Loại tin: Deal sản phẩm công nghệ"
+        source_label = post.channel_label or post.channel_username
         message = (
-            "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\n"
-            f"🏷️ Phân loại: {category}\n"
-            f"🔎 Từ khóa: {', '.join(matched)}\n\n"
-            f"{post.text}\n\n"
-            + "\n".join(link_lines)
-            + f"\n\n📣 Bài gốc: {post.url}"
+            f"{heading}\\n"
+            f"📣 Nguồn: {source_label} (@{post.channel_username})\\n"
+            f"🏷️ Phân loại: {category}\\n"
+            f"{detail}\\n\\n"
+            f"{post.text}\\n\\n"
+            + "\\n".join(link_lines)
+            + f"\\n\\n📣 Bài gốc: {post.url}"
         )
 
         if photo_url:
@@ -410,13 +554,12 @@ class TelegramChannelWatcher:
                     send_photo(token, chat_id, photo_url, message, url=product_url)
                     return True
                 short_caption = (
-                    "🚨 TIN CÓ TỪ KHÓA LỖI GIÁ\n"
-                    f"🏷️ Phân loại: {category}\n"
-                    f"🔎 Từ khóa: {', '.join(matched)}"
+                    f"{heading}\\n"
+                    f"🏷️ Phân loại: {category}\\n"
+                    f"📣 Nguồn: @{post.channel_username}"
                 )
                 send_photo(token, chat_id, photo_url, short_caption, url=product_url)
             except Exception:
-                # If Telegram cannot fetch the preview image, continue with text.
                 photo_url = ""
 
         chunks = _split_message(message)
@@ -424,88 +567,45 @@ class TelegramChannelWatcher:
             send_message(token, chat_id, chunk, url=product_url if index == 0 else "")
         return True
 
-    def poll(self, token: str, chat_id: str | int) -> dict:
-        with self._poll_lock:
-            try:
-                result = self._poll_unlocked(token, chat_id)
-                diagnostic = {
-                    "ok": True,
-                    "mode": "automatic",
-                    "posts_read": result.get("posts_read", 0),
-                    "matched_visible": result.get("matched_visible", 0),
-                    "new_posts": result.get("new_posts", 0),
-                    "matched_new": result.get("matched", 0),
-                    "sent": result.get("sent", 0),
-                    "latest_post_id": result.get("latest_post_id", result.get("last_seen_id")),
-                    "message": "Lượt theo dõi kênh Telegram hoàn tất.",
-                }
-                self._record_check(diagnostic)
-                return result
-            except Exception as exc:
-                try:
-                    self._record_check({
-                        "ok": False,
-                        "mode": "automatic",
-                        "error": str(exc),
-                        "message": "Lượt theo dõi kênh Telegram gặp lỗi.",
-                    })
-                except Exception:
-                    pass
-                raise
-
-    def _poll_unlocked(self, token: str, chat_id: str | int) -> dict:
-        token = str(token).strip()
-        chat_id = str(chat_id).strip()
-        if not token or not chat_id:
-            raise ValueError("Cần cấu hình Telegram Bot Token và Chat ID.")
-
+    def _poll_channel(self, source: ChannelSource, token: str, chat_id: str | int) -> dict:
         state = self._load_state()
-        channel_state = state.get("channels", {}).get(CHANNEL_USERNAME, {})
+        channel_state = state.get("channels", {}).get(source.username, {})
         last_seen_id = channel_state.get("last_seen_id")
 
-        latest_posts = self._fetch_page(CHANNEL_URL)
+        latest_posts = self._fetch_page(source.url)
         latest_id = max(post.post_id for post in latest_posts)
+        matched_visible = sum(
+            1 for post in latest_posts if self._source_match(post, source)
+        )
 
         if last_seen_id is None:
-            # First run establishes a baseline; old posts are never bulk-forwarded.
-            self._save_cursor(latest_id)
+            self._save_cursor(latest_id, source.username)
             return {
-                "baseline": True,
-                "new_posts": 0,
-                "matched": 0,
-                "sent": 0,
-                "last_seen_id": latest_id,
-                "latest_post_id": latest_id,
-                "posts_read": len(latest_posts),
-                "matched_visible": sum(
-                    1 for post in latest_posts if matching_keywords(post.text)
-                ),
+                "username": source.username, "label": source.label,
+                "baseline": True, "new_posts": 0, "matched": 0,
+                "sent": 0, "duplicates": 0, "last_seen_id": latest_id,
+                "latest_post_id": latest_id, "posts_read": len(latest_posts),
+                "matched_visible": matched_visible,
             }
 
         try:
             last_seen_id = int(last_seen_id)
         except (TypeError, ValueError) as exc:
-            raise RuntimeError("Mốc bài đăng đã lưu không hợp lệ.") from exc
+            raise RuntimeError(f"Mốc bài đăng đã lưu của @{source.username} không hợp lệ.") from exc
 
         if latest_id <= last_seen_id:
             return {
-                "baseline": False,
-                "new_posts": 0,
-                "matched": 0,
-                "sent": 0,
-                "last_seen_id": last_seen_id,
-                "latest_post_id": latest_id,
-                "posts_read": len(latest_posts),
-                "matched_visible": sum(
-                    1 for post in latest_posts if matching_keywords(post.text)
-                ),
+                "username": source.username, "label": source.label,
+                "baseline": False, "new_posts": 0, "matched": 0,
+                "sent": 0, "duplicates": 0, "last_seen_id": last_seen_id,
+                "latest_post_id": latest_id, "posts_read": len(latest_posts),
+                "matched_visible": matched_visible,
             }
 
-        # Reuse the already-fetched latest page for the common case.
         collected = {post.post_id: post for post in latest_posts}
         oldest_latest = min(collected)
         if oldest_latest > last_seen_id:
-            page_url = f"{CHANNEL_URL}?before={oldest_latest}"
+            page_url = f"{source.url}?before={oldest_latest}"
             reached_cursor = False
             previous_oldest = None
             for _ in range(self.max_backfill_pages):
@@ -519,40 +619,96 @@ class TelegramChannelWatcher:
                 if oldest == previous_oldest:
                     break
                 previous_oldest = oldest
-                page_url = f"{CHANNEL_URL}?before={oldest}"
+                page_url = f"{source.url}?before={oldest}"
             if not reached_cursor:
                 raise RuntimeError(
-                    "Kênh đăng quá nhiều bài giữa hai lượt quét; "
+                    f"Kênh @{source.username} đăng quá nhiều bài giữa hai lượt quét; "
                     "chưa xử lý để tránh bỏ sót bài."
                 )
 
         new_posts = [
-            collected[key] for key in sorted(collected)
-            if key > last_seen_id
+            collected[key] for key in sorted(collected) if key > last_seen_id
         ]
-        matched = 0
-        sent = 0
+        matched = sent = duplicates = 0
         cursor = last_seen_id
+        fingerprints = self._seen_fingerprints()
 
         for post in new_posts:
-            keywords = matching_keywords(post.text)
-            if keywords:
+            match = self._source_match(post, source)
+            if match:
                 matched += 1
-                self._relay_post(post, token, chat_id, watcher=self)
-                sent += 1
-            # Advance only after a matching post has been delivered successfully.
-            self._save_cursor(post.post_id)
+                fingerprint = self._fingerprint(post)
+                if fingerprint in fingerprints:
+                    duplicates += 1
+                else:
+                    kind, _ = match
+                    self._relay_post(post, token, chat_id, watcher=self, kind=kind)
+                    sent += 1
+                    self._save_fingerprint(fingerprint)
+                    fingerprints[fingerprint] = time.time()
+            self._save_cursor(post.post_id, source.username)
             cursor = post.post_id
 
         return {
-            "baseline": False,
-            "new_posts": len(new_posts),
-            "matched": matched,
-            "sent": sent,
-            "last_seen_id": cursor,
-            "latest_post_id": latest_id,
-            "posts_read": len(latest_posts),
-            "matched_visible": sum(
-                1 for post in latest_posts if matching_keywords(post.text)
-            ),
+            "username": source.username, "label": source.label,
+            "baseline": False, "new_posts": len(new_posts),
+            "matched": matched, "sent": sent, "duplicates": duplicates,
+            "last_seen_id": cursor, "latest_post_id": latest_id,
+            "posts_read": len(latest_posts), "matched_visible": matched_visible,
         }
+
+    def poll(self, token: str, chat_id: str | int) -> dict:
+        token = str(token).strip()
+        chat_id = str(chat_id).strip()
+        if not token or not chat_id:
+            raise ValueError("Cần cấu hình Telegram Bot Token và Chat ID.")
+
+        with self._poll_lock:
+            results = []
+            errors = []
+            for source in self.channels:
+                try:
+                    results.append(self._poll_channel(source, token, chat_id))
+                except Exception as exc:
+                    errors.append({
+                        "username": source.username,
+                        "label": source.label,
+                        "error": str(exc),
+                    })
+
+            ok_count = len(results)
+            diagnostic = {
+                "ok": ok_count > 0,
+                "mode": "automatic",
+                "channels": [
+                    {**item, "ok": True} for item in results
+                ] + [
+                    {**item, "ok": False} for item in errors
+                ],
+                "channels_ok": ok_count,
+                "channels_total": len(self.channels),
+                "posts_read": sum(item["posts_read"] for item in results),
+                "matched_visible": sum(item["matched_visible"] for item in results),
+                "new_posts": sum(item["new_posts"] for item in results),
+                "matched_new": sum(item["matched"] for item in results),
+                "sent": sum(item["sent"] for item in results),
+                "duplicates": sum(item["duplicates"] for item in results),
+                "errors": errors,
+                "message": "Đã theo dõi các nguồn Telegram công khai.",
+            }
+            self._record_diagnostics(diagnostic)
+            return {
+                "baseline": bool(results) and all(item["baseline"] for item in results),
+                "new_posts": diagnostic["new_posts"],
+                "matched": diagnostic["matched_new"],
+                "sent": diagnostic["sent"],
+                "duplicates": diagnostic["duplicates"],
+                "last_seen_id": None,
+                "latest_post_id": None,
+                "posts_read": diagnostic["posts_read"],
+                "matched_visible": diagnostic["matched_visible"],
+                "channels": diagnostic["channels"],
+                "errors": errors,
+                "channels_ok": ok_count,
+                "channels_total": len(self.channels),
+            }
