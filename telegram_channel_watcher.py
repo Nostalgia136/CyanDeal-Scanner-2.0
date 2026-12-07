@@ -508,6 +508,7 @@ class TelegramChannelWatcher:
         chat_id: str | int,
         watcher=None,
         kind: str | None = None,
+        error_chat_id: str | int | None = None,
     ):
         error_matches = matching_keywords(post.text)
         if kind is None:
@@ -517,6 +518,13 @@ class TelegramChannelWatcher:
                 kind = "deal"
             else:
                 return False
+
+        configured_error_chat = str(error_chat_id or "").strip()
+        destination_chat_id = (
+            configured_error_chat
+            if kind == "error" and configured_error_chat
+            else chat_id
+        )
 
         product_links = []
         for link in post.links:
@@ -555,23 +563,29 @@ class TelegramChannelWatcher:
         if photo_url:
             try:
                 if len(message) <= 1024:
-                    send_photo(token, chat_id, photo_url, message, url=product_url)
+                    send_photo(token, destination_chat_id, photo_url, message, url=product_url)
                     return True
                 short_caption = (
                     f"{heading}\n"
                     f"🏷️ Phân loại: {category}\n"
                     f"📣 Nguồn: @{post.channel_username}"
                 )
-                send_photo(token, chat_id, photo_url, short_caption, url=product_url)
+                send_photo(token, destination_chat_id, photo_url, short_caption, url=product_url)
             except Exception:
                 photo_url = ""
 
         chunks = _split_message(message)
         for index, chunk in enumerate(chunks):
-            send_message(token, chat_id, chunk, url=product_url if index == 0 else "")
+            send_message(token, destination_chat_id, chunk, url=product_url if index == 0 else "")
         return True
 
-    def _poll_channel(self, source: ChannelSource, token: str, chat_id: str | int) -> dict:
+    def _poll_channel(
+        self,
+        source: ChannelSource,
+        token: str,
+        chat_id: str | int,
+        error_chat_id: str | int | None = None,
+    ) -> dict:
         state = self._load_state()
         channel_state = state.get("channels", {}).get(source.username, {})
         last_seen_id = channel_state.get("last_seen_id")
@@ -646,7 +660,10 @@ class TelegramChannelWatcher:
                     duplicates += 1
                 else:
                     kind, _ = match
-                    self._relay_post(post, token, chat_id, watcher=self, kind=kind)
+                    self._relay_post(
+                        post, token, chat_id, watcher=self, kind=kind,
+                        error_chat_id=error_chat_id,
+                    )
                     sent += 1
                     self._save_fingerprint(fingerprint)
                     fingerprints[fingerprint] = time.time()
@@ -661,9 +678,15 @@ class TelegramChannelWatcher:
             "posts_read": len(latest_posts), "matched_visible": matched_visible,
         }
 
-    def poll(self, token: str, chat_id: str | int) -> dict:
+    def poll(
+        self,
+        token: str,
+        chat_id: str | int,
+        error_chat_id: str | int | None = None,
+    ) -> dict:
         token = str(token).strip()
         chat_id = str(chat_id).strip()
+        error_chat_id = str(error_chat_id or "").strip()
         if not token or not chat_id:
             raise ValueError("Cần cấu hình Telegram Bot Token và Chat ID.")
 
@@ -672,7 +695,9 @@ class TelegramChannelWatcher:
             errors = []
             for source in self.channels:
                 try:
-                    results.append(self._poll_channel(source, token, chat_id))
+                    results.append(
+                        self._poll_channel(source, token, chat_id, error_chat_id)
+                    )
                 except Exception as exc:
                     errors.append({
                         "username": source.username,
