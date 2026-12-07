@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from tinyfish_api import TinyFishClient, TinyFishError
+from tinyfish_api import TinyFishClient, TinyFishError, TinyFishInsufficientBalance
 
 class TinyFishApiTests(unittest.TestCase):
     def test_requires_key(self):
@@ -75,6 +75,26 @@ class TinyFishApiTests(unittest.TestCase):
         responses = [{"run_id": "abc"}, {"status": "FAILED", "error": {"message": "blocked"}}]
         with patch.object(client, "_request", side_effect=responses):
             with self.assertRaises(TinyFishError): client.search_products("tai nghe")
+
+    def test_wallet_balance_refusal_from_queue_is_classified(self):
+        client = TinyFishClient("test-key")
+        with patch.object(
+            client, "_request",
+            return_value={"error": {"message": "Insufficient wallet balance"}}
+        ):
+            with self.assertRaises(TinyFishInsufficientBalance):
+                client.search_category_products("Điện thoại", "điện thoại")
+
+    def test_wallet_balance_refusal_from_failed_run_is_classified(self):
+        client = TinyFishClient("test-key")
+        responses = [
+            {"run_id": "abc"},
+            {"status": "FAILED", "error": {"message": "not enough credits in wallet"}},
+        ]
+        with patch.object(client, "_request", side_effect=responses):
+            with self.assertRaises(TinyFishInsufficientBalance):
+                client.search_category_products("Điện thoại", "điện thoại")
+
 
 
     def test_category_scan_extracts_variant_schema(self):
