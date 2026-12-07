@@ -346,6 +346,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 sent.append(message)
                 return {"ok": True}
             with patch.object(watcher, "_fetch_page", side_effect=fetch), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
                  patch("telegram_channel_watcher.send_message", side_effect=capture):
                 result = watcher.poll("token", "123")
             self.assertEqual(result["sent"], 2)
@@ -380,6 +381,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 ],
             }
             with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
                  patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send_text:
                 result = watcher.poll("token", "123")
             self.assertEqual(result["sent"], 1)
@@ -421,6 +423,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 sent.append((chat_id, message))
                 return {"ok": True}
             with patch.object(watcher, "_fetch_page", side_effect=fetch), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
                  patch("telegram_channel_watcher.send_message", side_effect=capture):
                 result = watcher.poll("token", "main-chat", "error-chat")
             self.assertEqual(result["sent"], 2)
