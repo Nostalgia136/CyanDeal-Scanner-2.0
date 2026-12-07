@@ -335,7 +335,7 @@ class TelegramChannelWatcher:
             if _is_product_url(link) and link not in product_links:
                 product_links.append(link)
         product_url = product_links[0] if product_links else ""
-        category = classify_product(post.text)
+        category = classify_product(post.text + " " + " ".join(product_links))
         photo_url = post.photo_url
         if not photo_url and product_url and watcher is not None:
             photo_url = watcher._fetch_product_image(product_url)
