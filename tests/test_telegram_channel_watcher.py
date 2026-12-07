@@ -106,6 +106,22 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_image.call_args.kwargs["url"], "https://www.lazada.vn/products/earbuds")
         send_text.assert_not_called()
 
+    def test_internal_test_alert_does_not_show_fake_original_post_link(self):
+        post = ChannelPost(
+            0,
+            "🧪 KIỂM THỬ NỘI BỘ — Tai nghe Bluetooth giảm 35%",
+            "",
+            [],
+            channel_username="cuongtruewireless",
+            channel_label="KIỂM THỬ NỘI BỘ",
+        )
+        with patch("telegram_channel_watcher.send_message") as send_text:
+            TelegramChannelWatcher._relay_post(post, "token", "123", kind="deal")
+        message = send_text.call_args.args[2]
+        self.assertIn("Tin giả lập nội bộ", message)
+        self.assertNotIn("Bài gốc:", message)
+        self.assertNotIn("/0", message)
+
     def test_product_page_image_is_used_when_channel_post_has_no_photo(self):
         post = ChannelPost(
             51048,
