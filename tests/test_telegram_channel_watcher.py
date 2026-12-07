@@ -118,6 +118,46 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(matching_keywords("giá sốc, sale sâu"), ())
         self.assertEqual(matching_keywords("giá ảo và giá sập"), ("giá sập", "giá ảo"))
 
+    def test_manual_check_reads_channel_without_sending_or_advancing_cursor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"cuongtruewireless":{"last_seen_id":51040}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path)
+            posts = [
+                ChannelPost(51041, "Lỗi giá tai nghe"),
+                ChannelPost(51042, "Tin bình thường"),
+                ChannelPost(51043, "Bug giá điện thoại"),
+            ]
+            with patch.object(watcher, "_fetch_page", return_value=posts), \
+                 patch("telegram_channel_watcher.send_message") as send_text, \
+                 patch("telegram_channel_watcher.send_photo") as send_image:
+                result = watcher.check_now()
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["mode"], "manual")
+            self.assertEqual(result["posts_read"], 3)
+            self.assertEqual(result["matched_visible"], 2)
+            self.assertEqual(result["latest_post_id"], 51043)
+            self.assertEqual(
+                watcher._load_state()["channels"]["cuongtruewireless"]["last_seen_id"],
+                51040,
+            )
+            send_text.assert_not_called()
+            send_image.assert_not_called()
+            self.assertEqual(watcher.get_diagnostics()["mode"], "manual")
+
+    def test_failed_manual_check_is_saved_as_unhealthy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            with patch.object(watcher, "_fetch_page", side_effect=RuntimeError("HTTP 503")):
+                with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+                    watcher.check_now()
+            diagnostic = watcher.get_diagnostics()
+            self.assertFalse(diagnostic["ok"])
+            self.assertIn("HTTP 503", diagnostic["error"])
+
     def test_first_poll_sets_baseline_without_forwarding_old_posts(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json")
