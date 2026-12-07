@@ -7,6 +7,25 @@ from telegram_product_bot import TelegramProductLinkBot
 
 
 class TelegramProductBotTests(unittest.TestCase):
+
+    def test_webhook_blocks_polling_with_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bot = TelegramProductLinkBot(Path(tmp) / 'state.json', [])
+            with patch.object(TelegramProductLinkBot, '_api', return_value={'ok': True, 'result': {'url': 'https://example.com/hook'}}) as api:
+                with self.assertRaisesRegex(RuntimeError, 'đang bật webhook'):
+                    bot.check_polling_ready('fake-token')
+            api.assert_called_once_with('fake-token', 'getWebhookInfo', {}, timeout=8)
+
+    def test_getupdates_conflict_has_actionable_message(self):
+        from urllib.error import HTTPError
+        from io import BytesIO
+        with tempfile.TemporaryDirectory() as tmp:
+            bot = TelegramProductLinkBot(Path(tmp) / 'state.json', [])
+            error = HTTPError('https://api.telegram.org', 409, 'Conflict', {}, BytesIO(b'{"ok":false,"error_code":409,"description":"Conflict"}'))
+            with patch('urllib.request.urlopen', side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, 'xung đột getUpdates'):
+                    bot._api('fake-token', 'getUpdates', {}, timeout=1)
+
     def test_only_allowlisted_chat_can_trigger_product_analysis(self):
         with tempfile.TemporaryDirectory() as tmp:
             bot = TelegramProductLinkBot(Path(tmp) / "state.json", ["12345"])
