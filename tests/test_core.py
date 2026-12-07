@@ -88,6 +88,35 @@ class CoreTests(unittest.TestCase):
                     1,
                 )
 
+    def test_alert_limit_does_not_consume_cooldown_for_skipped_products(self):
+        with tempfile.TemporaryDirectory() as d:
+            e = PriceEngine(Path(d) / "h.db")
+            def item(pid, price):
+                return PriceItem("lazada", pid, pid, "https://example.test/" + pid, price)
+
+            for pid in ("first", "second"):
+                for price in (100000, 100000, 100000):
+                    e.record(item(pid, price))
+
+            _, alerts = run_marketplaces(
+                {"lazada": lambda: [item("first", 10000), item("second", 10000)]},
+                e,
+                min_drop_ratio=.6,
+                cooldown_hours=6,
+                max_alerts=1,
+            )
+            self.assertEqual([a["product_id"] for a in alerts], ["first"])
+
+            e.mark_alert_sent(alerts[0])
+            _, next_alerts = run_marketplaces(
+                {"lazada": lambda: [item("first", 10000), item("second", 10000)]},
+                e,
+                min_drop_ratio=.6,
+                cooldown_hours=6,
+                max_alerts=1,
+            )
+            self.assertEqual([a["product_id"] for a in next_alerts], ["second"])
+
     def test_alert_limit_and_min_price(self):
         with tempfile.TemporaryDirectory() as d:
             e = PriceEngine(Path(d) / "h.db")

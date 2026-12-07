@@ -42,6 +42,8 @@ def run_marketplaces(
                     min_drop_ratio=min_drop_ratio,
                     error_ratio=error_ratio,
                     cooldown_hours=cooldown_hours,
+                    mark_alert=False,
+                    check_alerts=len(alerts) < max(0, max_alerts),
                 )
                 if alert and len(alerts) < max(0, max_alerts):
                     alerts.append(alert)

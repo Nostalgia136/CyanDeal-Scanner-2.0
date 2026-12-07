@@ -29,6 +29,41 @@ class TinyFishApiTests(unittest.TestCase):
             rows = client.search_products("tai nghe", "prof_test", 10)
         self.assertEqual(rows[0]["name"], "Headphones")
 
+    def test_accepts_real_tinyfish_page_status_variants(self):
+        statuses = [
+            "success - search results for 'tai nghe' displayed on lazada vietnam with 32,944 items found",
+            ">>SUCCESSFUL - Lazada VN search results loaded without CAPTCHA or blocking. Extracted first 10 products.</page_status>",
+            "The search results page for 'tai nghe' on Lazada Vietnam loaded successfully with 32,943 items. No CAPTCHA or access block encountered.",
+        ]
+        for value in statuses:
+            with self.subTest(status=value):
+                self.assertTrue(TinyFishClient._page_read_succeeded(value))
+
+    def test_failure_markers_override_success_phrases(self):
+        self.assertFalse(TinyFishClient._page_read_succeeded(
+            "The page loaded successfully, but access denied."
+        ))
+        self.assertFalse(TinyFishClient._page_read_succeeded(
+            "Search results page could not load because CAPTCHA required."
+        ))
+        self.assertFalse(TinyFishClient._page_read_succeeded(""))
+
+    def test_poll_url_encodes_run_id(self):
+        client = TinyFishClient("test-key")
+        responses = [
+            {"run_id": "id/with space"},
+            {"status": "COMPLETED", "result": {"page_status": "success", "products": []}},
+        ]
+        with patch.object(client, "_request", side_effect=responses) as req:
+            self.assertEqual(client.search_products("tai nghe"), [])
+        self.assertEqual(req.call_args_list[1].args[0], "https://agent.tinyfish.ai/v1/runs/id%2Fwith%20space")
+
+    def test_rejects_invalid_run_id(self):
+        client = TinyFishClient("test-key")
+        with patch.object(client, "_request", return_value={"run_id": {"bad": "id"}}):
+            with self.assertRaises(TinyFishError):
+                client.search_products("tai nghe")
+
     def test_rejects_verification_page(self):
         client = TinyFishClient("test-key")
         responses = [{"run_id": "abc"}, {"status": "COMPLETED", "result": {"page_status": "captcha", "products": []}}]

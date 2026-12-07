@@ -1150,6 +1150,7 @@ class CyanDealApp:
                                 message,
                                 url=alert.get("url", "")
                             )
+                            engine.mark_alert_sent(alert)
                             total_alerts += 1
                             self._post(
                                 self._log,

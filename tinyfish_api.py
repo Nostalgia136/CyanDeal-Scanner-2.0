@@ -168,6 +168,12 @@ class TinyFishClient:
             "failed to load",
             "failed to read",
             "page did not load",
+            "page unavailable",
+            "something went wrong",
+            "unable to load",
+            "could not load",
+            "unable to read",
+            "could not read",
             "not accessible",
             "access was blocked",
         )
@@ -186,7 +192,6 @@ class TinyFishClient:
             "successfully loaded",
             "successfully opened",
             "search results displayed",
-            "search results page",
             "read successfully",
             "successfully read",
             "no captcha",
@@ -327,18 +332,23 @@ class TinyFishClient:
 
         run_id = queued.get("run_id")
 
-        if not run_id:
+        if (
+            isinstance(run_id, bool)
+            or not isinstance(run_id, (str, int))
+            or not str(run_id).strip()
+        ):
             raise TinyFishError(
-                "TinyFish không trả run_id: "
+                "TinyFish không trả run_id hợp lệ: "
                 + self._preview(queued)
             )
+
+        run_id = str(run_id).strip()
+        run_url = BASE + "/runs/" + urllib.parse.quote(run_id, safe="")
 
         deadline = time.monotonic() + 240
 
         while time.monotonic() < deadline:
-            result = self._request(
-                BASE + "/runs/" + str(run_id)
-            )
+            result = self._request(run_url)
 
             status = str(
                 result.get("status", "")
@@ -376,7 +386,7 @@ class TinyFishClient:
                     if isinstance(item, dict)
                 ][:max_products]
 
-            if status in ("FAILED", "CANCELLED"):
+            if status in ("FAILED", "CANCELLED", "ERROR", "EXPIRED", "TIMED_OUT"):
                 raise TinyFishError(
                     f"Lượt quét TinyFish {status}: "
                     + self._error_message(result)

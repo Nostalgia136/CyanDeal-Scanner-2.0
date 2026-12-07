@@ -83,6 +83,7 @@ def _run_once(cfg: dict, base: Path, feed: Path | None, engine: PriceEngine) -> 
                     msg,
                     url=a.get("url", ""),
                 )
+                engine.mark_alert_sent(a)
             except Exception as exc:
                 LOG.error("Gửi Telegram thất bại: %s", exc)
                 failed += 1
