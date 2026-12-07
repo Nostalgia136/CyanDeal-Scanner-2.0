@@ -299,6 +299,33 @@ def voucher_alert_kind(text: str) -> str | None:
     return None
 
 
+def voucher_filter_self_test() -> list[dict]:
+    """Run deterministic local checks for the agreed Telegram voucher thresholds."""
+    cases = (
+        ("35% không cần từ voucher", "Tai nghe Bluetooth giảm 35%", "deal"),
+        ("49% vẫn là deal", "Sạc Anker giảm 49%", "deal"),
+        ("50% chuyển lỗi giá", "Tai nghe Bluetooth giảm 50%", "error"),
+        ("Giảm tiền từ 500K là deal", "Sạc Anker giảm tối đa 500.000đ", "deal"),
+        ("Giá sản phẩm 500K không phải mức giảm tiền", "Tai nghe giá sản phẩm 500K", None),
+    )
+    results = []
+    for label, sample, expected in cases:
+        actual = voucher_alert_kind(sample)
+        amount = discount_amount_vnd(sample)
+        results.append({
+            "label": label,
+            "sample": sample,
+            "expected": expected,
+            "actual": actual,
+            "discount_amount_vnd": amount,
+            "passed": actual == expected and (
+                label != "Giá sản phẩm 500K không phải mức giảm tiền"
+                or amount is None
+            ),
+        })
+    return results
+
+
 def _plain_text(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", str(text).casefold())
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
