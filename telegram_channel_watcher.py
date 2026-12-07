@@ -597,12 +597,18 @@ class TelegramChannelWatcher:
             and item["timestamp"] >= cutoff
         ]
 
-    def _is_duplicate_deal(self, post: ChannelPost, sent_deals: list[dict]) -> bool:
+    def _is_duplicate_deal(
+        self, post: ChannelPost, sent_deals: list[dict], kind: str = "deal"
+    ) -> bool:
         current = self._deal_signature(post)
         current_tokens = set(current["tokens"])
         current_links = set(current["links"])
         current_prices = set(current["prices"])
         for previous in sent_deals:
+            # Let a later error-price classification reach its dedicated chat
+            # even if the ordinary deal was already forwarded to the main chat.
+            if kind == "error" and previous.get("kind") != "error":
+                continue
             previous_prices = set(previous.get("prices", []))
             if bool(current_prices) != bool(previous_prices):
                 continue
@@ -622,7 +628,7 @@ class TelegramChannelWatcher:
                 return True
         return False
 
-    def _save_deal_signature(self, post: ChannelPost):
+    def _save_deal_signature(self, post: ChannelPost, kind: str = "deal"):
         state = self._load_state()
         saved = state.get("sent_deal_signatures", [])
         if not isinstance(saved, list):
@@ -636,6 +642,7 @@ class TelegramChannelWatcher:
         ]
         saved.append({
             **self._deal_signature(post),
+            "kind": kind,
             "timestamp": time.time(),
         })
         state["sent_deal_signatures"] = saved[-500:]
@@ -846,20 +853,21 @@ class TelegramChannelWatcher:
             if match:
                 matched += 1
                 fingerprint = self._fingerprint(post)
-                if fingerprint in fingerprints or self._is_duplicate_deal(post, sent_deals):
+                kind, _ = match
+                if fingerprint in fingerprints or self._is_duplicate_deal(post, sent_deals, kind):
                     duplicates += 1
                 else:
-                    kind, _ = match
                     self._relay_post(
                         post, token, chat_id, watcher=self, kind=kind,
                         error_chat_id=error_chat_id, diagnostics=delivery,
                     )
                     sent += 1
                     self._save_fingerprint(fingerprint)
-                    self._save_deal_signature(post)
+                    self._save_deal_signature(post, kind)
                     fingerprints[fingerprint] = time.time()
                     sent_deals.append({
                         **self._deal_signature(post),
+                        "kind": kind,
                         "timestamp": time.time(),
                     })
             self._save_cursor(post.post_id, source.username)
