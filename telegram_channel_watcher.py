@@ -851,7 +851,7 @@ class TelegramChannelWatcher:
             f"{detail}\n\n"
             f"{post.text}\n\n"
             + "\n".join(link_lines)
-            + f"\n\n📣 Bài gốc: {post.url}"
+            + ("\n\n🧪 Tin giả lập nội bộ — không có bài đăng gốc." if post.channel_label == "KIỂM THỬ NỘI BỘ" else f"\n\n📣 Bài gốc: {post.url}")
         )
 
         if photo_url:
