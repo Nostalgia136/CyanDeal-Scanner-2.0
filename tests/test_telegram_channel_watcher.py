@@ -12,6 +12,7 @@ from telegram_channel_watcher import (
     matching_keywords,
     voucher_alert_kind,
     voucher_discount_percent,
+    voucher_filter_self_test,
     parse_channel_posts,
     parse_preview_image,
 )
@@ -148,6 +149,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(matching_keywords("BUG GIÁ cực mạnh"), ("bug giá",))
         self.assertEqual(matching_keywords("giá sốc, sale sâu"), ())
         self.assertEqual(matching_keywords("giá ảo và giá sập"), ("giá sập", "giá ảo"))
+
+    def test_voucher_filter_self_test_matrix(self):
+        results = voucher_filter_self_test()
+        self.assertEqual(len(results), 5)
+        self.assertTrue(all(item["passed"] for item in results), results)
 
     def test_percentage_and_discount_amount_thresholds_without_voucher_keywords(self):
         self.assertEqual(voucher_discount_percent("Voucher giảm 35% cho đơn hàng"), 35)
