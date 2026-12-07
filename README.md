@@ -19,7 +19,9 @@
 - Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng đồng thời theo dõi trang công khai `https://t.me/s/cuongtruewireless` theo chu kỳ quét hiện tại.
 - Lần chạy đầu chỉ ghi nhận mã bài mới nhất làm mốc, không gửi lại bài cũ.
 - Các lượt sau chỉ chuyển bài mới có một trong các cụm từ: `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo`.
-- Tin được gửi tới Chat ID Telegram đang cấu hình. Nếu trang có ảnh và caption phù hợp giới hạn Telegram, ứng dụng gửi ảnh; nếu không, gửi nội dung dạng chữ kèm liên kết bài gốc.
+- Tin được gửi tới Chat ID Telegram đang cấu hình. Ưu tiên ảnh có sẵn trong bài Telegram; nếu không có, thử đọc ảnh xem trước `og:image` từ trang sản phẩm ở các sàn được hỗ trợ. Nếu không lấy được ảnh, gửi nội dung dạng chữ.
+- Tin nhắn có phân loại sản phẩm theo từ khóa (tai nghe, điện thoại, laptop/máy tính, máy tính bảng, đồng hồ, loa/âm thanh, phụ kiện, gia dụng, gaming; không nhận diện được thì ghi `Khác`). Đây là phân loại tự động theo chữ trong bài và URL, không phải AI xác minh.
+- Các link sản phẩm tìm thấy trong bài được đính kèm trong tin nhắn; link đầu tiên hợp lệ có thêm nút **MUA NGAY**. Link bài đăng gốc vẫn được giữ lại.
 - Mã bài đã xử lý được lưu trong `channel_watch_state.json` trong thư mục dữ liệu người dùng để chống gửi trùng và tiếp tục sau khi đóng ứng dụng.
 - Đây là polling trang xem trước công khai, không phải Telegram Bot API và không cần quyền admin của kênh. Cơ chế phụ thuộc trang công khai Telegram; nếu Telegram thay đổi cấu trúc hoặc giới hạn truy cập, nhật ký sẽ báo lỗi và không tự đánh dấu bài chưa gửi là đã xử lý.
 - Chỉ chạy khi ứng dụng đang mở và chế độ theo dõi đang bật; không có dịch vụ nền khi đóng EXE.
