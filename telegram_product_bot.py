@@ -96,7 +96,7 @@ class TelegramProductLinkBot:
                 reply = analyze_url(url)
             except Exception as exc:
                 reply = "Không phân tích được link: " + str(exc)
-            send_message(token, chat_id, reply, url=url if "shopee.vn" in url or "lazada.vn" in url else "")
+            send_message(token, chat_id, reply)
             handled += 1
         if updates:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
