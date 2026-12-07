@@ -242,10 +242,10 @@ def matching_keywords(text: str) -> tuple[str, ...]:
 
 
 VOUCHER_CUE_PATTERN = re.compile(
-    r"\\b(?:voucher|coupon|ma\\s+giam(?:\\s+gia)?|code\\s+giam(?:\\s+gia)?|"
-    r"ma\\s+uu\\s+dai|ma\\s+khuyen\\s+mai)\\b"
+    r"\b(?:voucher|coupon|ma\s+giam(?:\s+gia)?|code\s+giam(?:\s+gia)?|"
+    r"ma\s+uu\s+dai|ma\s+khuyen\s+mai)\b"
 )
-PERCENT_PATTERN = re.compile(r"(?<![\\w.])(\\d{1,3}(?:[.,]\\d+)?)\\s*(?:%|phan\\s+tram\\b|pct\\b)")
+PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
 
 
 def voucher_discount_percent(text: str) -> float | None:
