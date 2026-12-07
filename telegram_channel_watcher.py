@@ -117,7 +117,7 @@ class _TelegramPostParser(HTMLParser):
                  for line in text.replace("\r", "").split("\n")]
         self.current.text = "\n".join(line for line in lines if line).strip()
         comment_text = " ".join(self.comment_parts)
-        count_match = re.search(r"(\\d[\\d,.]*)", comment_text)
+        count_match = re.search(r"(\d[\d,.]*)", comment_text)
         if count_match:
             try:
                 self.current.comment_count = int(
