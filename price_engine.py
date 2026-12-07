@@ -94,6 +94,8 @@ class PriceEngine:
         min_drop_ratio: float = 0.6,
         error_ratio: float = 0.8,
         cooldown_hours: float = 6,
+        mark_alert: bool = True,
+        check_alerts: bool = True,
     ) -> dict | None:
         if item.price <= 0 or not item.product_id.strip():
             return None
@@ -121,8 +123,9 @@ class PriceEngine:
                 ),
             )
 
-            # Require at least two previous observations for a reliable baseline.
-            if len(baseline_prices) < 2:
+            # Always record the observation. Only evaluate alerts when the
+            # caller still has capacity in this scan.
+            if not check_alerts or len(baseline_prices) < 2:
                 return None
 
             baseline = int(statistics.median(baseline_prices))
@@ -143,12 +146,13 @@ class PriceEngine:
             if last and now - last[0] < cooldown_hours * 3600:
                 return None
 
-            db.execute(
-                "INSERT INTO alerts VALUES (?,?,?) "
-                "ON CONFLICT(market,pid) "
-                "DO UPDATE SET alerted=excluded.alerted",
-                (item.marketplace, item.product_id, now),
-            )
+            if mark_alert:
+                db.execute(
+                    "INSERT INTO alerts VALUES (?,?,?) "
+                    "ON CONFLICT(market,pid) "
+                    "DO UPDATE SET alerted=excluded.alerted",
+                    (item.marketplace, item.product_id, now),
+                )
 
             alert_type = (
                 "price_error_suspected"
@@ -166,3 +170,20 @@ class PriceEngine:
                 "drop_ratio": drop,
                 "alert_type": alert_type,
             }
+
+
+    def mark_alert_sent(self, alert: dict) -> None:
+        """Start the cooldown only after the notification was delivered."""
+        marketplace = str(alert.get("marketplace", "")).strip()
+        product_id = str(alert.get("product_id", "")).strip()
+        if not marketplace or not product_id:
+            raise ValueError("Cảnh báo thiếu marketplace hoặc product_id")
+
+        now = time.time()
+        with self._connection() as db:
+            db.execute(
+                "INSERT INTO alerts VALUES (?,?,?) "
+                "ON CONFLICT(market,pid) "
+                "DO UPDATE SET alerted=excluded.alerted",
+                (marketplace, product_id, now),
+            )
