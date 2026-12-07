@@ -24,11 +24,13 @@ class PriceEngineTests(unittest.TestCase):
 
             first = e.record(item(10000), mark_alert=False)
             self.assertIsNotNone(first)
-            second = e.record(item(10000), mark_alert=False)
+            second = e.record(item(5000), mark_alert=False)
             self.assertIsNotNone(second)
 
             e.mark_alert_sent(second)
-            self.assertIsNone(e.record(item(10000), mark_alert=False))
+            # This still meets the drop threshold; only the active cooldown
+            # should prevent another alert.
+            self.assertIsNone(e.record(item(4000), mark_alert=False))
 
     def test_check_alerts_false_still_records_price(self):
         with tempfile.TemporaryDirectory() as td:
