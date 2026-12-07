@@ -76,4 +76,31 @@ class TinyFishApiTests(unittest.TestCase):
         with patch.object(client, "_request", side_effect=responses):
             with self.assertRaises(TinyFishError): client.search_products("tai nghe")
 
+
+    def test_category_scan_extracts_variant_schema(self):
+        client = TinyFishClient("test-key")
+        responses = [
+            {"run_id": "category-1"},
+            {"status": "COMPLETED", "result": {
+                "page_status": "success - category results displayed",
+                "products": [{
+                    "name": "Phone X",
+                    "current_price": "₫9,000,000",
+                    "url": "https://www.lazada.vn/products/phone-i123.html",
+                    "variants": [{
+                        "sku_id": "456",
+                        "variant_name": "Black 8GB",
+                        "current_price": "₫9,000,000",
+                        "variant_url": "https://www.lazada.vn/products/phone-i123-s456.html",
+                    }],
+                }],
+            }},
+        ]
+        with patch.object(client, "_request", side_effect=responses) as req, patch("tinyfish_api.time.sleep"):
+            rows = client.search_category_products("Điện thoại", "điện thoại smartphone", max_products=5)
+        self.assertEqual(rows[0]["variants"][0]["sku_id"], "456")
+        payload = req.call_args_list[0].args[2]
+        self.assertIn("mã phân loại/SKU", payload["goal"])
+        self.assertIn("variants", payload["output_schema"]["properties"]["products"]["items"]["properties"])
+
 if __name__ == "__main__": unittest.main()
