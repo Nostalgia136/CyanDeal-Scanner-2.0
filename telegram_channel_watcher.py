@@ -237,23 +237,51 @@ def parse_channel_posts(
 
 
 def matching_keywords(text: str) -> tuple[str, ...]:
-    normalized = unicodedata.normalize("NFC", str(text)).casefold()
-    return tuple(keyword for keyword in KEYWORDS if keyword in normalized)
+    """Match explicit error-price phrases, but ignore discussion/negation contexts."""
+    normalized = _plain_text(text)
+    if re.search(
+        r"\\b(?:khong phai|co phai|phai khong|tranh|dung nham|nham lan)\\b.{0,45}\\b(?:loi gia|gia loi|bug gia|gia ao)\\b",
+        normalized,
+    ):
+        return ()
+    return tuple(keyword for keyword in KEYWORDS if _plain_text(keyword) in normalized)
 
 
-PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
-DISCOUNT_CUE_PATTERN = re.compile(r"\b(?:giam|toi\s+da|den|up\s+to|max(?:imum)?)\b")
+PERCENT_PATTERN = re.compile(r"(?<![\\w.])(\\d{1,3}(?:[.,]\\d+)?)\\s*(?:%|phan\\s+tram\\b|pct\\b)")
+DISCOUNT_CUE_PATTERN = re.compile(r"\\b(?:giam|toi\\s+da|den|up\\s+to|max(?:imum)?)\\b")
 DISCOUNT_VALUE_PATTERN = re.compile(
-    r"(?<![\w.])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*"
-    r"(k|nghin|ngan|tr|trieu|million|d|đ|dong)\b"
+    r"(?<![\\w.])(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)\\s*"
+    r"(k|nghin|ngan|tr|trieu|million|d|đ|dong)\\b"
+)
+USAGE_PERCENT_CONTEXT = re.compile(
+    r"\\b(?:ma|voucher|coupon|luot|ty le|ti le)\\b.{0,28}\\b"
+    r"(?:da dung|da su dung|su dung|da ap dung|ap dung|da doi|da nhan)\\b"
+    r"|\\b(?:da dung|da su dung|su dung|da ap dung|ap dung)\\b.{0,28}\\b"
+    r"(?:ma|voucher|coupon|luot)\\b"
+)
+HYPE_ERROR_PHRASES = (
+    "keo quy", "keo huy diet", "keo diet", "keo dien", "keo khung",
+    "keo khong tuong", "gia khong tuong", "re sap san", "gia sap san",
+    "day lich su", "gia cham day", "cham day", "gia day", "day nhat",
+    "pha day", "vo day gia",
 )
 
 
+def hype_error_signals(text: str) -> tuple[str, ...]:
+    """Return high-intensity Vietnamese deal phrases that warrant error-price review."""
+    normalized = _plain_text(text)
+    return tuple(phrase for phrase in HYPE_ERROR_PHRASES if phrase in normalized)
+
+
 def voucher_discount_percent(text: str) -> float | None:
-    """Return the highest explicit percentage in a post, without requiring voucher keywords."""
+    """Return the highest discount percentage, excluding code-redemption usage percentages."""
     normalized = _plain_text(text)
     values = []
     for match in PERCENT_PATTERN.finditer(normalized):
+        left = normalized[max(0, match.start() - 45):match.start()]
+        right = normalized[match.end():min(len(normalized), match.end() + 35)]
+        if USAGE_PERCENT_CONTEXT.search(left + " " + right):
+            continue
         try:
             value = float(match.group(1).replace(",", "."))
         except ValueError:
@@ -290,7 +318,7 @@ def discount_amount_vnd(text: str) -> int | None:
 
 
 def voucher_alert_kind(text: str) -> str | None:
-    """Route 50%+ to errors; 35%+ or discount amounts >=500,000 VND to deals."""
+    """Route genuine discount percentages only; redemption/use percentages are ignored."""
     percent = voucher_discount_percent(text)
     if percent is not None and percent >= 50:
         return "error"
@@ -299,18 +327,39 @@ def voucher_alert_kind(text: str) -> str | None:
     return None
 
 
+def error_price_signal(text: str) -> tuple[str, tuple[str, ...]]:
+    """Return classification and evidence, preferring explicit/high-intensity signals."""
+    explicit = matching_keywords(text)
+    if explicit:
+        return "error", explicit
+    hype = hype_error_signals(text)
+    if hype:
+        return "error", hype
+    voucher_kind = voucher_alert_kind(text)
+    if voucher_kind:
+        return voucher_kind, ()
+    return "none", ()
+
+
 def voucher_filter_self_test() -> list[dict]:
     """Run deterministic local checks for the agreed Telegram voucher thresholds."""
     cases = (
         ("35% không cần từ voucher", "Tai nghe Bluetooth giảm 35%", "deal"),
         ("49% vẫn là deal", "Sạc Anker giảm 49%", "deal"),
         ("50% chuyển lỗi giá", "Tai nghe Bluetooth giảm 50%", "error"),
-        ("Giảm tiền từ 500K là deal", "Sạc Anker giảm tối đa 500.000đ", "deal"),
-        ("Giá sản phẩm 500K không phải mức giảm tiền", "Tai nghe giá sản phẩm 500K", None),
+        ("Mã đã dùng 90%", "Mã đã dùng 90%", "none"),
+        ("Voucher đã sử dụng 95%", "Voucher đã sử dụng 95%", "none"),
+        ("Giảm 50%, mã đã dùng 90%", "Giảm 50%, mã đã dùng 90%", "error"),
+        ("Đã dùng 90%, giảm 30%", "Đã dùng 90%, giảm 30%", "none"),
+        ("Kèo quỷ", "Kèo quỷ tai nghe Anker", "error"),
+        ("Đáy lịch sử", "Giá đáy lịch sử của SSD", "error"),
+        ("Hỏi về lỗi giá", "Có phải lỗi giá không?", "none"),
+        ("Giảm tối đa 500K", "Sạc Anker giảm tối đa 500.000đ", "deal"),
+        ("Giá sản phẩm 500K", "Tai nghe giá sản phẩm 500K", "none"),
     )
     results = []
     for label, sample, expected in cases:
-        actual = voucher_alert_kind(sample)
+        actual = error_price_signal(sample)[0]
         amount = discount_amount_vnd(sample)
         results.append({
             "label": label,
@@ -484,12 +533,11 @@ class TelegramChannelWatcher:
         return legacy if isinstance(legacy, dict) else {}
 
     def _source_match(self, post: ChannelPost, source: ChannelSource):
-        error_matches = matching_keywords(post.text)
-        if error_matches:
-            return ("error", error_matches)
-        voucher_kind = voucher_alert_kind(post.text)
-        if voucher_kind:
-            return (voucher_kind, ())
+        signal, evidence = error_price_signal(post.text)
+        if signal == "error":
+            return ("error", evidence)
+        if signal == "deal":
+            return ("deal", ())
         if source.error_only:
             return None
         if is_relevant_deal(post.text, post.links):
@@ -794,12 +842,12 @@ class TelegramChannelWatcher:
         diagnostics: dict | None = None,
     ):
         error_matches = matching_keywords(post.text)
+        hype_matches = hype_error_signals(post.text)
         voucher_percent = voucher_discount_percent(post.text)
         if kind is None:
-            if error_matches:
-                kind = "error"
-            elif voucher_alert_kind(post.text):
-                kind = voucher_alert_kind(post.text)
+            signal, _evidence = error_price_signal(post.text)
+            if signal in ("error", "deal"):
+                kind = signal
             elif is_relevant_deal(post.text, post.links):
                 kind = "deal"
             else:
@@ -832,9 +880,11 @@ class TelegramChannelWatcher:
         if kind == "error":
             heading = "🚨 TIN CÓ DẤU HIỆU LỖI GIÁ"
             if error_matches:
-                detail = f"🔎 Từ khóa: {', '.join(error_matches)}"
+                detail = f"🔎 Từ khóa rõ ràng: {', '.join(error_matches)}"
+            elif hype_matches:
+                detail = f"🔥 Tín hiệu kèo cực mạnh: {', '.join(hype_matches)}"
             elif voucher_percent is not None and voucher_percent >= 50:
-                detail = f"🎟️ Voucher giảm {voucher_percent:g}% — tự động chuyển nhóm lỗi giá"
+                detail = f"🎟️ Mức giảm {voucher_percent:g}% — tự động chuyển nhóm lỗi giá"
             else:
                 detail = "🔎 Tin có dấu hiệu lỗi giá"
         else:
