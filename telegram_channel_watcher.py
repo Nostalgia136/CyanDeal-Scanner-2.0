@@ -247,8 +247,6 @@ class _TelegramPostParser(HTMLParser):
             self.text_parts.append(data)
         if self.current is not None and self.comment_depth:
             self.comment_parts.append(data)
-        if self.current is not None and self.comment_depth:
-            self.comment_parts.append(data)
 
     def close(self):
         super().close()
@@ -265,14 +263,22 @@ def parse_channel_posts(
 
 
 def matching_keywords(text: str) -> tuple[str, ...]:
-    """Match explicit error-price phrases, but ignore discussion/negation contexts."""
+    """Match explicit error-price phrases while excluding only the negated occurrence."""
     normalized = _plain_text(text)
-    if re.search(
-        r"\b(?:khong phai|co phai|phai khong|tranh|dung nham|nham lan)\b.{0,45}\b(?:loi gia|gia loi|bug gia|gia ao)\b",
-        normalized,
-    ):
-        return ()
-    return tuple(keyword for keyword in KEYWORDS if _plain_text(keyword) in normalized)
+    matched = []
+    for keyword in KEYWORDS:
+        needle = _plain_text(keyword)
+        for occurrence in re.finditer(re.escape(needle), normalized):
+            prefix = normalized[max(0, occurrence.start() - 42):occurrence.start()]
+            if re.search(
+                r"(?:\\bkhong phai\\b|\\bco phai\\b|\\bphai khong\\b|"
+                r"\\btranh\\b|\\bdung nham\\b|\\bnham lan\\b)\\s*$",
+                prefix,
+            ):
+                continue
+            matched.append(keyword)
+            break
+    return tuple(matched)
 
 
 PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
