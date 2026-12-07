@@ -90,6 +90,7 @@ class _TelegramPostParser(HTMLParser):
         self.posts: list[ChannelPost] = []
         self.current: ChannelPost | None = None
         self.capture_depth = 0
+        self.media_depth = 0
         self.text_parts: list[str] = []
 
     @staticmethod
@@ -165,12 +166,27 @@ class _TelegramPostParser(HTMLParser):
         if self.current is None:
             return
 
-        # Telegram has used CSS background images and img/srcset markup.
-        self._append_photo_candidate(self._photo_from_style(attrs.get("style") or ""))
-        for key in ("data-src", "data-original", "data-photo", "data-image", "src"):
-            self._append_photo_candidate(attrs.get(key) or "")
-        for key in ("data-srcset", "srcset"):
-            self._append_photo_candidate(self._first_srcset(attrs.get(key) or ""))
+        # Only accept images inside Telegram's actual post-media elements.
+        # The post header also contains an avatar; scanning every src/style in the
+        # widget can mistakenly relay that channel avatar as the deal image.
+        media_classes = {
+            "tgme_widget_message_photo_wrap",
+            "tgme_widget_message_photo",
+            "tgme_widget_message_video_thumb",
+            "tgme_widget_message_document_thumb",
+        }
+        starts_media = bool(classes & media_classes)
+        if starts_media and self.media_depth == 0:
+            self.media_depth = 1
+        elif self.media_depth and tag not in self._VOID_TAGS:
+            self.media_depth += 1
+
+        if self.media_depth:
+            self._append_photo_candidate(self._photo_from_style(attrs.get("style") or ""))
+            for key in ("data-src", "data-original", "data-photo", "data-image", "src"):
+                self._append_photo_candidate(attrs.get(key) or "")
+            for key in ("data-srcset", "srcset"):
+                self._append_photo_candidate(self._first_srcset(attrs.get(key) or ""))
 
         # Product links may be attached to media/button wrappers outside text.
         if tag == "a":
@@ -194,8 +210,11 @@ class _TelegramPostParser(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str):
-        if self.capture_depth and tag not in self._VOID_TAGS:
-            self.capture_depth -= 1
+        if tag not in self._VOID_TAGS:
+            if self.capture_depth:
+                self.capture_depth -= 1
+            if self.media_depth:
+                self.media_depth -= 1
 
     def handle_data(self, data: str):
         if self.current is not None and self.capture_depth:
