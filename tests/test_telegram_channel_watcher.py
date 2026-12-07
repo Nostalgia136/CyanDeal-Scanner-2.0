@@ -70,6 +70,31 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertIn("https://s.lazada.vn/example", posts[0].links)
         self.assertEqual(posts[0].url, "https://t.me/cuongtruewireless/51045")
 
+    def test_high_comment_count_promotes_only_relevant_product_posts_to_error_group(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(
+                Path(folder) / "state.json",
+                channels=(CHANNEL_SOURCES[0],),
+            )
+            hot_post = ChannelPost(
+                990, "Tai nghe Anker sale 499K",
+                channel_username="cuongtruewireless",
+                comment_count=55,
+            )
+            ordinary_viral_post = ChannelPost(
+                991, "Chúc mừng sinh nhật mọi người",
+                channel_username="cuongtruewireless",
+                comment_count=120,
+            )
+            warm_post = ChannelPost(
+                992, "Tai nghe Anker sale 499K",
+                channel_username="cuongtruewireless",
+                comment_count=25,
+            )
+            self.assertEqual(watcher._source_match(hot_post, CHANNEL_SOURCES[0])[0], "error")
+            self.assertIsNone(watcher._source_match(ordinary_viral_post, CHANNEL_SOURCES[0]))
+            self.assertEqual(watcher._source_match(warm_post, CHANNEL_SOURCES[0])[0], "deal")
+
     def test_parser_reads_linked_discussion_comment_count(self):
         html = """
         <div class="tgme_widget_message" data-post="ankervn/989">
