@@ -18,8 +18,8 @@ class _FakeResponse:
     def __exit__(self, *_args):
         return False
 
-    def read(self):
-        return self._body
+    def read(self, size=-1):
+        return self._body if size is None or size < 0 else self._body[:size]
 
 
 class TelegramSenderTests(unittest.TestCase):
