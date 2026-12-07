@@ -300,5 +300,38 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertIn("https://t.me/congdongchoisacvn/201", send_text.call_args.args[2])
 
 
+    def test_error_price_posts_go_to_separate_chat_and_normal_deals_stay_main(self):
+        error_post = ChannelPost(
+            52001, "🚨 Lỗi giá tai nghe 99.000đ",
+            links=["https://www.lazada.vn/products/earbuds"],
+        )
+        deal_post = ChannelPost(
+            52002, "Tai nghe Bluetooth sale còn 299.000đ",
+            links=["https://www.lazada.vn/products/earbuds2"],
+        )
+        with patch("telegram_channel_watcher.send_message") as send_text:
+            self.assertTrue(TelegramChannelWatcher._relay_post(
+                error_post, "token", "main-chat", kind="error",
+                error_chat_id="-100-error-chat",
+            ))
+            self.assertTrue(TelegramChannelWatcher._relay_post(
+                deal_post, "token", "main-chat", kind="deal",
+                error_chat_id="-100-error-chat",
+            ))
+        self.assertEqual(send_text.call_count, 2)
+        self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
+        self.assertIn("TIN CÓ DẤU HIỆU LỖI GIÁ", send_text.call_args_list[0].args[2])
+        self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
+        self.assertIn("DEAL CÔNG NGHỆ", send_text.call_args_list[1].args[2])
+
+    def test_error_price_posts_fall_back_to_main_chat_when_separate_chat_unset(self):
+        post = ChannelPost(52003, "Bug giá tai nghe 99.000đ")
+        with patch("telegram_channel_watcher.send_message") as send_text:
+            TelegramChannelWatcher._relay_post(
+                post, "token", "main-chat", kind="error", error_chat_id=""
+            )
+        self.assertEqual(send_text.call_args.args[1], "main-chat")
+
+
 if __name__ == "__main__":
     unittest.main()
