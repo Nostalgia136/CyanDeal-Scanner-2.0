@@ -2076,7 +2076,9 @@ class CyanDealApp:
                 telegram_worker.join()
             product_worker = self.product_bot_worker
             if product_worker and product_worker.is_alive():
-                product_worker.join(timeout=2)
+                product_worker.join(timeout=7)
+                if product_worker.is_alive():
+                    self._post(self._log, "Bộ nhận link Telegram chưa thoát sau 7 giây; có thể mạng đang treo. Hãy kiểm tra kết nối rồi đóng ứng dụng nếu cần.")
             self._post(self._finish_run)
 
     # ---------------------------------------------------------
