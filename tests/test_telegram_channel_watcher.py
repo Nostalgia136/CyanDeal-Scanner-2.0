@@ -172,6 +172,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertFalse(diagnostic["ok"])
             self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
+    def test_all_seven_channels_accept_normal_deals(self):
+        self.assertEqual(len(CHANNEL_SOURCES), 7)
+        self.assertEqual(len({source.username for source in CHANNEL_SOURCES}), 7)
+        self.assertTrue(all(not source.error_only for source in CHANNEL_SOURCES))
+
     def test_first_poll_sets_baseline_and_ignores_all_existing_posts(self):
         with tempfile.TemporaryDirectory() as folder:
             state_path = Path(folder) / "state.json"
@@ -360,7 +365,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 sources[0].url: [
                     ChannelPost(100, "old", channel_username="ankervn"),
                     ChannelPost(
-                        101, "Anker Soundcore Q20i sale chỉ còn 499.000đ",
+                        101, "Anker Soundcore Q20i giá gốc 899.000đ, sale còn 499.000đ",
                         links=["https://www.lazada.vn/products/q20i?utm_source=ankervn"],
                         channel_username="ankervn",
                     ),
