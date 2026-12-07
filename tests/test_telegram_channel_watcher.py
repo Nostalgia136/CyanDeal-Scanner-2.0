@@ -39,6 +39,18 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertIn("https://s.lazada.vn/example", posts[0].links)
         self.assertEqual(posts[0].url, "https://t.me/cuongtruewireless/51045")
 
+    def test_parser_reads_img_srcset_and_media_button_links(self):
+        html = """
+        <div class="tgme_widget_message" data-post="ankervn/987">
+          <img class="tgme_widget_message_photo" srcset="https://cdn.example/large.jpg 2x">
+          <a class="tgme_widget_message_inline_button" href="https://s.shopee.vn/deal">Mua ngay</a>
+          <div class="tgme_widget_message_text">Sạc Anker sale 199.000đ</div>
+        </div>
+        """
+        post = parse_channel_posts(html, "ankervn")[0]
+        self.assertEqual(post.photo_url, "https://cdn.example/large.jpg")
+        self.assertIn("https://s.shopee.vn/deal", post.links)
+
     def test_product_category_detection_uses_vietnamese_keywords(self):
         self.assertEqual(classify_product("Tai nghe Bluetooth không dây"), "Tai nghe")
         self.assertEqual(classify_product("Điện thoại iPhone 16"), "Điện thoại")
@@ -160,19 +172,38 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertFalse(diagnostic["ok"])
             self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
-    def test_first_poll_sets_baseline_without_forwarding_old_posts(self):
+    def test_all_seven_channels_accept_normal_deals(self):
+        self.assertEqual(len(CHANNEL_SOURCES), 7)
+        self.assertEqual(len({source.username for source in CHANNEL_SOURCES}), 7)
+        self.assertTrue(all(not source.error_only for source in CHANNEL_SOURCES))
+
+    def test_first_poll_sets_baseline_and_ignores_all_existing_posts(self):
         with tempfile.TemporaryDirectory() as folder:
-            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],))
-            posts = [
-                ChannelPost(51044, "Lỗi giá cũ"),
-                ChannelPost(51045, "Deal bình thường"),
-            ]
-            with patch.object(watcher, "_fetch_page", return_value=posts), \
+            state_path = Path(folder) / "state.json"
+            watcher = TelegramChannelWatcher(
+                state_path, channels=(CHANNEL_SOURCES[0], CHANNEL_SOURCES[1])
+            )
+            posts_by_channel = {
+                CHANNEL_SOURCES[0].url: [
+                    ChannelPost(51044, "Lỗi giá cũ tai nghe"),
+                    ChannelPost(51045, "Tai nghe sale 199.000đ"),
+                ],
+                CHANNEL_SOURCES[1].url: [
+                    ChannelPost(
+                        61001, "Deal Anker sạc 99.000đ",
+                        links=["https://www.lazada.vn/products/anker"],
+                        channel_username="ankervn",
+                    ),
+                ],
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), \
                  patch("telegram_channel_watcher.send_message") as send_text, \
                  patch("telegram_channel_watcher.send_photo") as send_image:
                 result = watcher.poll("token", "123")
             self.assertTrue(result["baseline"])
-            self.assertEqual(result["last_seen_id"], 51045)
+            self.assertEqual(result["sent"], 0)
+            self.assertEqual(result["new_posts"], 0)
+            self.assertEqual(result["channels_ok"], 2)
             send_text.assert_not_called()
             send_image.assert_not_called()
 
@@ -248,8 +279,16 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             ["https://www.shopee.vn/product/123"],
         ))
         self.assertFalse(is_relevant_deal(
-            "Bình giữ nhiệt sale rẻ",
+            "Bình giữ nhiệt hàng mới",
             ["https://www.lazada.vn/products/binh"],
+        ))
+        self.assertTrue(is_relevant_deal(
+            "Tai nghe sale 299.000đ",
+            [],
+        ))
+        self.assertTrue(is_relevant_deal(
+            "Deal hàng hot 199.000đ",
+            ["https://www.lazada.vn/products/item"],
         ))
 
     def test_multi_channel_cursors_are_independent_and_baseline_old_posts(self):
@@ -260,7 +299,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 sources[0].url: [ChannelPost(100, "Anker charger sale", links=["https://www.lazada.vn/products/anker"], channel_username=sources[0].username)],
                 sources[1].url: [ChannelPost(200, "Cáp sạc 140W giá 81.500đ", links=["https://www.lazada.vn/products/cap"], channel_username=sources[1].username)],
             }
-            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), patch("telegram_channel_watcher.send_message") as send_text:
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), \
+                 patch("telegram_channel_watcher.send_message") as send_text:
                 first = watcher.poll("token", "123")
             self.assertTrue(first["baseline"])
             self.assertEqual(first["channels_ok"], 2)
@@ -269,6 +309,127 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(state["channels"][sources[0].username]["last_seen_id"], 100)
             self.assertEqual(state["channels"][sources[1].username]["last_seen_id"], 200)
             send_text.assert_not_called()
+
+    def test_poll_fetches_channels_concurrently_and_processes_first_ready_channel_first(self):
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            posts_by_channel = {
+                sources[0].url: [
+                    ChannelPost(100, "old", channel_username=sources[0].username),
+                    ChannelPost(
+                        101, "Anker Soundcore Q20i deal 499.000đ",
+                        links=["https://www.lazada.vn/products/q20i"],
+                        channel_username=sources[0].username,
+                    ),
+                ],
+                sources[1].url: [
+                    ChannelPost(200, "old", channel_username=sources[1].username),
+                    ChannelPost(
+                        201, "Cáp sạc Ugreen sale 199.000đ",
+                        links=["https://www.lazada.vn/products/ugreen"],
+                        channel_username=sources[1].username,
+                    ),
+                ],
+            }
+            def fetch(url):
+                time.sleep(0.08 if url == sources[0].url else 0.01)
+                return posts_by_channel[url]
+            sent = []
+            def capture(_token, _chat, message, **_kwargs):
+                sent.append(message)
+                return {"ok": True}
+            with patch.object(watcher, "_fetch_page", side_effect=fetch), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
+                 patch("telegram_channel_watcher.send_message", side_effect=capture):
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["sent"], 2)
+            self.assertIn("@congdongchoisacvn", sent[0])
+            self.assertIn("@ankervn", sent[1])
+
+    def test_near_duplicate_deal_from_another_channel_is_suppressed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            posts_by_channel = {
+                sources[0].url: [
+                    ChannelPost(100, "old", channel_username="ankervn"),
+                    ChannelPost(
+                        101, "Anker Soundcore Q20i giá gốc 899.000đ, sale còn 499.000đ",
+                        links=["https://www.lazada.vn/products/q20i?utm_source=ankervn"],
+                        channel_username="ankervn",
+                    ),
+                ],
+                sources[1].url: [
+                    ChannelPost(200, "old", channel_username="congdongchoisacvn"),
+                    ChannelPost(
+                        201, "Deal ngon Soundcore Q20i - giá 499k",
+                        links=["https://www.lazada.vn/products/q20i?utm_source=community"],
+                        channel_username="congdongchoisacvn",
+                    ),
+                ],
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
+                 patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send_text:
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["sent"], 1)
+            self.assertEqual(result["duplicates"], 1)
+            send_text.assert_called_once()
+
+    def test_error_price_repost_is_not_suppressed_after_normal_deal(self):
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            shared_link = "https://www.lazada.vn/products/anker-q20i"
+            posts_by_channel = {
+                sources[0].url: [
+                    ChannelPost(100, "old", channel_username="ankervn"),
+                    ChannelPost(
+                        101, "Anker Soundcore Q20i sale 499.000đ",
+                        links=[shared_link], channel_username="ankervn",
+                    ),
+                ],
+                sources[1].url: [
+                    ChannelPost(200, "old", channel_username="congdongchoisacvn"),
+                    ChannelPost(
+                        201, "Anker Soundcore Q20i - lỗi giá 499k",
+                        links=[shared_link], channel_username="congdongchoisacvn",
+                    ),
+                ],
+            }
+            sent = []
+            def fetch(url):
+                time.sleep(0.01 if url == sources[0].url else 0.08)
+                return posts_by_channel[url]
+            def capture(_token, chat_id, message, **_kwargs):
+                sent.append((chat_id, message))
+                return {"ok": True}
+            with patch.object(watcher, "_fetch_page", side_effect=fetch), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
+                 patch("telegram_channel_watcher.send_message", side_effect=capture):
+                result = watcher.poll("token", "main-chat", "error-chat")
+            self.assertEqual(result["sent"], 2)
+            self.assertEqual(sent[0][0], "main-chat")
+            self.assertEqual(sent[1][0], "error-chat")
+            self.assertIn("TIN CÓ DẤU HIỆU LỖI GIÁ", sent[1][1])
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:

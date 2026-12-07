@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import sys
+import time
 import webbrowser
 from pathlib import Path
 from urllib.parse import urlparse
@@ -28,6 +29,9 @@ from category_scanner import (
 from telegram_channel_watcher import TelegramChannelWatcher
 from secret_store import load_secret, save_secret, default_secret_path
 from app_paths import user_data_dir
+
+
+TELEGRAM_POLL_INTERVAL_SECONDS = 30
 
 
 APP_DIR = (
@@ -95,6 +99,7 @@ class CyanDealApp:
         self.api_test_running = False
         self.stop_event = threading.Event()
         self.worker = None
+        self.telegram_worker = None
 
         self.price_engine = PriceEngine(DATA_DIR / "history.db")
         self.category_scanner = CategoryScanner(DATA_DIR / "category_cursor.json")
@@ -447,7 +452,7 @@ class CyanDealApp:
         ).pack(side="right", padx=8)
 
         channel_frame = ttk.LabelFrame(
-            controls, text="Theo dõi 7 nguồn Telegram công khai (deal công nghệ + lỗi giá)"
+            controls, text="Theo dõi song song 7 nguồn Telegram (kiểm tra khoảng 30 giây/lần)"
         )
         channel_frame.pack(fill="x", padx=12, pady=(0, 8))
         channel_text = ttk.Frame(channel_frame)
@@ -608,18 +613,29 @@ class CyanDealApp:
                 f"Tổng {diagnostic.get('posts_read', 0)} bài"
                 f" · Có deal phù hợp: {diagnostic.get('matched_visible', 0)}"
             )
+            if diagnostic.get("mode") == "manual":
+                details += f" · Ảnh đọc được: {diagnostic.get('images_visible', 0)}"
             if diagnostic.get("mode") == "automatic":
                 details += (
                     f" · Bài mới: {diagnostic.get('new_posts', 0)}"
                     f" · Khớp: {diagnostic.get('matched_new', 0)}"
                     f" · Đã gửi: {diagnostic.get('sent', 0)}"
                     f" · Trùng đã bỏ: {diagnostic.get('duplicates', 0)}"
+                    f" · Ảnh gửi: {diagnostic.get('images_sent', 0)}"
+                    f" · Thiếu ảnh: {diagnostic.get('images_missing', 0)}"
+                    f" · Lỗi gửi ảnh: {diagnostic.get('image_send_failures', 0)}"
                 )
+                warnings = diagnostic.get("image_warnings", [])
+                if warnings:
+                    details += " · Chi tiết ảnh: " + " | ".join(warnings[:3])
             channel_lines = []
             for item in channels:
                 username = item.get("username", "?")
                 if item.get("ok"):
-                    channel_lines.append(f"✓ @{username}: {item.get('posts_read', 0)} bài")
+                    channel_lines.append(
+                        f"✓ @{username}: {item.get('posts_read', 0)} bài, "
+                        f"{item.get('matched_visible', 0)} deal khớp"
+                    )
                 else:
                     channel_lines.append(f"✗ @{username}: {item.get('error', 'không đọc được')}")
             if channel_lines:
@@ -1380,8 +1396,8 @@ class CyanDealApp:
         self._log("----------------------------------------")
         self._log("ĐÃ BẮT ĐẦU THEO DÕI.")
         self._log(
-            "Theo dõi 7 nguồn Telegram công khai; lọc deal công nghệ phù hợp "
-            "và tin có dấu hiệu lỗi giá rồi chuyển sang Telegram."
+            "Theo dõi đồng thời 7 nguồn Telegram; kênh nào có bài mới trước "
+            "sẽ được xử lý trước. Chu kỳ kiểm tra khoảng 30 giây."
         )
         self._log(f"Chế độ dữ liệu: {mode.upper()}")
 
@@ -1406,6 +1422,12 @@ class CyanDealApp:
                 "Không gọi API quét sản phẩm."
             )
 
+        self.telegram_worker = threading.Thread(
+            target=self._telegram_loop,
+            args=(dict(self.scan_config),),
+            daemon=True,
+        )
+        self.telegram_worker.start()
         self.worker = threading.Thread(
             target=self._loop, daemon=True
         )
@@ -1433,6 +1455,78 @@ class CyanDealApp:
         self._log("----------------------------------------")
 
     # ---------------------------------------------------------
+    # Independent Telegram watcher
+    # ---------------------------------------------------------
+
+    def _telegram_loop(self, cfg: dict):
+        previous_errors = None
+        first_poll = True
+        while not self.stop_event.is_set():
+            started = time.monotonic()
+            try:
+                result = self.channel_watcher.poll(
+                    cfg["bot_token"], cfg["chat_id"],
+                    cfg.get("error_chat_id", ""),
+                )
+                diagnostic = self.channel_watcher.get_diagnostics()
+                self._post(self._update_channel_status, diagnostic)
+
+                if first_poll and result.get("baseline"):
+                    self._post(
+                        self._log,
+                        "Đã ghi nhận mốc mới nhất của cả 7 kênh. "
+                        "Bài đã tồn tại trước khi bật theo dõi được bỏ qua, không gửi và không tính spam."
+                    )
+                first_poll = False
+
+                if (
+                    result.get("new_posts")
+                    or result.get("sent")
+                    or result.get("duplicates")
+                    or result.get("images_missing")
+                    or result.get("image_send_failures")
+                ):
+                    self._post(
+                        self._log,
+                        (
+                            "Telegram realtime: "
+                            f"{result.get('channels_ok', 0)}/{result.get('channels_total', 0)} kênh đọc được; "
+                            f"{result.get('new_posts', 0)} bài mới, "
+                            f"{result.get('sent', 0)} tin đã gửi, "
+                            f"{result.get('duplicates', 0)} deal trùng đã bỏ; "
+                            f"ảnh gửi {result.get('images_sent', 0)}, "
+                            f"thiếu ảnh {result.get('images_missing', 0)}, "
+                            f"lỗi gửi ảnh {result.get('image_send_failures', 0)}."
+                        )
+                    )
+
+                errors = tuple(
+                    (item.get("username"), item.get("error"))
+                    for item in result.get("errors", [])
+                )
+                if errors and errors != previous_errors:
+                    self._post(
+                        self._log,
+                        "Một số kênh Telegram chưa đọc được: "
+                        + " | ".join(f"@{name}: {error}" for name, error in errors)
+                    )
+                previous_errors = errors
+            except Exception as exc:
+                self._post(self._log, f"Theo dõi Telegram gặp lỗi: {exc}")
+                try:
+                    self._post(
+                        self._update_channel_status,
+                        self.channel_watcher.get_diagnostics()
+                    )
+                except Exception:
+                    pass
+
+            elapsed = time.monotonic() - started
+            wait_seconds = max(0, TELEGRAM_POLL_INTERVAL_SECONDS - elapsed)
+            if self.stop_event.wait(wait_seconds):
+                break
+
+    # ---------------------------------------------------------
     # Background scan loop
     # ---------------------------------------------------------
 
@@ -1443,43 +1537,6 @@ class CyanDealApp:
 
             while not self.stop_event.is_set():
                 try:
-                    # The public channel watcher is independent of the marketplace source.
-                    try:
-                        channel_result = self.channel_watcher.poll(
-                            cfg["bot_token"], cfg["chat_id"],
-                            cfg.get("error_chat_id", ""),
-                        )
-                        if channel_result["baseline"]:
-                            self._post(
-                                self._log,
-                                "Đã ghi nhận mốc kênh Telegram hiện tại; "
-                                "chỉ xử lý bài đăng mới từ bây giờ."
-                            )
-                        self._post(
-                            self._update_channel_status,
-                            self.channel_watcher.get_diagnostics()
-                        )
-                        if channel_result["new_posts"]:
-                            self._post(
-                                self._log,
-                                (
-                                    "Nguồn Telegram: "
-                                    f"{channel_result.get('channels_ok', 0)}/{channel_result.get('channels_total', 0)} kênh đọc được; "
-                                    f"{channel_result['new_posts']} bài mới, "
-                                    f"{channel_result['sent']} tin đã gửi, "
-                                    f"{channel_result.get('duplicates', 0)} tin trùng đã bỏ."
-                                )
-                            )
-                    except Exception as channel_error:
-                        self._post(
-                            self._update_channel_status,
-                            self.channel_watcher.get_diagnostics()
-                        )
-                        self._post(
-                            self._log,
-                            f"Theo dõi các nguồn Telegram gặp lỗi: {channel_error}"
-                        )
-
                     if self.scan_mode == "tinyfish" and self.tinyfish_guard.disabled:
                         self.scan_mode = "telegram_only"
 
@@ -1739,6 +1796,10 @@ class CyanDealApp:
             self._post(self._log, f"LỖI CHƯƠNG TRÌNH: {exc}")
 
         finally:
+            self.stop_event.set()
+            telegram_worker = self.telegram_worker
+            if telegram_worker and telegram_worker.is_alive():
+                telegram_worker.join()
             self._post(self._finish_run)
 
     # ---------------------------------------------------------
