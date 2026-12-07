@@ -608,18 +608,31 @@ class CyanDealApp:
                 f"Tổng {diagnostic.get('posts_read', 0)} bài"
                 f" · Có deal phù hợp: {diagnostic.get('matched_visible', 0)}"
             )
+            if diagnostic.get("mode") == "manual":
+                details += f" · Ảnh đọc được: {diagnostic.get('images_visible', 0)}"
             if diagnostic.get("mode") == "automatic":
                 details += (
                     f" · Bài mới: {diagnostic.get('new_posts', 0)}"
                     f" · Khớp: {diagnostic.get('matched_new', 0)}"
                     f" · Đã gửi: {diagnostic.get('sent', 0)}"
                     f" · Trùng đã bỏ: {diagnostic.get('duplicates', 0)}"
+                    f" · Ảnh gửi: {diagnostic.get('images_sent', 0)}"
+                    f" · Thiếu ảnh: {diagnostic.get('images_missing', 0)}"
+                    f" · Lỗi gửi ảnh: {diagnostic.get('image_send_failures', 0)}"
                 )
+                if diagnostic.get("backfill_sent"):
+                    details += f" · Deal cũ mới nhận diện lần đầu: {diagnostic.get('backfill_sent', 0)}"
+                warnings = diagnostic.get("image_warnings", [])
+                if warnings:
+                    details += " · Chi tiết ảnh: " + " | ".join(warnings[:3])
             channel_lines = []
             for item in channels:
                 username = item.get("username", "?")
                 if item.get("ok"):
-                    channel_lines.append(f"✓ @{username}: {item.get('posts_read', 0)} bài")
+                    channel_lines.append(
+                        f"✓ @{username}: {item.get('posts_read', 0)} bài, "
+                        f"{item.get('matched_visible', 0)} deal khớp"
+                    )
                 else:
                     channel_lines.append(f"✗ @{username}: {item.get('error', 'không đọc được')}")
             if channel_lines:
@@ -1452,14 +1465,22 @@ class CyanDealApp:
                         if channel_result["baseline"]:
                             self._post(
                                 self._log,
-                                "Đã ghi nhận mốc kênh Telegram hiện tại; "
-                                "chỉ xử lý bài đăng mới từ bây giờ."
+                                (
+                                    "Đã khởi tạo mốc theo dõi các kênh Telegram; "
+                                    f"đã chuyển tiếp giới hạn {channel_result.get('backfill_sent', 0)} "
+                                    "deal phù hợp đang hiển thị. Từ các lượt sau sẽ xử lý bài mới."
+                                )
                             )
                         self._post(
                             self._update_channel_status,
                             self.channel_watcher.get_diagnostics()
                         )
-                        if channel_result["new_posts"]:
+                        if (
+                            channel_result["new_posts"]
+                            or channel_result.get("sent")
+                            or channel_result.get("images_missing")
+                            or channel_result.get("image_send_failures")
+                        ):
                             self._post(
                                 self._log,
                                 (
@@ -1467,7 +1488,10 @@ class CyanDealApp:
                                     f"{channel_result.get('channels_ok', 0)}/{channel_result.get('channels_total', 0)} kênh đọc được; "
                                     f"{channel_result['new_posts']} bài mới, "
                                     f"{channel_result['sent']} tin đã gửi, "
-                                    f"{channel_result.get('duplicates', 0)} tin trùng đã bỏ."
+                                    f"{channel_result.get('duplicates', 0)} tin trùng đã bỏ; "
+                                    f"ảnh gửi {channel_result.get('images_sent', 0)}, "
+                                    f"thiếu ảnh {channel_result.get('images_missing', 0)}, "
+                                    f"lỗi gửi ảnh {channel_result.get('image_send_failures', 0)}."
                                 )
                             )
                     except Exception as channel_error:
