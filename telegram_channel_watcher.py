@@ -389,6 +389,11 @@ class TelegramChannelWatcher:
                 "channels_total": len(results),
                 "posts_read": sum(item["posts_read"] for item in results),
                 "matched_visible": sum(item["matched_visible"] for item in results),
+                "latest_post_id": max(
+                    (item["latest_post_id"] for item in results
+                     if item.get("ok") and item.get("latest_post_id") is not None),
+                    default=None,
+                ),
                 "message": "Đã kiểm tra các trang xem trước công khai.",
             }
             return self._record_diagnostics(diagnostic)
@@ -696,14 +701,21 @@ class TelegramChannelWatcher:
                 "message": "Đã theo dõi các nguồn Telegram công khai.",
             }
             self._record_diagnostics(diagnostic)
+            # Preserve the original single-channel result fields for callers/tests
+            # that explicitly instantiate the watcher with one source.
+            single_channel = (
+                results[0]
+                if len(self.channels) == 1 and len(results) == 1 and not errors
+                else {}
+            )
             return {
                 "baseline": bool(results) and all(item["baseline"] for item in results),
                 "new_posts": diagnostic["new_posts"],
                 "matched": diagnostic["matched_new"],
                 "sent": diagnostic["sent"],
                 "duplicates": diagnostic["duplicates"],
-                "last_seen_id": None,
-                "latest_post_id": None,
+                "last_seen_id": single_channel.get("last_seen_id"),
+                "latest_post_id": single_channel.get("latest_post_id"),
                 "posts_read": diagnostic["posts_read"],
                 "matched_visible": diagnostic["matched_visible"],
                 "channels": diagnostic["channels"],
