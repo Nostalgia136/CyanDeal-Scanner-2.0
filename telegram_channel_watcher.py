@@ -8,7 +8,6 @@ import urllib.request
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Callable
 import unicodedata
 
 from telegram_sender import send_message, send_photo
@@ -225,34 +224,6 @@ class TelegramChannelWatcher:
                 "Telegram không trả về bài đăng theo cấu trúc công khai dự kiến."
             )
         return posts
-
-    def _collect_new_posts(self, last_seen_id: int) -> list[ChannelPost]:
-        collected: dict[int, ChannelPost] = {}
-        page_url = CHANNEL_URL
-        reached_cursor = False
-        previous_oldest = None
-
-        for _ in range(self.max_backfill_pages):
-            page_posts = self._fetch_page(page_url)
-            for post in page_posts:
-                collected[post.post_id] = post
-
-            ids = [post.post_id for post in page_posts]
-            oldest = min(ids)
-            if oldest <= last_seen_id:
-                reached_cursor = True
-                break
-            if oldest == previous_oldest:
-                break
-            previous_oldest = oldest
-            page_url = f"{CHANNEL_URL}?before={oldest}"
-
-        if not reached_cursor:
-            raise RuntimeError(
-                "Có quá nhiều bài mới để đọc hết trong giới hạn an toàn; "
-                "chưa cập nhật mốc để tránh bỏ sót bài."
-            )
-        return [collected[key] for key in sorted(collected) if key > last_seen_id]
 
     @staticmethod
     def _relay_post(post: ChannelPost, token: str, chat_id: str | int):
