@@ -26,7 +26,11 @@ from category_scanner import (
     PriorityKeywordScanner,
     parse_priority_keywords,
 )
-from telegram_channel_watcher import TelegramChannelWatcher
+from telegram_channel_watcher import (
+    ChannelPost,
+    TelegramChannelWatcher,
+    voucher_filter_self_test,
+)
 from secret_store import load_secret, save_secret, default_secret_path
 from app_paths import user_data_dir
 
@@ -107,6 +111,7 @@ class CyanDealApp:
             DATA_DIR / "channel_watch_state.json"
         )
         self.channel_check_running = False
+        self.channel_test_running = False
         self.tinyfish_guard = TinyFishGuard(DATA_DIR / "tinyfish_guard.json")
 
         self.feed_path = tk.StringVar(value=str(APP_DIR / "products.csv"))
@@ -465,6 +470,11 @@ class CyanDealApp:
             channel_text, textvariable=self.channel_details,
             wraplength=760, foreground="#555"
         ).pack(anchor="w")
+        self.channel_test_button = ttk.Button(
+            channel_frame, text="Kiểm thử lọc + gửi mẫu",
+            command=self.test_channel_filter_and_push
+        )
+        self.channel_test_button.pack(side="right", padx=8, pady=6)
         self.channel_check_button = ttk.Button(
             channel_frame, text="Kiểm tra kênh ngay",
             command=self.check_channel_now
@@ -653,6 +663,116 @@ class CyanDealApp:
                     for item in errors
                 ) or str(diagnostic.get("error") or diagnostic.get("message") or "Lỗi chưa xác định")
             )
+
+    def test_channel_filter_and_push(self):
+        """Run local voucher checks, then send two clearly labelled test alerts."""
+        if self.channel_test_running:
+            return
+        if not self._save():
+            return
+        if not messagebox.askyesno(
+            "Kiểm thử CyanDeal",
+            "Bé sẽ kiểm tra 5 tình huống phân loại và gửi 2 tin giả lập lên Telegram:\n"
+            "• Một tin deal 35% vào nhóm chính\n"
+            "• Một tin lỗi giá 50% vào nhóm lỗi giá (nếu đã cấu hình)\n\n"
+            "Đây là tin kiểm thử, không phải deal thật. Anh đồng ý gửi chứ?"
+        ):
+            return
+
+        self.channel_test_running = True
+        self.channel_test_button.configure(state="disabled")
+        self.channel_status.set("ĐANG KIỂM THỬ BỘ LỌC VÀ TELEGRAM…")
+
+        def worker():
+            try:
+                results = voucher_filter_self_test()
+                for item in results:
+                    status = "ĐẠT" if item["passed"] else "LỖI"
+                    actual = item["actual"] or "không phân loại theo voucher"
+                    self._post(
+                        self._log,
+                        f"[TEST {status}] {item['label']}: {actual}"
+                    )
+                if not all(item["passed"] for item in results):
+                    raise RuntimeError(
+                        "Bộ lọc voucher chưa vượt qua toàn bộ 5 tình huống. "
+                        "Bé đã không gửi tin mẫu để tránh kiểm thử sai."
+                    )
+
+                source = self.channel_watcher.channels[0]
+                deal_post = ChannelPost(
+                    post_id=0,
+                    text="🧪 KIỂM THỬ NỘI BỘ — Tai nghe Bluetooth giảm 35%",
+                    channel_username=source.username,
+                    channel_label="KIỂM THỬ NỘI BỘ",
+                )
+                error_post = ChannelPost(
+                    post_id=0,
+                    text="🧪 KIỂM THỬ NỘI BỘ — Tai nghe Bluetooth giảm 50%",
+                    channel_username=source.username,
+                    channel_label="KIỂM THỬ NỘI BỘ",
+                )
+                deal_match = self.channel_watcher._source_match(deal_post, source)
+                error_match = self.channel_watcher._source_match(error_post, source)
+                if not deal_match or deal_match[0] != "deal":
+                    raise RuntimeError("Bài mẫu 35% không được định tuyến vào nhóm deal.")
+                if not error_match or error_match[0] != "error":
+                    raise RuntimeError("Bài mẫu 50% không được định tuyến vào nhóm lỗi giá.")
+
+                TelegramChannelWatcher._relay_post(
+                    deal_post,
+                    self.cfg["bot_token"],
+                    self.cfg["chat_id"],
+                    kind=deal_match[0],
+                    error_chat_id=self.cfg.get("error_chat_id", ""),
+                )
+                self._post(self._log, "ĐÃ GỬI TIN TEST DEAL vào nhóm chính.")
+
+                TelegramChannelWatcher._relay_post(
+                    error_post,
+                    self.cfg["bot_token"],
+                    self.cfg["chat_id"],
+                    kind=error_match[0],
+                    error_chat_id=self.cfg.get("error_chat_id", ""),
+                )
+                destination = (
+                    "nhóm lỗi giá riêng"
+                    if self.cfg.get("error_chat_id")
+                    else "nhóm chính (chưa cấu hình nhóm lỗi giá riêng)"
+                )
+                self._post(
+                    self._log,
+                    f"ĐÃ GỬI TIN TEST LỖI GIÁ vào {destination}."
+                )
+                self._post(
+                    self._set_status,
+                    "Kiểm thử đạt: 5/5 quy tắc đúng, 2 tin mẫu đã gửi Telegram."
+                )
+                self._post(
+                    messagebox.showinfo,
+                    "Kiểm thử hoàn tất",
+                    "Bộ lọc đạt 5/5 tình huống và đã gửi 2 tin mẫu. "
+                    "Anh mở Telegram kiểm tra nhóm chính và nhóm lỗi giá nhé."
+                )
+            except Exception as exc:
+                self._post(self._log, f"KIỂM THỬ CYANDEAL THẤT BẠI: {exc}")
+                self._post(
+                    self._set_status,
+                    "Kiểm thử chưa hoàn tất. Xem nhật ký để biết chi tiết."
+                )
+                self._post(
+                    messagebox.showerror,
+                    "Kiểm thử thất bại",
+                    str(exc)
+                )
+            finally:
+                self._post(self._finish_channel_test)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_channel_test(self):
+        self.channel_test_running = False
+        self.channel_test_button.configure(state="normal")
 
     def check_channel_now(self):
         if self.channel_check_running:
