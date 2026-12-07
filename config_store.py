@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 
-CONFIG_VERSION = 5
+CONFIG_VERSION = 6
 
 DEFAULTS: dict[str, Any] = {
     "bot_token": "",
     "chat_id": "",
+    "error_chat_id": "",
     "min_price": 10000,
     "deep_ratio": 0.6,
     "error_ratio": 0.8,
@@ -108,6 +109,6 @@ def _validate(c: dict[str, Any]) -> None:
     if len(markets) != len(set(markets)):
         raise ValueError("marketplaces không được chứa mục trùng")
 
-    for key in ("bot_token", "chat_id"):
+    for key in ("bot_token", "chat_id", "error_chat_id"):
         if not isinstance(c.get(key, ""), (str, int)):
             raise ValueError(f"{key} phải là chuỗi")
