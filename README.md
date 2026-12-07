@@ -14,18 +14,35 @@
 - Nhập kết quả TinyFish JSON đã lưu thành feed CSV/JSON.
 - Phân tích chẩn đoán trang bị chặn/CAPTCHA; không có chức năng vượt CAPTCHA.
 
-## Theo dõi kênh Telegram công khai
+## Theo dõi nhiều kênh Telegram công khai
 
-- Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng đồng thời theo dõi trang công khai `https://t.me/s/cuongtruewireless` theo chu kỳ quét hiện tại.
-- Lần chạy đầu chỉ ghi nhận mã bài mới nhất làm mốc, không gửi lại bài cũ.
-- Các lượt sau chỉ chuyển bài mới có một trong các cụm từ: `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo`.
-- Tin được gửi tới Chat ID Telegram đang cấu hình. Ưu tiên ảnh có sẵn trong bài Telegram; nếu không có, thử đọc ảnh xem trước `og:image` từ trang sản phẩm ở các sàn được hỗ trợ. Nếu không lấy được ảnh, gửi nội dung dạng chữ.
-- Tin nhắn có phân loại sản phẩm theo từ khóa (tai nghe, điện thoại, laptop/máy tính, máy tính bảng, đồng hồ, loa/âm thanh, phụ kiện, gia dụng, gaming; không nhận diện được thì ghi `Khác`). Đây là phân loại tự động theo chữ trong bài và URL, không phải AI xác minh.
-- Các link sản phẩm tìm thấy trong bài được đính kèm trong tin nhắn; link đầu tiên hợp lệ có thêm nút **MUA NGAY**. Link bài đăng gốc vẫn được giữ lại.
-- Mã bài đã xử lý được lưu trong `channel_watch_state.json` trong thư mục dữ liệu người dùng để chống gửi trùng và tiếp tục sau khi đóng ứng dụng.
-- Đây là polling trang xem trước công khai, không phải Telegram Bot API và không cần quyền admin của kênh. Cơ chế phụ thuộc trang công khai Telegram; nếu Telegram thay đổi cấu trúc hoặc giới hạn truy cập, nhật ký sẽ báo lỗi và không tự đánh dấu bài chưa gửi là đã xử lý.
-- Chỉ chạy khi ứng dụng đang mở và chế độ theo dõi đang bật; không có dịch vụ nền khi đóng EXE.
+Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng đọc các trang xem trước công khai theo chu kỳ quét hiện tại. Danh sách nguồn mặc định:
 
+- `@cuongtruewireless`: giữ bộ lọc nghi vấn lỗi giá như phiên bản trước.
+- `@ankervn`: phụ kiện Anker, sạc, cáp, pin dự phòng và thiết bị liên quan.
+- `@congdongchoisacvn`: sạc, cáp, phụ kiện và các deal công nghệ.
+- `@gocsandeal`: nguồn deal tổng hợp; chỉ chuyển bài thuộc nhóm công nghệ/phụ kiện được nhận diện.
+- `@stevendealcongnghe`: deal điện thoại và công nghệ.
+- `@hoisansalepc`: linh kiện PC và máy tính.
+- `@sansalelinhkienpc1`: linh kiện PC, CPU/GPU và deal công nghệ.
+
+Cơ chế lọc:
+- Với `@cuongtruewireless`, chỉ chuyển bài có cụm từ `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo`.
+- Với các nguồn còn lại, chuyển bài có sản phẩm thuộc nhóm công nghệ/phụ kiện được nhận diện và có link sản phẩm hợp lệ cùng dấu hiệu deal/giá. Bài voucher chung không nêu sản phẩm công nghệ sẽ bị bỏ qua.
+- Phân loại theo từ khóa minh bạch (tai nghe, điện thoại, laptop, máy tính bảng, đồng hồ, loa, linh kiện PC, sạc/phụ kiện, gaming, gia dụng điện tử). Đây không phải nhận diện AI; bài không rõ nhóm sẽ không được chuyển như deal thường.
+- Mỗi kênh có mốc bài đọc riêng. Lần đầu chỉ ghi nhận mốc hiện tại, không gửi lại bài cũ. Các lượt sau chỉ xử lý bài mới.
+- Chống gửi lặp giữa các kênh bằng dấu vân tay nội dung/link trong 24 giờ; giữ tối đa 500 dấu vân tay gần nhất.
+- Ưu tiên ảnh có sẵn trong bài; nếu không có, thử lấy ảnh xem trước `og:image` từ link sản phẩm trên các sàn được hỗ trợ. Nếu không lấy được ảnh, gửi nội dung dạng chữ.
+- Tin gửi kèm tên nguồn, link sản phẩm tìm thấy và link bài đăng gốc. Link sản phẩm đầu tiên hợp lệ có nút **MUA NGAY**.
+
+Nút **Kiểm tra kênh ngay** đọc cả danh sách nguồn để báo kênh nào truy cập được, số bài đọc và số bài khớp; thao tác này không gửi tin nhắn và không thay đổi mốc bài đã đọc.
+
+Đây là polling trang xem trước công khai, không phải Telegram Bot API và không cần quyền admin của kênh. Không phải nguồn nào cũng cập nhật liên tục; ứng dụng chỉ kiểm tra khi đang mở và chế độ theo dõi bật, không có dịch vụ nền khi đóng EXE. Tốc độ phụ thuộc chu kỳ quét và khả năng truy cập từng trang.
+
+Các deal được chuyển tiếp là nội dung do kênh nguồn đăng, **không có nghĩa CyanDeal đã xác minh giá cuối cùng hoặc tính khả dụng của voucher**. Anh vẫn cần mở link và kiểm tra biến thể, giá sau xu/voucher, phí vận chuyển và tài khoản trước khi mua.
+
+`@BXTLab` hiện chưa có luồng bài đăng công khai đọc được bằng cơ chế preview này nên không nằm trong danh sách mặc định. Không dùng đăng nhập tài khoản Telegram cá nhân hay truy cập nhóm riêng tư để lấy bài.
+ 
 ## Những gì chưa hoàn thiện
 
 - Chỉ luồng Lazada trực tiếp qua TinyFish được tích hợp. Shopee chưa có collector tự động ổn định.

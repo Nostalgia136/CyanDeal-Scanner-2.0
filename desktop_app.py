@@ -129,9 +129,9 @@ class CyanDealApp:
         )
         self.product_count = tk.StringVar(value="0 sản phẩm")
         self.scan_button_text = tk.StringVar(value="▶ BẮT ĐẦU QUÉT")
-        self.channel_status = tk.StringVar(value="Kênh Telegram: Chưa kiểm tra")
+        self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
         self.channel_details = tk.StringVar(
-            value="Bấm “Kiểm tra kênh ngay” để thử đọc trang công khai; thao tác này không gửi tin nhắn."
+            value="Bấm “Kiểm tra kênh ngay” để kiểm tra các nguồn công khai; thao tác này không gửi tin nhắn."
         )
 
         self._build()
@@ -407,7 +407,7 @@ class CyanDealApp:
         ).pack(side="right", padx=8)
 
         channel_frame = ttk.LabelFrame(
-            controls, text="Theo dõi kênh Telegram @cuongtruewireless"
+            controls, text="Theo dõi 7 nguồn Telegram công khai (deal công nghệ + lỗi giá)"
         )
         channel_frame.pack(fill="x", padx=12, pady=(0, 8))
         channel_text = ttk.Frame(channel_frame)
@@ -547,28 +547,55 @@ class CyanDealApp:
         else:
             checked_at = "không rõ thời điểm"
 
+        channels = diagnostic.get("channels", [])
+        if not channels and diagnostic.get("mode"):
+            channels = [{
+                "username": "cuongtruewireless",
+                "ok": bool(diagnostic.get("ok")),
+                "posts_read": diagnostic.get("posts_read", 0),
+                "error": diagnostic.get("error", ""),
+            }]
+        total = diagnostic.get("channels_total", len(channels))
+        ok_count = diagnostic.get(
+            "channels_ok", sum(1 for item in channels if item.get("ok"))
+        )
         if diagnostic.get("ok"):
+            state = "ĐỌC ĐƯỢC" if ok_count == total else "ĐỌC ĐƯỢC MỘT PHẦN"
             self.channel_status.set(
-                f"Kênh Telegram: ĐỌC ĐƯỢC · Lần kiểm tra: {checked_at}"
+                f"Nguồn Telegram: {state} · {ok_count}/{total} kênh · {checked_at}"
             )
             details = (
-                f"Trang công khai: {diagnostic.get('posts_read', 0)} bài"
-                f" · Có từ khóa trên trang: {diagnostic.get('matched_visible', 0)}"
+                f"Tổng {diagnostic.get('posts_read', 0)} bài"
+                f" · Có deal phù hợp: {diagnostic.get('matched_visible', 0)}"
             )
             if diagnostic.get("mode") == "automatic":
                 details += (
                     f" · Bài mới: {diagnostic.get('new_posts', 0)}"
-                    f" · Khớp mới: {diagnostic.get('matched_new', 0)}"
+                    f" · Khớp: {diagnostic.get('matched_new', 0)}"
                     f" · Đã gửi: {diagnostic.get('sent', 0)}"
+                    f" · Trùng đã bỏ: {diagnostic.get('duplicates', 0)}"
                 )
-            details += " · Kiểm tra trạng thái không tự gửi tin thử."
+            channel_lines = []
+            for item in channels:
+                username = item.get("username", "?")
+                if item.get("ok"):
+                    channel_lines.append(f"✓ @{username}: {item.get('posts_read', 0)} bài")
+                else:
+                    channel_lines.append(f"✗ @{username}: {item.get('error', 'không đọc được')}")
+            if channel_lines:
+                details += " · " + " | ".join(channel_lines)
+            details += " · Kiểm tra thủ công chỉ đọc, không gửi tin và không đổi mốc."
             self.channel_details.set(details)
         else:
             self.channel_status.set(
-                f"Kênh Telegram: KHÔNG ĐỌC ĐƯỢC · Lần kiểm tra: {checked_at}"
+                f"Nguồn Telegram: KHÔNG ĐỌC ĐƯỢC · 0/{total} · {checked_at}"
             )
+            errors = diagnostic.get("errors", [])
             self.channel_details.set(
-                str(diagnostic.get("error") or diagnostic.get("message") or "Lỗi chưa xác định")
+                " | ".join(
+                    f"@{item.get('username', '?')}: {item.get('error', 'lỗi')}"
+                    for item in errors
+                ) or str(diagnostic.get("error") or diagnostic.get("message") or "Lỗi chưa xác định")
             )
 
     def check_channel_now(self):
@@ -588,9 +615,10 @@ class CyanDealApp:
                 self._post(
                     self._log,
                     (
-                        "Kiểm tra thủ công kênh Telegram thành công: "
-                        f"đọc {diagnostic['posts_read']} bài trên trang, "
-                        f"{diagnostic['matched_visible']} bài có từ khóa. "
+                        "Kiểm tra thủ công các nguồn Telegram: "
+                        f"đọc được {diagnostic.get('channels_ok', 0)}/{diagnostic.get('channels_total', 0)} kênh, "
+                        f"đọc {diagnostic['posts_read']} bài, "
+                        f"{diagnostic['matched_visible']} bài phù hợp. "
                         "Không gửi tin nhắn và không thay đổi mốc theo dõi."
                     )
                 )
@@ -1168,8 +1196,8 @@ class CyanDealApp:
         self._log("----------------------------------------")
         self._log("ĐÃ BẮT ĐẦU THEO DÕI.")
         self._log(
-            "Theo dõi kênh công khai @cuongtruewireless; "
-            "lọc từ khóa lỗi giá và chuyển sang Telegram."
+            "Theo dõi 7 nguồn Telegram công khai; lọc deal công nghệ phù hợp "
+            "và tin có dấu hiệu lỗi giá rồi chuyển sang Telegram."
         )
         self._log(f"Chế độ dữ liệu: {mode.upper()}")
 
@@ -1245,9 +1273,11 @@ class CyanDealApp:
                             self._post(
                                 self._log,
                                 (
-                                    "Kênh @cuongtruewireless: "
+                                    "Nguồn Telegram: "
+                                    f"{channel_result.get('channels_ok', 0)}/{channel_result.get('channels_total', 0)} kênh đọc được; "
                                     f"{channel_result['new_posts']} bài mới, "
-                                    f"{channel_result['sent']} bài khớp từ khóa đã gửi Telegram."
+                                    f"{channel_result['sent']} tin đã gửi, "
+                                    f"{channel_result.get('duplicates', 0)} tin trùng đã bỏ."
                                 )
                             )
                     except Exception as channel_error:
@@ -1257,7 +1287,7 @@ class CyanDealApp:
                         )
                         self._post(
                             self._log,
-                            f"Theo dõi kênh @cuongtruewireless gặp lỗi: {channel_error}"
+                            f"Theo dõi các nguồn Telegram gặp lỗi: {channel_error}"
                         )
 
                     if self.scan_mode == "tinyfish":
