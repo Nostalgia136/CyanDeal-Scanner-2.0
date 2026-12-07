@@ -222,7 +222,7 @@ def is_relevant_deal(text: str, links: list[str] | None = None) -> bool:
     normalized = _plain_text(text)
     has_deal_cue = any(cue in normalized for cue in DEAL_CUES)
     has_price = bool(re.search(
-        r"(?<![a-z0-9])\\d[\\d.,]*(?:\\s*)(?:k|tr|trieu|đ|d|vnd)(?![a-z])",
+        r"(?<![a-z0-9])\d[\d.,]*(?:\s*)(?:k|tr|trieu|đ|d|vnd)(?![a-z])",
         normalized,
     ))
     return has_deal_cue or has_price
@@ -415,7 +415,7 @@ class TelegramChannelWatcher:
         if len(raw) > MAX_PAGE_BYTES:
             raise RuntimeError("Trang Telegram vượt giới hạn dung lượng an toàn.")
         charset = "utf-8"
-        match = re.search(r"charset=([\\w-]+)", content_type, flags=re.IGNORECASE)
+        match = re.search(r"charset=([\w-]+)", content_type, flags=re.IGNORECASE)
         if match:
             charset = match.group(1)
         try:
@@ -454,7 +454,7 @@ class TelegramChannelWatcher:
                 raw = response.read(512 * 1024 + 1)
                 if len(raw) > 512 * 1024:
                     return ""
-                charset_match = re.search(r"charset=([\\w-]+)", content_type, re.IGNORECASE)
+                charset_match = re.search(r"charset=([\w-]+)", content_type, re.IGNORECASE)
                 charset = charset_match.group(1) if charset_match else "utf-8"
                 try:
                     html = raw.decode(charset, errors="replace")
@@ -467,7 +467,7 @@ class TelegramChannelWatcher:
     @staticmethod
     def _fingerprint(post: ChannelPost) -> str:
         links = sorted(link for link in post.links if _is_product_url(link))
-        text = re.sub(r"\\s+", " ", _plain_text(post.text)).strip()
+        text = re.sub(r"\s+", " ", _plain_text(post.text)).strip()
         payload = text + "|" + "|".join(links)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -539,13 +539,13 @@ class TelegramChannelWatcher:
             detail = "🔎 Loại tin: Deal sản phẩm công nghệ"
         source_label = post.channel_label or post.channel_username
         message = (
-            f"{heading}\\n"
-            f"📣 Nguồn: {source_label} (@{post.channel_username})\\n"
-            f"🏷️ Phân loại: {category}\\n"
-            f"{detail}\\n\\n"
-            f"{post.text}\\n\\n"
-            + "\\n".join(link_lines)
-            + f"\\n\\n📣 Bài gốc: {post.url}"
+            f"{heading}\n"
+            f"📣 Nguồn: {source_label} (@{post.channel_username})\n"
+            f"🏷️ Phân loại: {category}\n"
+            f"{detail}\n\n"
+            f"{post.text}\n\n"
+            + "\n".join(link_lines)
+            + f"\n\n📣 Bài gốc: {post.url}
         )
 
         if photo_url:
@@ -554,8 +554,8 @@ class TelegramChannelWatcher:
                     send_photo(token, chat_id, photo_url, message, url=product_url)
                     return True
                 short_caption = (
-                    f"{heading}\\n"
-                    f"🏷️ Phân loại: {category}\\n"
+                    f"{heading}\n"
+                    f"🏷️ Phân loại: {category}\n"
                     f"📣 Nguồn: @{post.channel_username}"
                 )
                 send_photo(token, chat_id, photo_url, short_caption, url=product_url)
