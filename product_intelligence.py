@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from contextlib import closing
 import time
 import urllib.parse
 import urllib.request
@@ -148,7 +149,7 @@ class ProductIntelligence:
     def __init__(self, database: str | Path):
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS product_observations (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -164,6 +165,7 @@ class ProductIntelligence:
                 CREATE INDEX IF NOT EXISTS idx_product_history
                 ON product_observations(market, product_key, id)
             """)
+            db.commit()
 
     @staticmethod
     def _product_key(market: str, url: str, title: str = "") -> str:
@@ -177,7 +179,7 @@ class ProductIntelligence:
 
     def _record(self, market: str, key: str, url: str, title: str, price: int):
         stamp = datetime.now(timezone.utc).isoformat()
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             # Avoid inflating history when the same price is observed repeatedly
             # within a short 20-minute window.
             row = db.execute(
@@ -196,9 +198,10 @@ class ProductIntelligence:
                 "INSERT INTO product_observations(market,product_key,url,title,price,observed_at) VALUES(?,?,?,?,?,?)",
                 (market, key, url, title, price, stamp),
             )
+            db.commit()
 
     def history(self, market: str, key: str, limit: int = 100) -> list[dict]:
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             rows = db.execute(
                 "SELECT price, observed_at FROM product_observations "
                 "WHERE market=? AND product_key=? ORDER BY id DESC LIMIT ?",
