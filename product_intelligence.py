@@ -370,3 +370,91 @@ def format_analysis(result: ProductAnalysis) -> str:
     lines.extend(f"• {note}" for note in result.notes[:3])
     lines.append("Mở sản phẩm: " + result.product_url)
     return "\n".join(lines)
+
+
+
+def analyze_with_tinyfish(
+    service: ProductIntelligence,
+    client,
+    url: str,
+    profile_id: str = "",
+    timeout_seconds: int = 210,
+) -> ProductAnalysis:
+    """Read product and visible voucher evidence with an existing browser profile.
+
+    The agent is explicitly read-only: it must not collect vouchers, add to cart,
+    apply codes, submit forms, or place orders. Returned voucher links are
+    candidates until a real apply result is observed separately.
+    """
+    clean_url = normalize_product_url(url)
+    schema = {
+        "type": "object",
+        "properties": {
+            "page_status": {"type": "string"},
+            "title": {"type": "string"},
+            "brand": {"type": "string"},
+            "category": {"type": "string"},
+            "subcategory": {"type": "string"},
+            "current_price": {"type": "string"},
+            "original_price": {"type": "string"},
+            "image_url": {"type": "string"},
+            "vouchers": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "code": {"type": "string"},
+                        "title": {"type": "string"},
+                        "discount": {"type": "string"},
+                        "min_spend": {"type": "string"},
+                        "expiry": {"type": "string"},
+                        "save_url": {"type": "string"},
+                        "evidence": {"type": "string"},
+                    },
+                },
+            },
+        },
+        "required": ["page_status", "title", "current_price", "vouchers"],
+    }
+    goal = (
+        "Đọc trang sản phẩm đang mở. Chỉ đọc thông tin nhìn thấy được: tên, "
+        "thương hiệu, ngành hàng, giá hiện tại, giá gốc, ảnh. Sau đó kiểm tra "
+        "các voucher/ưu đãi hiển thị sẵn cho sản phẩm hoặc tài khoản đang đăng "
+        "nhập (nếu phiên trình duyệt đã có đăng nhập). Với mỗi voucher, trích "
+        "mã, tên, mức giảm, đơn tối thiểu, hạn dùng và href chính xác của nút "
+        "nhận/lưu mã nếu trang hiển thị. Không tự chế URL. KHÔNG bấm nút nhận/"
+        "lưu voucher, KHÔNG áp mã, KHÔNG thêm giỏ, KHÔNG gửi biểu mẫu, KHÔNG "
+        "đặt hàng và KHÔNG thay đổi tài khoản. Không khẳng định voucher áp dụng "
+        "được nếu chưa quan sát được trạng thái áp dụng thực tế. Nếu gặp CAPTCHA, "
+        "xác minh hoặc chặn truy cập thì dừng, không vượt qua. Chỉ trả dữ liệu "
+        "thực sự quan sát được; trường không có để trống."
+    )
+    payload = {
+        "url": clean_url,
+        "goal": goal,
+        "output_schema": schema,
+        "browser_profile": "lite",
+    }
+    if str(profile_id or "").strip():
+        payload.update({"use_profile": True, "profile_id": str(profile_id).strip()})
+    queued = client._request("https://agent.tinyfish.ai/v1/automation/run-async", "POST", payload)
+    run_id = queued.get("run_id")
+    if not isinstance(run_id, (str, int)) or not str(run_id).strip():
+        raise RuntimeError("TinyFish không trả run_id hợp lệ khi phân tích sản phẩm.")
+    run_url = "https://agent.tinyfish.ai/v1/runs/" + urllib.parse.quote(str(run_id).strip(), safe="")
+    deadline = time.monotonic() + max(30, int(timeout_seconds))
+    while time.monotonic() < deadline:
+        response = client._request(run_url)
+        status = str(response.get("status") or "").upper()
+        if status == "COMPLETED":
+            data = client._parse_result_data(response)
+            if not client._page_read_succeeded(data.get("page_status")):
+                raise RuntimeError(
+                    "TinyFish không xác nhận đọc được trang sản phẩm: "
+                    + str(data.get("page_status") or "không rõ")
+                )
+            return service.merge_agent_result(clean_url, data)
+        if status in ("FAILED", "CANCELLED", "ERROR", "EXPIRED", "TIMED_OUT"):
+            raise RuntimeError("TinyFish phân tích sản phẩm thất bại: " + client._error_message(response))
+        time.sleep(3)
+    raise RuntimeError("Quá thời gian chờ phân tích sản phẩm TinyFish; chưa gửi yêu cầu lặp để tránh phát sinh phí.")
