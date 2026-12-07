@@ -43,6 +43,14 @@ Các deal được chuyển tiếp là nội dung do kênh nguồn đăng, **kh�
 
 `@BXTLab` hiện chưa có luồng bài đăng công khai đọc được bằng cơ chế preview này nên không nằm trong danh sách mặc định. Không dùng đăng nhập tài khoản Telegram cá nhân hay truy cập nhóm riêng tư để lấy bài.
  
+## Tách riêng thông báo nghi vấn lỗi giá
+
+- Có thể cấu hình một Chat ID Telegram riêng cho nhóm nghi vấn lỗi giá tại mục **Kết nối Telegram**.
+- Thêm bot vào nhóm riêng, cấp quyền gửi tin nhắn và nhập Chat ID nhóm (thường có dạng `-100...`). Dùng nút **Lưu & thử nhóm lỗi giá** để kiểm tra kết nối.
+- Bài có từ khóa nghi vấn lỗi giá được chuyển vào nhóm riêng; deal thông thường tiếp tục gửi vào Chat ID nhóm chính.
+- Nếu để trống Chat ID nhóm lỗi giá, cảnh báo nghi vấn lỗi giá sẽ tiếp tục gửi vào nhóm chính để không bị mất tin.
+- Việc phân loại hiện dựa trên các cụm từ như `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo`; nhãn là dấu hiệu nhận biết từ nội dung kênh, không phải kết luận CyanDeal đã xác minh lỗi giá.
+
 ## Bảo vệ chi phí TinyFish
 
 - Nếu API trả HTTP 402 hoặc thông báo ví/credits không đủ, ứng dụng khóa TinyFish ngay lập tức và không gửi thêm yêu cầu quét.
