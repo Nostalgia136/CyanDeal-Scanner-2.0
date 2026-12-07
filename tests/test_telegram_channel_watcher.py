@@ -10,6 +10,8 @@ from telegram_channel_watcher import (
     classify_product,
     is_relevant_deal,
     matching_keywords,
+    voucher_alert_kind,
+    voucher_discount_percent,
     parse_channel_posts,
     parse_preview_image,
 )
@@ -146,6 +148,35 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(matching_keywords("BUG GIÁ cực mạnh"), ("bug giá",))
         self.assertEqual(matching_keywords("giá sốc, sale sâu"), ())
         self.assertEqual(matching_keywords("giá ảo và giá sập"), ("giá sập", "giá ảo"))
+
+    def test_voucher_percentage_thresholds_and_false_positive_guard(self):
+        self.assertEqual(voucher_discount_percent("Voucher giảm 35% cho đơn hàng"), 35)
+        self.assertEqual(voucher_alert_kind("Mã giảm giá 49%"), "deal")
+        self.assertEqual(voucher_alert_kind("Voucher 50%"), "error")
+        self.assertEqual(voucher_alert_kind("Coupon 70%"), "error")
+        self.assertIsNone(voucher_alert_kind("Sản phẩm giảm giá 70%"))
+        self.assertIsNone(voucher_alert_kind("Voucher giảm 20%"))
+
+    def test_voucher_threshold_routes_to_correct_chat(self):
+        deal_post = ChannelPost(53001, "Tai nghe có voucher giảm 35%")
+        error_post = ChannelPost(53002, "Mã giảm giá 50% cho sạc Anker")
+        watcher = TelegramChannelWatcher("unused.json", channels=(CHANNEL_SOURCES[0],))
+        self.assertEqual(watcher._source_match(deal_post, CHANNEL_SOURCES[0])[0], "deal")
+        self.assertEqual(watcher._source_match(error_post, CHANNEL_SOURCES[0])[0], "error")
+        with patch("telegram_channel_watcher.send_message") as send_text:
+            TelegramChannelWatcher._relay_post(
+                deal_post, "token", "main-chat", kind="deal",
+                error_chat_id="error-chat",
+            )
+            TelegramChannelWatcher._relay_post(
+                error_post, "token", "main-chat", kind="error",
+                error_chat_id="error-chat",
+            )
+        self.assertEqual(send_text.call_count, 2)
+        self.assertEqual(send_text.call_args_list[0].args[1], "main-chat")
+        self.assertIn("Voucher giảm 35%", send_text.call_args_list[0].args[2])
+        self.assertEqual(send_text.call_args_list[1].args[1], "error-chat")
+        self.assertIn("Voucher giảm 50%", send_text.call_args_list[1].args[2])
 
     def test_manual_check_reads_channel_without_sending_or_advancing_cursor(self):
         with tempfile.TemporaryDirectory() as folder:
