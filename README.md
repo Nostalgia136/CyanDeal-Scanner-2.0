@@ -28,11 +28,11 @@ Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng đọc các trang xem trước c�
 
 Cơ chế lọc:
 - Với `@cuongtruewireless`, chỉ chuyển bài có cụm từ `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo`.
-- Với các nguồn còn lại, chuyển bài có sản phẩm thuộc nhóm công nghệ/phụ kiện được nhận diện và có link sản phẩm hợp lệ cùng dấu hiệu deal/giá. Bài voucher chung không nêu sản phẩm công nghệ sẽ bị bỏ qua.
+- Với các nguồn còn lại, chuyển bài có dấu hiệu deal/giá và nhận diện được sản phẩm công nghệ/phụ kiện. Không bắt buộc link sản phẩm phải nằm trong phần chữ của bài; link trên nút/media cũng được thu thập nếu trang công khai cung cấp. Bài voucher chung không nêu sản phẩm công nghệ sẽ bị bỏ qua.
 - Phân loại theo từ khóa minh bạch (tai nghe, điện thoại, laptop, máy tính bảng, đồng hồ, loa, linh kiện PC, sạc/phụ kiện, gaming, gia dụng điện tử). Đây không phải nhận diện AI; bài không rõ nhóm sẽ không được chuyển như deal thường.
-- Mỗi kênh có mốc bài đọc riêng. Lần đầu chỉ ghi nhận mốc hiện tại, không gửi lại bài cũ. Các lượt sau chỉ xử lý bài mới.
+- Mỗi kênh có mốc bài đọc riêng. Khi theo dõi một kênh lần đầu, ứng dụng chỉ chuyển tiếp tối đa 3 bài khớp mới nhất đang hiển thị để tránh bỏ lỡ deal hiện có và tránh gửi dồn lịch sử; các lượt sau chỉ xử lý bài mới.
 - Chống gửi lặp giữa các kênh bằng dấu vân tay nội dung/link trong 24 giờ; giữ tối đa 500 dấu vân tay gần nhất.
-- Ưu tiên ảnh có sẵn trong bài; nếu không có, thử lấy ảnh xem trước `og:image` từ link sản phẩm trên các sàn được hỗ trợ. Nếu không lấy được ảnh, gửi nội dung dạng chữ.
+- Ưu tiên ảnh có sẵn trong bài (CSS background, `img/src` hoặc `srcset`); nếu không có, thử lấy ảnh xem trước `og:image` từ link sản phẩm trên các sàn được hỗ trợ. Khi Telegram không tải được ảnh qua URL, ứng dụng thử tải ảnh về máy rồi upload trực tiếp lên Telegram. Nếu cả hai cách đều thất bại, gửi nội dung dạng chữ và ghi lý do trong chẩn đoán.
 - Tin gửi kèm tên nguồn, link sản phẩm tìm thấy và link bài đăng gốc. Link sản phẩm đầu tiên hợp lệ có nút **MUA NGAY**.
 
 Nút **Kiểm tra kênh ngay** đọc cả danh sách nguồn để báo kênh nào truy cập được, số bài đọc và số bài khớp; thao tác này không gửi tin nhắn và không thay đổi mốc bài đã đọc.
