@@ -54,6 +54,8 @@ def _is_insufficient_balance(value: Any) -> bool:
         "insufficient funds",
         "insufficient credit",
         "not enough credits",
+        "not enough funds",
+        "no credits",
         "not enough balance",
         "balance too low",
         "wallet is empty",
@@ -397,6 +399,11 @@ class TinyFishClient:
 
             if status == "COMPLETED":
                 data = self._parse_result_data(result)
+                if _is_insufficient_balance(data):
+                    raise TinyFishInsufficientBalance(
+                        "Ví TinyFish không đủ số dư/credits. Đã khóa quét TinyFish. "
+                        + self._preview(data)
+                    )
                 page_status = data.get("page_status", "")
 
                 if not self._page_read_succeeded(page_status):
