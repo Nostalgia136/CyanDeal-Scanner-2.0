@@ -14,7 +14,17 @@ def _item(market: str, row: dict, index: int) -> PriceItem:
         if isinstance(raw_price, bool):
             raise ValueError("giá không được là boolean")
         price = int(str(raw_price).replace(",", "").replace(".", "").strip()) if isinstance(raw_price, str) else int(raw_price)
-        item = PriceItem(market, str(row["product_id"]).strip(), str(row["title"]).strip(), str(row["url"]).strip(), price)
+        item = PriceItem(
+            market,
+            str(row["product_id"]).strip(),
+            str(row["title"]).strip(),
+            str(row["url"]).strip(),
+            price,
+            str(row.get("sku_id", "") or "").strip(),
+            str(row.get("variant_name", "") or "").strip(),
+            str(row.get("image_url", "") or "").strip(),
+            bool(row.get("sku_url_verified", False)),
+        )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"Dòng {index}: thiếu hoặc sai product_id/title/url/price ({exc})") from exc
     if not item.product_id or not item.title:
