@@ -172,6 +172,36 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertFalse(diagnostic["ok"])
             self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
+    def test_first_poll_sets_baseline_and_ignores_all_existing_posts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "state.json"
+            watcher = TelegramChannelWatcher(
+                state_path, channels=(CHANNEL_SOURCES[0], CHANNEL_SOURCES[1])
+            )
+            posts_by_channel = {
+                CHANNEL_SOURCES[0].url: [
+                    ChannelPost(51044, "Lỗi giá cũ tai nghe"),
+                    ChannelPost(51045, "Tai nghe sale 199.000đ"),
+                ],
+                CHANNEL_SOURCES[1].url: [
+                    ChannelPost(
+                        61001, "Deal Anker sạc 99.000đ",
+                        links=["https://www.lazada.vn/products/anker"],
+                        channel_username="ankervn",
+                    ),
+                ],
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), \
+                 patch("telegram_channel_watcher.send_message") as send_text, \
+                 patch("telegram_channel_watcher.send_photo") as send_image:
+                result = watcher.poll("token", "123")
+            self.assertTrue(result["baseline"])
+            self.assertEqual(result["sent"], 0)
+            self.assertEqual(result["new_posts"], 0)
+            self.assertEqual(result["channels_ok"], 2)
+            send_text.assert_not_called()
+            send_image.assert_not_called()
+
     def test_only_new_matching_posts_are_relayed_and_cursor_advances(self):
         with tempfile.TemporaryDirectory() as folder:
             state_path = Path(folder) / "state.json"
