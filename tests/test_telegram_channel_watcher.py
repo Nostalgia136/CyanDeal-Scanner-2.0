@@ -7,6 +7,8 @@ from telegram_channel_watcher import (
     CHANNEL_SOURCES,
     ChannelPost,
     TelegramChannelWatcher,
+    error_price_signal,
+    hype_error_signals,
     classify_product,
     is_relevant_deal,
     matching_keywords,
@@ -19,6 +21,30 @@ from telegram_channel_watcher import (
 
 
 class TelegramChannelWatcherTests(unittest.TestCase):
+    def test_context_aware_error_price_filter_avoids_false_positives(self):
+        cases = (
+            ("Mã đã dùng 90%", "none"),
+            ("Voucher đã sử dụng 95%", "none"),
+            ("Giảm 50%", "error"),
+            ("Giảm 50%, mã đã dùng 90%", "error"),
+            ("Đã dùng 90%, giảm 30%", "none"),
+            ("Kèo quỷ tai nghe Anker", "error"),
+            ("Giá đáy lịch sử của SSD", "error"),
+            ("Có phải lỗi giá không?", "none"),
+            ("Không phải lỗi giá, chỉ là giá sale", "none"),
+            ("Sạc giảm 35%", "deal"),
+            ("Sạc giảm tối đa 500.000đ", "deal"),
+            ("Tai nghe giá sản phẩm 500K", "none"),
+        )
+        for sample, expected in cases:
+            with self.subTest(sample=sample):
+                self.assertEqual(error_price_signal(sample)[0], expected)
+
+    def test_usage_percentage_does_not_hide_real_discount_in_same_post(self):
+        self.assertEqual(voucher_discount_percent("Giảm 50%, mã đã dùng 90%"), 50)
+        self.assertEqual(voucher_discount_percent("Mã đã dùng 90%"), None)
+        self.assertEqual(hype_error_signals("Kèo quỷ, giá đáy lịch sử"), ("keo quy", "day lich su"))
+
     def test_parse_public_widget_post_text_link_and_photo(self):
         html = """
         <div class="tgme_widget_message_wrap">
