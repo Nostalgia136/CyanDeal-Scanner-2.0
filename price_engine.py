@@ -17,6 +17,10 @@ class PriceItem:
     title: str
     url: str
     price: int
+    sku_id: str = ""
+    variant_name: str = ""
+    image_url: str = ""
+    sku_url_verified: bool = False
 
 
 class PriceEngine:
@@ -165,6 +169,10 @@ class PriceEngine:
                 "product_id": item.product_id,
                 "title": item.title,
                 "url": item.url,
+                "sku_id": item.sku_id,
+                "variant_name": item.variant_name,
+                "image_url": item.image_url,
+                "sku_url_verified": item.sku_url_verified,
                 "old_price": baseline,
                 "price": item.price,
                 "drop_ratio": drop,

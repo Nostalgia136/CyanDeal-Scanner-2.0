@@ -4,6 +4,9 @@
 
 - Giao diện Windows tiếng Việt: cấu hình Telegram, TinyFish, từ khóa Lazada, chu kỳ quét, ngưỡng cảnh báo, bắt đầu/dừng và nhật ký.
 - Chế độ quét Lazada trực tiếp qua TinyFish Agent API khi có API key; hỗ trợ Profile ID đã lưu.
+- Quét luân phiên 8 nhóm Công nghệ – Điện tử; mỗi lượt lấy tối đa 5 sản phẩm để kiểm tra chi tiết.
+- Tách lịch sử giá theo từng SKU khi Lazada hiển thị mã phân loại; lưu tên phân loại, ảnh và URL SKU nếu trang cung cấp link có thể xác minh.
+- Gửi ảnh sản phẩm kèm cảnh báo Telegram khi ảnh công khai có thể tải được; tự chuyển sang tin nhắn chữ nếu gửi ảnh thất bại.
 - Chế độ đọc feed CSV/JSON cục bộ khi không cấu hình TinyFish.
 - Phân tích lịch sử giá bằng SQLite. Ba lần quan sát đầu tạo baseline; các lần sau so với median tối đa 10 quan sát trước.
 - Mặc định cảnh báo giảm sâu từ 60%; nghi vấn lỗi giá từ 80% so với median. Đây là heuristic, không phải bằng chứng chắc chắn về lỗi giá.
@@ -14,7 +17,9 @@
 ## Những gì chưa hoàn thiện
 
 - Chỉ luồng Lazada trực tiếp qua TinyFish được tích hợp. Shopee chưa có collector tự động ổn định.
-- Luồng tự động lấy tối đa 10 kết quả theo một từ khóa; chưa có danh mục từ khóa luân phiên, chưa quét toàn sàn.
+- Quét danh mục theo vòng luân phiên, không phải toàn bộ danh sách sản phẩm của Lazada trong một lượt. Mỗi lượt chỉ kiểm tra tối đa 5 trang sản phẩm thuộc một nhóm; muốn phủ rộng hơn cần nhiều lượt và có thể tốn TinyFish credits.
+- Việc đọc đủ mọi biến thể phụ thuộc dữ liệu hiển thị trên trang chi tiết. Nếu TinyFish không lấy được SKU/giá/ảnh, ứng dụng giữ mức sản phẩm chung và ghi rõ chưa xác minh.
+- Link mua chỉ được đánh dấu đúng SKU khi URL trả về có SKU ID khớp; nếu không, nút mua mở trang sản phẩm chung và tin nhắn ghi chú rõ điều đó.
 - Giá trên trang tìm kiếm có thể khác trang chi tiết/giá cuối cùng; cần xác minh trước khi mua.
 - Chưa build hoặc kiểm thử EXE trên Windows trong môi trường phát triển hiện tại.
 - Chưa kiểm thử bằng API key TinyFish thật của người dùng. Các bài test API dùng mock; nút kiểm tra API trên máy Windows sẽ tạo một lượt automation thật và có thể tiêu tốn quota/credits.

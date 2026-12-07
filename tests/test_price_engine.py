@@ -49,4 +49,21 @@ class PriceEngineTests(unittest.TestCase):
             a = e.record(item(10000), min_drop_ratio=.6, error_ratio=.8)
             self.assertEqual(a['alert_type'], 'price_error_suspected')
 
+
+    def test_alert_retains_variant_and_image_metadata(self):
+        with tempfile.TemporaryDirectory() as td:
+            e = PriceEngine(Path(td) / "h.db")
+            item = lambda p: PriceItem(
+                "lazada", "item:sku1", "Phone X",
+                "https://www.lazada.vn/products/phone-i1-sku1.html", p,
+                "sku1", "Black 8GB", "https://img.example/black.jpg", True
+            )
+            for p in (100000, 100000, 100000):
+                e.record(item(p))
+            alert = e.record(item(30000), min_drop_ratio=.6)
+            self.assertEqual(alert["sku_id"], "sku1")
+            self.assertEqual(alert["variant_name"], "Black 8GB")
+            self.assertEqual(alert["image_url"], "https://img.example/black.jpg")
+            self.assertTrue(alert["sku_url_verified"])
+
 if __name__ == '__main__': unittest.main()

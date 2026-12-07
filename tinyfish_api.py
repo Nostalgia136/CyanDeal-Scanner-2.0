@@ -399,3 +399,122 @@ class TinyFishClient:
             "Quá thời gian chờ TinyFish (240 giây). "
             f"Run ID: {run_id}. Hãy thử lại sau."
         )
+
+
+    def search_category_products(
+        self,
+        category_name: str,
+        query: str,
+        profile_id: str = "",
+        max_products: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Search one rotating category and inspect visible product SKU variants.
+
+        The agent is asked to inspect a small bounded set of product detail pages.
+        It must return a variant-specific URL only when the page exposes one.
+        """
+        category_name = str(category_name).strip()
+        query = str(query).strip()
+        if not category_name or not query:
+            raise ValueError("Danh mục và cụm tìm kiếm không được để trống")
+
+        max_products = max(1, min(int(max_products), 8))
+        schema = {
+            "type": "object",
+            "properties": {
+                "page_status": {"type": "string"},
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "current_price": {"type": "string"},
+                            "url": {"type": "string"},
+                            "product_id": {"type": "string"},
+                            "image_url": {"type": "string"},
+                            "variants": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sku_id": {"type": "string"},
+                                        "variant_name": {"type": "string"},
+                                        "current_price": {"type": "string"},
+                                        "image_url": {"type": "string"},
+                                        "variant_url": {"type": "string"},
+                                        "in_stock": {"type": "string"},
+                                    },
+                                    "required": ["variant_name", "current_price"],
+                                },
+                            },
+                        },
+                        "required": ["name", "current_price", "url"],
+                    },
+                },
+            },
+            "required": ["page_status", "products"],
+        }
+
+        goal = (
+            f"Mục tiêu: tìm sản phẩm thuộc danh mục {category_name!r} "
+            f"trên Lazada Việt Nam bằng cụm danh mục {query!r}. "
+            f"Lấy tối đa {max_products} sản phẩm đầu tiên từ kết quả tìm kiếm. "
+            "Với từng sản phẩm, mở trang chi tiết nếu trang cho phép và đọc "
+            "TẤT CẢ mã phân loại/SKU đang hiển thị (màu sắc, dung lượng, "
+            "RAM/ROM, kích thước, cấu hình hoặc phiên bản). Trả từng SKU "
+            "riêng trong variants, gồm sku_id nếu trang hiển thị, tên lựa chọn, "
+            "giá hiện tại đúng SKU, ảnh đúng SKU nếu có, tình trạng còn hàng "
+            "nếu hiển thị và variant_url chỉ khi website thực sự cung cấp "
+            "đường dẫn mở đúng SKU. Không tự suy đoán SKU ID hoặc tự chế URL. "
+            "Nếu không đọc được biến thể thì để variants rỗng, không bịa. "
+            "Giữ URL sản phẩm gốc. Chỉ đọc dữ liệu công khai; không đăng nhập, "
+            "không mua hàng, không thêm giỏ, không gửi biểu mẫu. Nếu gặp CAPTCHA, "
+            "xác minh hoặc chặn truy cập thì dừng, báo trạng thái và không vượt qua."
+        )
+        payload: dict[str, Any] = {
+            "url": "https://www.lazada.vn/catalog/?q=" + urllib.parse.quote(query),
+            "goal": goal,
+            "output_schema": schema,
+            "browser_profile": "lite",
+        }
+        if profile_id.strip():
+            payload.update({"use_profile": True, "profile_id": profile_id.strip()})
+
+        queued = self._request(BASE + "/automation/run-async", "POST", payload)
+        run_id = queued.get("run_id")
+        if isinstance(run_id, bool) or not isinstance(run_id, (str, int)) or not str(run_id).strip():
+            raise TinyFishError("TinyFish không trả run_id hợp lệ: " + self._preview(queued))
+
+        run_id = str(run_id).strip()
+        run_url = BASE + "/runs/" + urllib.parse.quote(run_id, safe="")
+        deadline = time.monotonic() + 240
+
+        while time.monotonic() < deadline:
+            result = self._request(run_url)
+            status = str(result.get("status", "")).upper()
+            if status == "COMPLETED":
+                data = self._parse_result_data(result)
+                page_status = data.get("page_status", "")
+                if not self._page_read_succeeded(page_status):
+                    raise TinyFishError(
+                        "TinyFish không xác nhận đọc danh mục thành công. "
+                        f"Run ID: {run_id}; trạng thái: {page_status or 'không rõ'}; "
+                        "Dữ liệu: " + self._preview(data)
+                    )
+                products = data.get("products")
+                if not isinstance(products, list):
+                    raise TinyFishError("TinyFish không trả danh sách sản phẩm hợp lệ.")
+                return [item for item in products if isinstance(item, dict)][:max_products]
+
+            if status in ("FAILED", "CANCELLED", "ERROR", "EXPIRED", "TIMED_OUT"):
+                raise TinyFishError(
+                    f"Lượt quét danh mục TinyFish {status}: "
+                    + self._error_message(result) + f"\nRun ID: {run_id}"
+                )
+            time.sleep(3)
+
+        raise TinyFishError(
+            "Quá thời gian chờ TinyFish (240 giây). "
+            f"Run ID: {run_id}. Hãy thử lại sau."
+        )
