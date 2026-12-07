@@ -18,7 +18,8 @@ from marketplace_runner import run_marketplaces
 from price_engine import PriceEngine
 from telegram_sender import send_message, send_photo
 from tinyfish_import import convert_result
-from tinyfish_api import TinyFishClient
+from tinyfish_api import TinyFishClient, TinyFishInsufficientBalance
+from tinyfish_guard import TinyFishGuard
 from category_scanner import (
     CategoryScanner,
     PriorityKeywordScanner,
@@ -37,11 +38,16 @@ APP_DIR = (
 DATA_DIR = user_data_dir()
 
 
-def validate_start_mode(config: dict, feed_path: str | Path) -> str:
+def validate_start_mode(
+    config: dict, feed_path: str | Path, tinyfish_disabled: bool = False
+) -> str:
     if not config.get("bot_token") or not config.get("chat_id"):
         raise ValueError(
             "Cần cấu hình Bot Token và Chat ID Telegram trước khi theo dõi."
         )
+
+    if tinyfish_disabled:
+        return "telegram_only"
 
     if config.get("tinyfish_api_key"):
         return "tinyfish"
@@ -96,6 +102,7 @@ class CyanDealApp:
             DATA_DIR / "channel_watch_state.json"
         )
         self.channel_check_running = False
+        self.tinyfish_guard = TinyFishGuard(DATA_DIR / "tinyfish_guard.json")
 
         self.feed_path = tk.StringVar(value=str(APP_DIR / "products.csv"))
         self.token = tk.StringVar(value=self.cfg.get("bot_token", ""))
@@ -132,6 +139,9 @@ class CyanDealApp:
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
         self.channel_details = tk.StringVar(
             value="Bấm “Kiểm tra kênh ngay” để kiểm tra các nguồn công khai; thao tác này không gửi tin nhắn."
+        )
+        self.tinyfish_guard_status = tk.StringVar(
+            value=self.tinyfish_guard.status_text()
         )
 
         self._build()
@@ -328,6 +338,15 @@ class CyanDealApp:
             foreground="#8a4b08",
             wraplength=760
         ).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
+
+        ttk.Label(
+            live, textvariable=self.tinyfish_guard_status,
+            foreground="#8a4b08", wraplength=760
+        ).grid(row=7, column=0, columnspan=2, sticky="w", **pad)
+        ttk.Button(
+            live, text="Mở khóa TinyFish (sau khi nạp tiền)",
+            command=self.reenable_tinyfish
+        ).grid(row=8, column=1, sticky="e", **pad)
         live.columnconfigure(1, weight=1)
 
         # Price rules
@@ -641,6 +660,87 @@ class CyanDealApp:
         self.log.see("end")
         self.log.configure(state="disabled")
 
+    def _refresh_tinyfish_guard_status(self):
+        self.tinyfish_guard_status.set(self.tinyfish_guard.status_text())
+
+    def _trip_tinyfish_guard(self, reason: str):
+        self.tinyfish_guard.disable(reason)
+        self.scan_mode = "telegram_only"
+        self._post(self._refresh_tinyfish_guard_status)
+        self._post(
+            self._log,
+            "ĐÃ TẠM KHÓA TINYFISH: " + str(reason)
+            + " · Theo dõi Telegram vẫn tiếp tục; không gọi TinyFish nữa."
+        )
+        self._post(
+            self._set_status,
+            "TinyFish đã tạm khóa để bảo vệ số dư. CyanDeal vẫn theo dõi các kênh Telegram."
+        )
+
+    def _search_tinyfish_guarded(self, client, *args, **kwargs):
+        try:
+            products = client.search_category_products(*args, **kwargs)
+        except TinyFishInsufficientBalance as exc:
+            self._trip_tinyfish_guard(str(exc))
+            raise
+        except Exception as exc:
+            if self.tinyfish_guard.record_failure(str(exc)):
+                self._trip_tinyfish_guard(
+                    "Nhiều lượt quét TinyFish liên tiếp gặp lỗi. " + str(exc)
+                )
+            else:
+                self._post(self._refresh_tinyfish_guard_status)
+                self._post(
+                    self._log,
+                    "TinyFish gặp lỗi; bộ bảo vệ đã ghi nhận "
+                    f"{self.tinyfish_guard.state.get('error_streak', 0)}/"
+                    f"{self.tinyfish_guard.ERROR_LIMIT} lượt lỗi liên tiếp."
+                )
+            raise
+        self.tinyfish_guard.record_success()
+        self._post(self._refresh_tinyfish_guard_status)
+        return products
+
+    def _record_tinyfish_empty_result(self):
+        if self.tinyfish_guard.record_empty():
+            self._trip_tinyfish_guard(
+                "TinyFish liên tiếp không trả về sản phẩm phù hợp."
+            )
+        else:
+            self._post(self._refresh_tinyfish_guard_status)
+            self._post(
+                self._log,
+                "TinyFish không tìm thấy sản phẩm trong lượt này; "
+                f"bộ bảo vệ ghi nhận "
+                f"{self.tinyfish_guard.state.get('empty_streak', 0)}/"
+                f"{self.tinyfish_guard.EMPTY_LIMIT} lượt rỗng liên tiếp."
+            )
+
+    def reenable_tinyfish(self):
+        if self.running or self.test_running or self.api_test_running:
+            messagebox.showwarning(
+                "Đang theo dõi",
+                "Hãy dừng tác vụ hiện tại trước khi mở khóa TinyFish."
+            )
+            return
+        if not self.tinyfish_guard.disabled:
+            messagebox.showinfo(
+                "TinyFish chưa bị khóa",
+                "TinyFish hiện không bị bộ bảo vệ khóa."
+            )
+            return
+        if not messagebox.askyesno(
+            "Mở khóa TinyFish",
+            "Chỉ xác nhận nếu anh đã nạp thêm tiền hoặc đã xử lý xong nguyên nhân lỗi. "
+            "Sau khi mở khóa, các lượt quét TinyFish có thể tiếp tục phát sinh phí. "
+            "Anh muốn mở khóa chứ?"
+        ):
+            return
+        self.tinyfish_guard.reenable()
+        self._refresh_tinyfish_guard_status()
+        self._log("Anh đã mở khóa TinyFish thủ công. Hãy kiểm tra số dư trước khi quét.")
+        self.status.set("TinyFish đã mở khóa theo yêu cầu. Chưa tự chạy; chờ anh bấm BẮT ĐẦU QUÉT.")
+
     @staticmethod
     def _format_price(value):
         try:
@@ -906,6 +1006,13 @@ class CyanDealApp:
         if not self._save():
             return
 
+        if self.tinyfish_guard.disabled:
+            messagebox.showwarning(
+                "TinyFish đang bị khóa",
+                "Bộ bảo vệ đã khóa TinyFish. Nếu đã nạp tiền, hãy bấm “Mở khóa TinyFish” trước."
+            )
+            return
+
         if not self.cfg.get("tinyfish_api_key"):
             messagebox.showwarning(
                 "Thiếu API key",
@@ -938,6 +1045,8 @@ class CyanDealApp:
                 )
 
             except Exception as exc:
+                if isinstance(exc, TinyFishInsufficientBalance):
+                    self._trip_tinyfish_guard(str(exc))
                 self._post(
                     self._set_status, "Kiểm tra TinyFish API thất bại."
                 )
@@ -975,6 +1084,13 @@ class CyanDealApp:
         if not self._save():
             return
 
+        if self.tinyfish_guard.disabled:
+            messagebox.showwarning(
+                "TinyFish đang bị khóa",
+                "Bộ bảo vệ đã khóa TinyFish. Nếu đã nạp tiền, hãy bấm “Mở khóa TinyFish” trước."
+            )
+            return
+
         if not self.cfg.get("tinyfish_api_key"):
             messagebox.showwarning(
                 "Thiếu API key",
@@ -1005,7 +1121,8 @@ class CyanDealApp:
             try:
                 client = TinyFishClient(api_key)
                 if priority_keywords:
-                    products = client.search_category_products(
+                    products = self._search_tinyfish_guarded(
+                        client,
                         "sản phẩm liên quan đến từ khóa tùy chỉnh",
                         category_query, profile_id, 5
                     )
@@ -1013,12 +1130,16 @@ class CyanDealApp:
                     # Advance before the request so a failed test also skips
                     # this category instead of retrying it forever.
                     self.category_scanner.advance()
-                    products = client.search_category_products(
-                        category_name, category_query, profile_id, 5
+                    products = self._search_tinyfish_guarded(
+                        client, category_name, category_query, profile_id, 5
                     )
 
                 converted = convert_result({"products": products}, "lazada")
                 rows = converted["lazada"]
+                if rows:
+                    self.tinyfish_guard.record_success()
+                else:
+                    self._record_tinyfish_empty_result()
 
                 output = DATA_DIR / "products_tinyfish.json"
                 output.write_text(
@@ -1100,6 +1221,8 @@ class CyanDealApp:
                 )
 
             except Exception as exc:
+                if isinstance(exc, TinyFishInsufficientBalance):
+                    self._trip_tinyfish_guard(str(exc))
                 self._post(
                     self._set_status, "Quét thử Lazada thất bại."
                 )
@@ -1165,7 +1288,8 @@ class CyanDealApp:
 
         try:
             mode = validate_start_mode(
-                self.cfg, self.feed_path.get()
+                self.cfg, self.feed_path.get(),
+                tinyfish_disabled=self.tinyfish_guard.disabled
             )
         except Exception as exc:
             messagebox.showerror(
@@ -1214,8 +1338,13 @@ class CyanDealApp:
                 self._log(
                     f"Danh mục kế tiếp: {category_name}; tối đa 5 sản phẩm mỗi lượt."
                 )
-        else:
+        elif mode == "feed":
             self._log(f"Đọc feed: {self.scan_feed_path}")
+        else:
+            self._log(
+                "Chỉ theo dõi các kênh Telegram; TinyFish đang bị khóa. "
+                "Không gọi API quét sản phẩm."
+            )
 
         self.worker = threading.Thread(
             target=self._loop, daemon=True
@@ -1290,6 +1419,9 @@ class CyanDealApp:
                             f"Theo dõi các nguồn Telegram gặp lỗi: {channel_error}"
                         )
 
+                    if self.scan_mode == "tinyfish" and self.tinyfish_guard.disabled:
+                        self.scan_mode = "telegram_only"
+
                     if self.scan_mode == "tinyfish":
                         client = TinyFishClient(cfg["tinyfish_api_key"])
                         priority_keywords = self._get_active_priority_keywords()
@@ -1309,7 +1441,8 @@ class CyanDealApp:
                             )
                             # Advance before the request so a timeout/failure
                             # cannot trap the scanner on the same keyword.
-                            products = client.search_category_products(
+                            products = self._search_tinyfish_guarded(
+                                client,
                                 "sản phẩm liên quan đến từ khóa tùy chỉnh",
                                 keyword,
                                 cfg.get("tinyfish_profile_id", ""),
@@ -1328,7 +1461,8 @@ class CyanDealApp:
                             )
                             # Advance before the request so a timeout/failure
                             # cannot trap the scanner on the same category.
-                            products = client.search_category_products(
+                            products = self._search_tinyfish_guarded(
+                                client,
                                 category_name,
                                 category_query,
                                 cfg.get("tinyfish_profile_id", ""),
@@ -1339,6 +1473,13 @@ class CyanDealApp:
                             break
 
                         converted = convert_result({"products": products}, "lazada")
+                        if converted["lazada"]:
+                            self.tinyfish_guard.record_success()
+                            self._post(self._refresh_tinyfish_guard_status)
+                        else:
+                            self._record_tinyfish_empty_result()
+                            if self.tinyfish_guard.disabled:
+                                self.scan_mode = "telegram_only"
 
                         live_path = DATA_DIR / "products_tinyfish.json"
                         live_path.write_text(
@@ -1361,7 +1502,7 @@ class CyanDealApp:
                             f"Danh mục {category_name}: tìm thấy {len(data['lazada'])} SKU/sản phẩm."
                         )
 
-                    else:
+                    elif self.scan_mode == "feed":
                         self._post(
                             self._set_status,
                             "Đang đọc file dữ liệu sản phẩm…"
@@ -1370,6 +1511,12 @@ class CyanDealApp:
                             self.scan_feed_path,
                             cfg.get("marketplaces", ["shopee", "lazada"])
                         )
+                    else:
+                        self._post(
+                            self._set_status,
+                            "Chỉ theo dõi các kênh Telegram; TinyFish đang tạm khóa."
+                        )
+                        data = {}
 
                     if self.stop_event.is_set():
                         break
