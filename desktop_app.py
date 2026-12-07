@@ -16,9 +16,10 @@ from config_store import load_config, save_config
 from feed_loader import load_feed
 from marketplace_runner import run_marketplaces
 from price_engine import PriceEngine
-from telegram_sender import send_message
+from telegram_sender import send_message, send_photo
 from tinyfish_import import convert_result
 from tinyfish_api import TinyFishClient
+from category_scanner import CategoryScanner
 from secret_store import load_secret, save_secret, default_secret_path
 from app_paths import user_data_dir
 
@@ -85,6 +86,7 @@ class CyanDealApp:
         self.worker = None
 
         self.price_engine = PriceEngine(DATA_DIR / "history.db")
+        self.category_scanner = CategoryScanner(DATA_DIR / "category_cursor.json")
 
         self.feed_path = tk.StringVar(value=str(APP_DIR / "products.csv"))
         self.token = tk.StringVar(value=self.cfg.get("bot_token", ""))
@@ -263,12 +265,14 @@ class CyanDealApp:
             row=1, column=1, sticky="ew", **pad
         )
 
-        ttk.Label(live, text="Từ khóa Lazada").grid(
+        ttk.Label(live, text="Phạm vi quét").grid(
             row=2, column=0, sticky="w", **pad
         )
-        ttk.Entry(live, textvariable=self.tf_query, width=48).grid(
-            row=2, column=1, sticky="ew", **pad
-        )
+        ttk.Label(
+            live,
+            text="Công nghệ – Điện tử (tự động luân phiên danh mục)",
+            foreground="#174a75",
+        ).grid(row=2, column=1, sticky="w", **pad)
 
         ttk.Button(
             live, text="Kiểm tra API key",
@@ -499,18 +503,24 @@ class CyanDealApp:
         return "Giảm nhẹ", percent
 
     def _show_products(self, data: dict):
-        """Show products and their historical median reference prices."""
+        """Show products/SKUs and their historical median reference prices."""
         for item in self.product_table.get_children():
             self.product_table.delete(item)
 
-        count = 0
+        def field(product, name, default=None):
+            if isinstance(product, dict):
+                return product.get(name, default)
+            return getattr(product, name, default)
 
+        count = 0
         for marketplace, products in data.items():
             for product in products:
-                title = str(product.get("title", "Không có tên"))
-                price = product.get("price", 0)
-                url = str(product.get("url", ""))
-                product_id = str(product.get("product_id", "") or "")
+                base_title = str(field(product, "title", "Không có tên"))
+                variant = str(field(product, "variant_name", "") or "")
+                title = f"{base_title} — {variant}" if variant else base_title
+                price = field(product, "price", 0)
+                url = str(field(product, "url", ""))
+                product_id = str(field(product, "product_id", "") or "")
 
                 try:
                     numeric_price = int(float(price))
@@ -524,31 +534,21 @@ class CyanDealApp:
                             marketplace, product_id, limit=10
                         )
                     except Exception as exc:
-                        self._log(
-                            f"Không đọc được giá tham chiếu {title}: {exc}"
-                        )
+                        self._log(f"Không đọc được giá tham chiếu {title}: {exc}")
 
-                assessment, drop_text = self._product_assessment(
-                    numeric_price, reference
-                )
-
+                assessment, drop_text = self._product_assessment(numeric_price, reference)
                 self.product_table.insert(
                     "",
                     "end",
                     values=(
-                        marketplace.upper(),
-                        title,
-                        self._format_price(numeric_price),
-                        self._format_price(reference)
-                        if reference is not None else "Đang thu thập",
-                        drop_text or "—",
-                        assessment,
-                        url,
+                        marketplace.upper(), title, self._format_price(numeric_price),
+                        self._format_price(reference) if reference is not None else "Đang thu thập",
+                        drop_text or "—", assessment, url,
                     )
                 )
                 count += 1
 
-        self.product_count.set(f"{count} sản phẩm")
+        self.product_count.set(f"{count} mã phân loại/sản phẩm")
 
     def open_selected_product(self, _event=None):
         selected = self.product_table.selection()
@@ -780,7 +780,7 @@ class CyanDealApp:
         if not self._save():
             return
 
-        query = self.tf_query.get().strip() or "tai nghe"
+        category_name, category_query = self.category_scanner.current()
 
         if not self.cfg.get("tinyfish_api_key"):
             messagebox.showwarning(
@@ -790,9 +790,9 @@ class CyanDealApp:
             return
 
         self.test_running = True
-        self.status.set("Đang kết nối TinyFish và quét Lazada…")
+        self.status.set("Đang kết nối TinyFish và quét danh mục Lazada…")
         self.progress.start(10)
-        self._log(f"Bắt đầu quét thử Lazada với từ khóa: {query}")
+        self._log(f"Bắt đầu quét thử danh mục: {category_name}")
 
         # Chụp cấu hình trước khi chạy luồng nền.
         api_key = self.cfg["tinyfish_api_key"]
@@ -803,11 +803,12 @@ class CyanDealApp:
         def worker():
             try:
                 client = TinyFishClient(api_key)
-                products = client.search_products(query, profile_id, 10)
-
-                converted = convert_result(
-                    {"products": products}, "lazada"
+                products = client.search_category_products(
+                    category_name, category_query, profile_id, 5
                 )
+
+                converted = convert_result({"products": products}, "lazada")
+                self.category_scanner.advance()
                 rows = converted["lazada"]
 
                 output = DATA_DIR / "products_tinyfish.json"
@@ -844,17 +845,23 @@ class CyanDealApp:
                     message = (
                         "🧪 QUÉT THỬ LAZADA\n"
                         f"{item['title']}\n"
+                        f"Phân loại: {item.get('variant_name') or 'Chưa xác định SKU'}\n"
                         f"Giá hiện tại: {item['price']:,}đ\n"
                         "Đây là tin nhắn thử, không phải cảnh báo sale."
                     )
 
                     try:
-                        send_message(
-                            bot_token,
-                            chat_id,
-                            message,
-                            url=item["url"]
-                        )
+                        if item.get("image_url"):
+                            try:
+                                send_photo(
+                                    bot_token, chat_id, item["image_url"], message,
+                                    url=item["url"]
+                                )
+                            except Exception as photo_error:
+                                self._post(self._log, f"Không gửi được ảnh, chuyển sang tin chữ: {photo_error}")
+                                send_message(bot_token, chat_id, message, url=item["url"])
+                        else:
+                            send_message(bot_token, chat_id, message, url=item["url"])
                         sent += 1
                         self._post(
                             self._log,
@@ -870,7 +877,7 @@ class CyanDealApp:
                 self._post(
                     self._set_status,
                     (
-                        f"Quét thử xong: {len(rows)} sản phẩm; "
+                        f"Quét thử xong danh mục {category_name}: {len(rows)} SKU/sản phẩm; "
                         f"Telegram gửi {sent}/{len(samples)} mẫu."
                     )
                 )
@@ -965,7 +972,6 @@ class CyanDealApp:
         self.running = True
         self.stop_event.clear()
 
-        self.scan_query = self.tf_query.get().strip() or "tai nghe"
         self.scan_feed_path = self.feed_path.get()
         self.scan_config = dict(self.cfg)
         self.scan_mode = mode
@@ -979,8 +985,9 @@ class CyanDealApp:
         self._log(f"Chế độ dữ liệu: {mode.upper()}")
 
         if mode == "tinyfish":
-            self._log(f"Từ khóa Lazada: {self.scan_query}")
-            self._log("TinyFish sẽ lấy tối đa 10 sản phẩm mỗi lượt.")
+            category_name, _ = self.category_scanner.current()
+            self._log("Quét luân phiên danh mục Công nghệ – Điện tử.")
+            self._log(f"Danh mục kế tiếp: {category_name}; tối đa 5 sản phẩm mỗi lượt.")
         else:
             self._log(f"Đọc feed: {self.scan_feed_path}")
 
@@ -1024,27 +1031,28 @@ class CyanDealApp:
                     if self.scan_mode == "tinyfish":
                         self._post(
                             self._set_status,
-                            "Đang kết nối TinyFish, quét Lazada…"
+                            "Đang kết nối TinyFish, quét danh mục Công nghệ – Điện tử…"
                         )
+                        category_name, category_query = self.category_scanner.current()
                         self._post(
                             self._log,
-                            "Đang gửi yêu cầu tìm kiếm đến TinyFish."
+                            f"Đang quét danh mục Lazada: {category_name}."
                         )
 
                         products = TinyFishClient(
                             cfg["tinyfish_api_key"]
-                        ).search_products(
-                            self.scan_query,
+                        ).search_category_products(
+                            category_name,
+                            category_query,
                             cfg.get("tinyfish_profile_id", ""),
-                            10
+                            5
                         )
 
                         if self.stop_event.is_set():
                             break
 
-                        converted = convert_result(
-                            {"products": products}, "lazada"
-                        )
+                        converted = convert_result({"products": products}, "lazada")
+                        self.category_scanner.advance()
 
                         live_path = DATA_DIR / "products_tinyfish.json"
                         live_path.write_text(
@@ -1064,7 +1072,7 @@ class CyanDealApp:
                         self._post(self.feed_path.set, str(live_path))
                         self._post(
                             self._log,
-                            f"TinyFish tìm thấy {len(data['lazada'])} sản phẩm Lazada."
+                            f"Danh mục {category_name}: tìm thấy {len(data['lazada'])} SKU/sản phẩm."
                         )
 
                     else:
@@ -1135,21 +1143,42 @@ class CyanDealApp:
                             else "🔥 GIẢM SÂU"
                         )
 
+                        variant = str(alert.get("variant_name") or "Chưa xác định mã phân loại")
+                        sku = str(alert.get("sku_id") or "")
+                        link_note = (
+                            "Link đã xác minh đúng SKU."
+                            if alert.get("sku_url_verified")
+                            else "Lưu ý: link mở sản phẩm chung, chưa xác minh mở đúng SKU."
+                        )
                         message = (
                             f"{kind}\n"
                             f"{alert['title']}\n"
-                            f"Giá tham chiếu: {alert['old_price']:,}đ\n"
-                            f"Giá hiện tại: {alert['price']:,}đ\n"
-                            f"Giảm: {alert['drop_ratio']:.1%}"
+                            f"Phân loại: {variant}\n"
+                            + (f"SKU: {sku}\n" if sku else "")
+                            + f"Giá tham chiếu: {alert['old_price']:,}đ\n"
+                            + f"Giá hiện tại: {alert['price']:,}đ\n"
+                            + f"Giảm: {alert['drop_ratio']:.1%}\n"
+                            + link_note
                         )
 
                         try:
-                            send_message(
-                                cfg["bot_token"],
-                                cfg["chat_id"],
-                                message,
-                                url=alert.get("url", "")
-                            )
+                            if alert.get("image_url"):
+                                try:
+                                    send_photo(
+                                        cfg["bot_token"], cfg["chat_id"],
+                                        alert["image_url"], message,
+                                        url=alert.get("url", "")
+                                    )
+                                except Exception as photo_error:
+                                    self._post(self._log, f"Không gửi được ảnh SKU, chuyển sang tin chữ: {photo_error}")
+                                    send_message(cfg["bot_token"], cfg["chat_id"], message, url=alert.get("url", ""))
+                            else:
+                                send_message(
+                                    cfg["bot_token"],
+                                    cfg["chat_id"],
+                                    message,
+                                    url=alert.get("url", "")
+                                )
                             engine.mark_alert_sent(alert)
                             total_alerts += 1
                             self._post(
