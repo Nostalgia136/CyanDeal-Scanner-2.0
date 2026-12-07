@@ -149,13 +149,16 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(matching_keywords("giá sốc, sale sâu"), ())
         self.assertEqual(matching_keywords("giá ảo và giá sập"), ("giá sập", "giá ảo"))
 
-    def test_voucher_percentage_thresholds_and_false_positive_guard(self):
+    def test_percentage_thresholds_without_voucher_keywords(self):
         self.assertEqual(voucher_discount_percent("Voucher giảm 35% cho đơn hàng"), 35)
+        self.assertEqual(voucher_discount_percent("Húp mã 35%, giảm tối đa 100K"), 35)
+        self.assertEqual(voucher_discount_percent("Giảm 35 phần trăm"), 35)
+        self.assertEqual(voucher_discount_percent("Sale 35 %"), 35)
         self.assertEqual(voucher_alert_kind("Mã giảm giá 49%"), "deal")
         self.assertEqual(voucher_alert_kind("Voucher 50%"), "error")
         self.assertEqual(voucher_alert_kind("Coupon 70%"), "error")
-        self.assertIsNone(voucher_alert_kind("Sản phẩm giảm giá 70%"))
-        self.assertIsNone(voucher_alert_kind("Voucher giảm 20%"))
+        self.assertEqual(voucher_alert_kind("Sản phẩm giảm giá 70%"), "error")
+        self.assertIsNone(voucher_alert_kind("Giảm giá 20%"))
 
     def test_voucher_threshold_routes_to_correct_chat(self):
         deal_post = ChannelPost(53001, "Tai nghe có voucher giảm 35%")
