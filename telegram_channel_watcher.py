@@ -159,8 +159,10 @@ def classify_product(text: str) -> str:
     """Classify using transparent product keywords; never infer a price verdict."""
     normalized = _plain_text(text)
     for category, terms in PRODUCT_CATEGORIES:
-        if any(_plain_text(term) in normalized for term in terms):
-            return category
+        for term in terms:
+            needle = _plain_text(term)
+            if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", normalized):
+                return category
     return "Khác"
 
 
