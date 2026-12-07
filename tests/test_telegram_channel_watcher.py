@@ -4,9 +4,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from telegram_channel_watcher import (
+    CHANNEL_SOURCES,
     ChannelPost,
     TelegramChannelWatcher,
     classify_product,
+    is_relevant_deal,
     matching_keywords,
     parse_channel_posts,
     parse_preview_image,
@@ -107,7 +109,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
 
     def test_product_preview_image_is_only_fetched_from_supported_marketplaces(self):
         with tempfile.TemporaryDirectory() as folder:
-            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],))
             with patch("telegram_channel_watcher.urllib.request.urlopen") as open_url:
                 self.assertEqual(watcher._fetch_product_image("https://evil.example/item"), "")
                 open_url.assert_not_called()
@@ -125,7 +127,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 '{"channels":{"cuongtruewireless":{"last_seen_id":51040}}}',
                 encoding="utf-8",
             )
-            watcher = TelegramChannelWatcher(state_path)
+            watcher = TelegramChannelWatcher(state_path, channels=(CHANNEL_SOURCES[0],))
             posts = [
                 ChannelPost(51041, "Lỗi giá tai nghe"),
                 ChannelPost(51042, "Tin bình thường"),
@@ -150,7 +152,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
 
     def test_failed_manual_check_is_saved_as_unhealthy(self):
         with tempfile.TemporaryDirectory() as folder:
-            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],))
             with patch.object(watcher, "_fetch_page", side_effect=RuntimeError("HTTP 503")):
                 with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
                     watcher.check_now()
@@ -160,7 +162,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
 
     def test_first_poll_sets_baseline_without_forwarding_old_posts(self):
         with tempfile.TemporaryDirectory() as folder:
-            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],))
             posts = [
                 ChannelPost(51044, "Lỗi giá cũ"),
                 ChannelPost(51045, "Deal bình thường"),
@@ -181,7 +183,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 '{"channels":{"cuongtruewireless":{"last_seen_id":51044}}}',
                 encoding="utf-8",
             )
-            watcher = TelegramChannelWatcher(state_path)
+            watcher = TelegramChannelWatcher(state_path, channels=(CHANNEL_SOURCES[0],))
             posts = [
                 ChannelPost(51044, "Lỗi giá cũ"),
                 ChannelPost(
@@ -210,7 +212,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 '{"channels":{"cuongtruewireless":{"last_seen_id":51044}}}',
                 encoding="utf-8",
             )
-            watcher = TelegramChannelWatcher(state_path)
+            watcher = TelegramChannelWatcher(state_path, channels=(CHANNEL_SOURCES[0],))
             posts = [
                 ChannelPost(51045, "Bug giá tai nghe", "https://cdn.example/photo.jpg"),
             ]
@@ -223,6 +225,78 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 watcher._load_state()["channels"]["cuongtruewireless"]["last_seen_id"],
                 51044,
             )
+
+    def test_parser_preserves_each_channel_identity(self):
+        html = '''
+        <div class="tgme_widget_message" data-post="ankervn/123">
+          <div class="tgme_widget_message_text">Sạc Anker sale</div>
+        </div>
+        '''
+        post = parse_channel_posts(html, "ankervn")[0]
+        self.assertEqual(post.channel_username, "ankervn")
+        self.assertEqual(post.url, "https://t.me/ankervn/123")
+
+    def test_pc_component_classification_and_relevant_deal_filter(self):
+        self.assertEqual(classify_product("RTX 5060 Asus sale 11tr8"), "Linh kiện PC")
+        self.assertTrue(is_relevant_deal(
+            "RTX 5060 Asus sale 11tr8",
+            ["https://www.shopee.vn/product/123"],
+        ))
+        self.assertFalse(is_relevant_deal(
+            "Một bài nói chuyện về RTX 5060",
+            ["https://www.shopee.vn/product/123"],
+        ))
+        self.assertFalse(is_relevant_deal(
+            "Bình giữ nhiệt sale rẻ",
+            ["https://www.lazada.vn/products/binh"],
+        ))
+
+    def test_multi_channel_cursors_are_independent_and_baseline_old_posts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=sources)
+            posts_by_channel = {
+                sources[0].url: [ChannelPost(100, "Anker charger sale", links=["https://www.lazada.vn/products/anker"], channel_username=sources[0].username)],
+                sources[1].url: [ChannelPost(200, "Cáp sạc 140W giá 81.500đ", links=["https://www.lazada.vn/products/cap"], channel_username=sources[1].username)],
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), patch("telegram_channel_watcher.send_message") as send_text:
+                first = watcher.poll("token", "123")
+            self.assertTrue(first["baseline"])
+            self.assertEqual(first["channels_ok"], 2)
+            self.assertEqual(first["sent"], 0)
+            state = watcher._load_state()
+            self.assertEqual(state["channels"][sources[0].username]["last_seen_id"], 100)
+            self.assertEqual(state["channels"][sources[1].username]["last_seen_id"], 200)
+            send_text.assert_not_called()
+
+    def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            posts_by_channel = {
+                sources[0].url: [ChannelPost(100, "Old", channel_username="ankervn")],
+                sources[1].url: [
+                    ChannelPost(200, "Old", channel_username="congdongchoisacvn"),
+                    ChannelPost(
+                        201, "Cáp sạc nhanh 140W sale còn 81.500đ",
+                        links=["https://www.lazada.vn/products/cap"],
+                        channel_username="congdongchoisacvn",
+                        channel_label="Cộng Đồng Chơi Sạc VN",
+                    ),
+                ],
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), patch("telegram_channel_watcher.send_message") as send_text:
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["sent"], 1)
+            self.assertEqual(result["new_posts"], 1)
+            self.assertEqual(result["channels_ok"], 2)
+            self.assertIn("Cộng Đồng Chơi Sạc VN", send_text.call_args.args[2])
+            self.assertIn("https://t.me/congdongchoisacvn/201", send_text.call_args.args[2])
 
 
 if __name__ == "__main__":
