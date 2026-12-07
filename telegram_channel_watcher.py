@@ -271,8 +271,8 @@ def matching_keywords(text: str) -> tuple[str, ...]:
         for occurrence in re.finditer(re.escape(needle), normalized):
             prefix = normalized[max(0, occurrence.start() - 42):occurrence.start()]
             if re.search(
-                r"(?:\\bkhong phai\\b|\\bco phai\\b|\\bphai khong\\b|"
-                r"\\btranh\\b|\\bdung nham\\b|\\bnham lan\\b)\\s*$",
+                r"(?:\bkhong phai\b|\bco phai\b|\bphai khong\b|"
+                r"\btranh\b|\bdung nham\b|\bnham lan\b)\s*$",
                 prefix,
             ):
                 continue
