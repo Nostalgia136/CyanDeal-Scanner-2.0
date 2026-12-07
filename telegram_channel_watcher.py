@@ -44,6 +44,7 @@ CHANNEL_SOURCES = (
 )
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_BACKFILL_PAGES = 25
+INITIAL_BACKFILL_LIMIT = 3
 PRODUCT_HOSTS = (
     "lazada.vn", "shopee.vn", "tiki.vn", "sendo.vn",
     "tiktok.com", "dienmayxanh.com", "thegioididong.com",
@@ -116,6 +117,30 @@ class _TelegramPostParser(HTMLParser):
         self.capture_depth = 0
         self.text_parts = []
 
+    @staticmethod
+    def _first_srcset(value: str) -> str:
+        value = str(value or "").strip()
+        if not value:
+            return ""
+        return value.split(",", 1)[0].strip().split(" ", 1)[0]
+
+    def _append_http_link(self, value: str):
+        value = str(value or "").strip()
+        if not value:
+            return
+        href = urllib.parse.urljoin(self.channel_url, value)
+        parsed = urllib.parse.urlparse(href)
+        if parsed.scheme in ("https", "http") and parsed.netloc and href not in self.current.links:
+            self.current.links.append(href)
+
+    def _append_photo_candidate(self, value: str):
+        if self.current.photo_url or not value:
+            return
+        candidate = urllib.parse.urljoin(self.channel_url, str(value).strip())
+        parsed = urllib.parse.urlparse(candidate)
+        if parsed.scheme in ("https", "http") and parsed.netloc:
+            self.current.photo_url = candidate
+
     def handle_starttag(self, tag: str, attrs_list):
         attrs = dict(attrs_list)
         classes = self._classes(attrs)
@@ -140,10 +165,18 @@ class _TelegramPostParser(HTMLParser):
         if self.current is None:
             return
 
-        if "tgme_widget_message_photo_wrap" in classes:
-            photo = self._photo_from_style(attrs.get("style") or "")
-            if photo and not self.current.photo_url:
-                self.current.photo_url = urllib.parse.urljoin(self.channel_url, photo)
+        # Telegram has used CSS background images and img/srcset markup.
+        self._append_photo_candidate(self._photo_from_style(attrs.get("style") or ""))
+        for key in ("data-src", "data-original", "data-photo", "data-image", "src"):
+            self._append_photo_candidate(attrs.get(key) or "")
+        for key in ("data-srcset", "srcset"):
+            self._append_photo_candidate(self._first_srcset(attrs.get(key) or ""))
+
+        # Product links may be attached to media/button wrappers outside text.
+        if tag == "a":
+            self._append_http_link(attrs.get("href") or "")
+        self._append_http_link(attrs.get("data-url") or "")
+        self._append_http_link(attrs.get("data-href") or "")
 
         if "tgme_widget_message_text" in classes:
             self.capture_depth = 1
@@ -154,10 +187,6 @@ class _TelegramPostParser(HTMLParser):
                 self.text_parts.append("\n")
             elif tag not in self._VOID_TAGS:
                 self.capture_depth += 1
-            if tag == "a" and attrs.get("href"):
-                href = urllib.parse.urljoin(self.channel_url, attrs["href"])
-                if href.startswith(("https://", "http://")) and href not in self.current.links:
-                    self.current.links.append(href)
 
     def handle_startendtag(self, tag: str, attrs):
         self.handle_starttag(tag, attrs)
@@ -208,23 +237,27 @@ def classify_product(text: str) -> str:
 
 
 DEAL_CUE_PATTERN = re.compile(
-    r"(?<![a-z0-9])(?:deal|sale|gia|day|re|hup|keo|giam|check|ma|voucher|xu|uu dai)(?![a-z0-9])"
+    r"(?<![a-z0-9])(?:flash sale|hot deal|deal ngon|deal|sale|gia tot|gia chi|"
+    r"gia|day|re|hup|keo|giam soc|giam|check|ma giam|ma|voucher|xu|"
+    r"uu dai|freeship|dong gia|chot don)(?![a-z0-9])"
 )
 
 
 def is_relevant_deal(text: str, links: list[str] | None = None) -> bool:
-    """Accept a normal deal only when it names a supported tech category and has a product link."""
-    if classify_product(text) == "Khác":
-        return False
-    if not any(_is_product_url(link) for link in (links or [])):
-        return False
+    """Accept a deal cue/price when either product category or a marketplace link is clear."""
     normalized = _plain_text(text)
     has_deal_cue = bool(DEAL_CUE_PATTERN.search(normalized))
     has_price = bool(re.search(
         r"(?<![a-z0-9])\d[\d.,]*(?:\s*)(?:k|tr|trieu|đ|d|vnd)(?![a-z])",
         normalized,
     ))
-    return has_deal_cue or has_price
+    if not (has_deal_cue or has_price):
+        return False
+    has_supported_product_link = any(_is_product_url(link) for link in (links or []))
+    has_known_category = classify_product(text) != "Khác"
+    # Curated deal channels already provide editorial filtering. Do not require
+    # both a known product keyword AND an inline marketplace URL.
+    return has_known_category or has_supported_product_link
 
 
 def _is_product_url(url: str) -> bool:
