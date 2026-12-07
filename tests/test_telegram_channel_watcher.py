@@ -21,6 +21,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         <div class="tgme_widget_message_wrap">
           <div class="tgme_widget_message js-widget_message"
                data-post="cuongtruewireless/51045">
+            <img class="tgme_widget_message_user_photo"
+                 src="https://cdn.example/channel-avatar.jpg">
             <a class="tgme_widget_message_photo_wrap"
                style="background-image:url('https://cdn.example/photo.jpg')"></a>
             <div class="tgme_widget_message_text js-message_text">
@@ -38,6 +40,19 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(posts[0].photo_url, "https://cdn.example/photo.jpg")
         self.assertIn("https://s.lazada.vn/example", posts[0].links)
         self.assertEqual(posts[0].url, "https://t.me/cuongtruewireless/51045")
+
+    def test_parser_ignores_channel_avatar_when_post_has_no_media(self):
+        html = """
+        <div class="tgme_widget_message" data-post="ankervn/988">
+          <div class="tgme_widget_message_user">
+            <img class="tgme_widget_message_user_photo"
+                 src="https://cdn.example/channel-avatar.jpg">
+          </div>
+          <div class="tgme_widget_message_text">Sạc Anker sale 199.000đ</div>
+        </div>
+        """
+        post = parse_channel_posts(html, "ankervn")[0]
+        self.assertEqual(post.photo_url, "")
 
     def test_parser_reads_img_srcset_and_media_button_links(self):
         html = """
