@@ -116,6 +116,15 @@ class _TelegramPostParser(HTMLParser):
         lines = [re.sub(r"[ \t\xa0]+", " ", line).strip()
                  for line in text.replace("\r", "").split("\n")]
         self.current.text = "\n".join(line for line in lines if line).strip()
+        comment_text = " ".join(self.comment_parts)
+        count_match = re.search(r"(\\d[\\d,.]*)", comment_text)
+        if count_match:
+            try:
+                self.current.comment_count = int(
+                    count_match.group(1).replace(",", "").replace(".", "")
+                )
+            except ValueError:
+                self.current.comment_count = None
         self.posts.append(self.current)
         self.current = None
         self.capture_depth = 0
@@ -236,6 +245,8 @@ class _TelegramPostParser(HTMLParser):
     def handle_data(self, data: str):
         if self.current is not None and self.capture_depth:
             self.text_parts.append(data)
+        if self.current is not None and self.comment_depth:
+            self.comment_parts.append(data)
         if self.current is not None and self.comment_depth:
             self.comment_parts.append(data)
 
