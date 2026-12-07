@@ -111,6 +111,7 @@ class CyanDealApp:
         self.price_engine = PriceEngine(DATA_DIR / "history.db")
         self.product_intelligence = ProductIntelligence(DATA_DIR / "product_intelligence.db")
         self.product_analysis_running = False
+        self.tinyfish_task_lock = threading.Lock()
         self.product_link = tk.StringVar(value="")
         self.product_chat_ids = tk.StringVar(value=str(self.cfg.get("product_chat_ids", "") or ""))
         self.product_bot_worker = None
@@ -905,7 +906,8 @@ class CyanDealApp:
 
     def _search_tinyfish_guarded(self, client, *args, **kwargs):
         try:
-            return client.search_category_products(*args, **kwargs)
+            with self.tinyfish_task_lock:
+                return client.search_category_products(*args, **kwargs)
         except TinyFishInsufficientBalance as exc:
             self._trip_tinyfish_guard(str(exc))
             raise
@@ -1193,12 +1195,13 @@ class CyanDealApp:
                 if self.cfg.get("tinyfish_api_key") and not self.tinyfish_guard.disabled:
                     try:
                         client = TinyFishClient(self.cfg["tinyfish_api_key"], timeout=60)
-                        result = analyze_with_tinyfish(
-                            self.product_intelligence,
-                            client,
-                            url,
-                            self.cfg.get("tinyfish_profile_id", ""),
-                        )
+                        with self.tinyfish_task_lock:
+                            result = analyze_with_tinyfish(
+                                self.product_intelligence,
+                                client,
+                                url,
+                                self.cfg.get("tinyfish_profile_id", ""),
+                            )
                     except Exception as agent_error:
                         result.notes.append(
                             "Không hoàn tất phân tích bằng trình duyệt TinyFish: "
@@ -1776,12 +1779,13 @@ class CyanDealApp:
             result = self.product_intelligence.analyze_public(url)
             if cfg.get("tinyfish_api_key") and not self.tinyfish_guard.disabled:
                 try:
-                    result = analyze_with_tinyfish(
-                        self.product_intelligence,
-                        TinyFishClient(cfg["tinyfish_api_key"], timeout=60),
-                        url,
-                        cfg.get("tinyfish_profile_id", ""),
-                    )
+                    with self.tinyfish_task_lock:
+                        result = analyze_with_tinyfish(
+                            self.product_intelligence,
+                            TinyFishClient(cfg["tinyfish_api_key"], timeout=60),
+                            url,
+                            cfg.get("tinyfish_profile_id", ""),
+                        )
                 except Exception as exc:
                     result.notes.append("TinyFish chưa đọc được trang/voucher: " + str(exc))
             return format_analysis(result)
