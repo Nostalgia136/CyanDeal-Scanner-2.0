@@ -71,6 +71,7 @@ class ChannelPost:
     links: list[str] = field(default_factory=list)
     channel_username: str = CHANNEL_USERNAME
     channel_label: str = ""
+    comment_count: int | None = None
 
     @property
     def url(self) -> str:
@@ -92,6 +93,8 @@ class _TelegramPostParser(HTMLParser):
         self.capture_depth = 0
         self.media_depth = 0
         self.text_parts: list[str] = []
+        self.comment_depth = 0
+        self.comment_parts: list[str] = []
 
     @staticmethod
     def _classes(attrs: dict[str, str | None]) -> set[str]:
@@ -118,6 +121,8 @@ class _TelegramPostParser(HTMLParser):
         self.capture_depth = 0
         self.media_depth = 0
         self.text_parts = []
+        self.comment_depth = 0
+        self.comment_parts = []
 
     @staticmethod
     def _first_srcset(value: str) -> str:
@@ -166,6 +171,14 @@ class _TelegramPostParser(HTMLParser):
 
         if self.current is None:
             return
+
+        # Telegram public previews expose linked-discussion counts in a dedicated
+        # comments element on channels where comments are enabled.
+        if "tgme_widget_message_comments" in classes or "tgme_widget_message_comments_count" in classes:
+            self.comment_depth = 1
+            return
+        if self.comment_depth and tag not in self._VOID_TAGS:
+            self.comment_depth += 1
 
         # Only accept images inside Telegram's actual post-media elements.
         # The post header also contains an avatar; scanning every src/style in the
@@ -217,10 +230,14 @@ class _TelegramPostParser(HTMLParser):
                 self.capture_depth -= 1
             if self.media_depth:
                 self.media_depth -= 1
+            if self.comment_depth:
+                self.comment_depth -= 1
 
     def handle_data(self, data: str):
         if self.current is not None and self.capture_depth:
             self.text_parts.append(data)
+        if self.current is not None and self.comment_depth:
+            self.comment_parts.append(data)
 
     def close(self):
         super().close()
@@ -534,11 +551,16 @@ class TelegramChannelWatcher:
         signal, evidence = error_price_signal(post.text)
         if signal == "error":
             return ("error", evidence)
+        relevant = is_relevant_deal(post.text, post.links)
+        # A very high discussion count is a strong popularity signal, but only
+        # promote a recognisable product/deal post; ordinary viral chat is ignored.
+        if relevant and (post.comment_count or 0) >= 50:
+            return ("error", (f"{post.comment_count} bình luận",))
         if signal == "deal":
             return ("deal", ())
         if source.error_only:
             return None
-        if is_relevant_deal(post.text, post.links):
+        if relevant:
             return ("deal", ())
         return None
 
@@ -881,6 +903,8 @@ class TelegramChannelWatcher:
                 detail = f"🔎 Từ khóa rõ ràng: {', '.join(error_matches)}"
             elif hype_matches:
                 detail = f"🔥 Tín hiệu kèo cực mạnh: {', '.join(hype_matches)}"
+            elif post.comment_count is not None and post.comment_count >= 50:
+                detail = f"💬 Bài có {post.comment_count} bình luận — tín hiệu quan tâm rất cao"
             elif voucher_percent is not None and voucher_percent >= 50:
                 detail = f"🎟️ Mức giảm {voucher_percent:g}% — tự động chuyển nhóm lỗi giá"
             else:
