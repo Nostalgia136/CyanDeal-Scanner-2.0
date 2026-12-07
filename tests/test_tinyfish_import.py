@@ -27,5 +27,51 @@ class TinyFishImportTests(unittest.TestCase):
         self.assertEqual(len(result["lazada"]), 1)
         self.assertEqual(len(result["_import_info"]["skipped"]), 1)
 
+
+    def test_flattens_each_sku_with_independent_identity_and_verified_url(self):
+        data = {"products": [{
+            "name": "Phone X",
+            "current_price": "₫9,000,000",
+            "url": "https://www.lazada.vn/products/phone-i123.html",
+            "image_url": "https://img.example/phone.jpg",
+            "variants": [
+                {
+                    "sku_id": "456",
+                    "variant_name": "Đen - 8GB/256GB",
+                    "current_price": "₫9,000,000",
+                    "variant_url": "https://www.lazada.vn/products/phone-i123-s456.html",
+                    "image_url": "https://img.example/black.jpg",
+                },
+                {
+                    "sku_id": "789",
+                    "variant_name": "Trắng - 12GB/512GB",
+                    "current_price": "₫10,000,000",
+                    "variant_url": "https://www.lazada.vn/products/phone-i123.html",
+                },
+            ],
+        }]}
+        rows = convert_result(data)["lazada"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["product_id"], "123:456")
+        self.assertTrue(rows[0]["sku_url_verified"])
+        self.assertEqual(rows[0]["url"], data["products"][0]["variants"][0]["variant_url"])
+        self.assertFalse(rows[1]["sku_url_verified"])
+        self.assertEqual(rows[1]["url"], data["products"][0]["url"])
+        self.assertEqual(rows[1]["image_url"], "https://img.example/phone.jpg")
+
+    def test_variants_without_sku_ids_still_have_distinct_rows(self):
+        data = {"products": [{
+            "name": "Keyboard",
+            "current_price": "100000",
+            "url": "https://www.lazada.vn/products/keyboard-i321.html",
+            "variants": [
+                {"variant_name": "Black", "current_price": "100000"},
+                {"variant_name": "White", "current_price": "110000"},
+            ],
+        }]}
+        rows = convert_result(data)["lazada"]
+        self.assertEqual(len(rows), 2)
+        self.assertNotEqual(rows[0]["product_id"], rows[1]["product_id"])
+
 if __name__ == "__main__":
     unittest.main()
