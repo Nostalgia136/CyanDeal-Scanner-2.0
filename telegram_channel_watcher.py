@@ -241,18 +241,12 @@ def matching_keywords(text: str) -> tuple[str, ...]:
     return tuple(keyword for keyword in KEYWORDS if keyword in normalized)
 
 
-VOUCHER_CUE_PATTERN = re.compile(
-    r"\b(?:voucher|coupon|ma\s+giam(?:\s+gia)?|code\s+giam(?:\s+gia)?|"
-    r"ma\s+uu\s+dai|ma\s+khuyen\s+mai)\b"
-)
 PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
 
 
 def voucher_discount_percent(text: str) -> float | None:
-    """Return the highest percentage in a post that explicitly mentions a voucher/code."""
+    """Return the highest explicit percentage in a post, without requiring voucher keywords."""
     normalized = _plain_text(text)
-    if not VOUCHER_CUE_PATTERN.search(normalized):
-        return None
     values = []
     for match in PERCENT_PATTERN.finditer(normalized):
         try:
@@ -265,7 +259,7 @@ def voucher_discount_percent(text: str) -> float | None:
 
 
 def voucher_alert_kind(text: str) -> str | None:
-    """Route voucher discounts: 35-49% to deals, 50%+ to suspected price errors."""
+    """Route percentage mentions: 35-49% to deals, 50%+ to suspected price errors."""
     percent = voucher_discount_percent(text)
     if percent is None or percent < 35:
         return None
