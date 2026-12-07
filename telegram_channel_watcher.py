@@ -545,7 +545,7 @@ class TelegramChannelWatcher:
             f"{detail}\n\n"
             f"{post.text}\n\n"
             + "\n".join(link_lines)
-            + f"\n\n📣 Bài gốc: {post.url}""
+            + f"\n\n📣 Bài gốc: {post.url}"
         )
 
         if photo_url:
