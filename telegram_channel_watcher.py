@@ -177,11 +177,12 @@ class _TelegramPostParser(HTMLParser):
         }
         starts_media = bool(classes & media_classes)
         if starts_media and self.media_depth == 0:
-            self.media_depth = 1
+            if tag not in self._VOID_TAGS:
+                self.media_depth = 1
         elif self.media_depth and tag not in self._VOID_TAGS:
             self.media_depth += 1
 
-        if self.media_depth:
+        if self.media_depth or starts_media:
             self._append_photo_candidate(self._photo_from_style(attrs.get("style") or ""))
             for key in ("data-src", "data-original", "data-photo", "data-image", "src"):
                 self._append_photo_candidate(attrs.get(key) or "")
