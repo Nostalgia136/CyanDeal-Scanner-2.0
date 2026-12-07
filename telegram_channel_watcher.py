@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from datetime import datetime
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -232,6 +234,59 @@ class TelegramChannelWatcher:
         self.state_path = Path(state_path)
         self.fetch_timeout = fetch_timeout
         self.max_backfill_pages = max(1, int(max_backfill_pages))
+        self._poll_lock = threading.Lock()
+
+    def _save_channel_state(self, updates: dict):
+        state = self._load_state()
+        channels = state.setdefault("channels", {})
+        channel_state = channels.setdefault(CHANNEL_USERNAME, {})
+        channel_state.update(updates)
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
+        temp.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temp.replace(self.state_path)
+
+    def _record_check(self, result: dict):
+        diagnostic = {
+            "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            **result,
+        }
+        self._save_channel_state({"diagnostics": diagnostic})
+        return diagnostic
+
+    def get_diagnostics(self) -> dict:
+        state = self._load_state()
+        channel_state = state.get("channels", {}).get(CHANNEL_USERNAME, {})
+        diagnostic = channel_state.get("diagnostics", {})
+        return diagnostic if isinstance(diagnostic, dict) else {}
+
+    def check_now(self) -> dict:
+        """Read the public preview for diagnostics only; never sends or advances cursor."""
+        with self._poll_lock:
+            try:
+                posts = self._fetch_page(CHANNEL_URL)
+                result = {
+                    "ok": True,
+                    "mode": "manual",
+                    "posts_read": len(posts),
+                    "matched_visible": sum(
+                        1 for post in posts if matching_keywords(post.text)
+                    ),
+                    "latest_post_id": max(post.post_id for post in posts),
+                    "message": "Đọc được trang công khai của kênh Telegram.",
+                }
+                return self._record_check(result)
+            except Exception as exc:
+                self._record_check({
+                    "ok": False,
+                    "mode": "manual",
+                    "error": str(exc),
+                    "message": "Không đọc được trang công khai của kênh Telegram.",
+                })
+                raise
 
     def _load_state(self) -> dict:
         if not self.state_path.exists():
@@ -245,16 +300,7 @@ class TelegramChannelWatcher:
         return data
 
     def _save_cursor(self, post_id: int):
-        state = self._load_state()
-        channels = state.setdefault("channels", {})
-        channels[CHANNEL_USERNAME] = {"last_seen_id": int(post_id)}
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
-        temp.write_text(
-            json.dumps(state, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        temp.replace(self.state_path)
+        self._save_channel_state({"last_seen_id": int(post_id)})
 
     def _fetch_page(self, url: str) -> list[ChannelPost]:
         request = urllib.request.Request(
@@ -379,6 +425,35 @@ class TelegramChannelWatcher:
         return True
 
     def poll(self, token: str, chat_id: str | int) -> dict:
+        with self._poll_lock:
+            try:
+                result = self._poll_unlocked(token, chat_id)
+                diagnostic = {
+                    "ok": True,
+                    "mode": "automatic",
+                    "posts_read": result.get("posts_read", 0),
+                    "matched_visible": result.get("matched_visible", 0),
+                    "new_posts": result.get("new_posts", 0),
+                    "matched_new": result.get("matched", 0),
+                    "sent": result.get("sent", 0),
+                    "latest_post_id": result.get("latest_post_id", result.get("last_seen_id")),
+                    "message": "Lượt theo dõi kênh Telegram hoàn tất.",
+                }
+                self._record_check(diagnostic)
+                return result
+            except Exception as exc:
+                try:
+                    self._record_check({
+                        "ok": False,
+                        "mode": "automatic",
+                        "error": str(exc),
+                        "message": "Lượt theo dõi kênh Telegram gặp lỗi.",
+                    })
+                except Exception:
+                    pass
+                raise
+
+    def _poll_unlocked(self, token: str, chat_id: str | int) -> dict:
         token = str(token).strip()
         chat_id = str(chat_id).strip()
         if not token or not chat_id:
@@ -400,6 +475,11 @@ class TelegramChannelWatcher:
                 "matched": 0,
                 "sent": 0,
                 "last_seen_id": latest_id,
+                "latest_post_id": latest_id,
+                "posts_read": len(latest_posts),
+                "matched_visible": sum(
+                    1 for post in latest_posts if matching_keywords(post.text)
+                ),
             }
 
         try:
@@ -414,6 +494,11 @@ class TelegramChannelWatcher:
                 "matched": 0,
                 "sent": 0,
                 "last_seen_id": last_seen_id,
+                "latest_post_id": latest_id,
+                "posts_read": len(latest_posts),
+                "matched_visible": sum(
+                    1 for post in latest_posts if matching_keywords(post.text)
+                ),
             }
 
         # Reuse the already-fetched latest page for the common case.
@@ -465,4 +550,9 @@ class TelegramChannelWatcher:
             "matched": matched,
             "sent": sent,
             "last_seen_id": cursor,
+            "latest_post_id": latest_id,
+            "posts_read": len(latest_posts),
+            "matched_visible": sum(
+                1 for post in latest_posts if matching_keywords(post.text)
+            ),
         }

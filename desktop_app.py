@@ -91,6 +91,7 @@ class CyanDealApp:
         self.channel_watcher = TelegramChannelWatcher(
             DATA_DIR / "channel_watch_state.json"
         )
+        self.channel_check_running = False
 
         self.feed_path = tk.StringVar(value=str(APP_DIR / "products.csv"))
         self.token = tk.StringVar(value=self.cfg.get("bot_token", ""))
@@ -115,6 +116,10 @@ class CyanDealApp:
         )
         self.product_count = tk.StringVar(value="0 sản phẩm")
         self.scan_button_text = tk.StringVar(value="▶ BẮT ĐẦU QUÉT")
+        self.channel_status = tk.StringVar(value="Kênh Telegram: Chưa kiểm tra")
+        self.channel_details = tk.StringVar(
+            value="Bấm “Kiểm tra kênh ngay” để thử đọc trang công khai; thao tác này không gửi tin nhắn."
+        )
 
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -376,6 +381,27 @@ class CyanDealApp:
             font=("Segoe UI", 10, "bold")
         ).pack(side="right", padx=8)
 
+        channel_frame = ttk.LabelFrame(
+            controls, text="Theo dõi kênh Telegram @cuongtruewireless"
+        )
+        channel_frame.pack(fill="x", padx=12, pady=(0, 8))
+        channel_text = ttk.Frame(channel_frame)
+        channel_text.pack(side="left", fill="x", expand=True, padx=8, pady=5)
+        ttk.Label(
+            channel_text, textvariable=self.channel_status,
+            font=("Segoe UI", 9, "bold")
+        ).pack(anchor="w")
+        ttk.Label(
+            channel_text, textvariable=self.channel_details,
+            wraplength=760, foreground="#555"
+        ).pack(anchor="w")
+        self.channel_check_button = ttk.Button(
+            channel_frame, text="Kiểm tra kênh ngay",
+            command=self.check_channel_now
+        )
+        self.channel_check_button.pack(side="right", padx=8, pady=6)
+        self._restore_channel_diagnostics()
+
         # Product table
         products_box = ttk.LabelFrame(
             content,
@@ -474,6 +500,87 @@ class CyanDealApp:
 
     def _set_status(self, message: str):
         self.status.set(message)
+
+    def _restore_channel_diagnostics(self):
+        try:
+            diagnostic = self.channel_watcher.get_diagnostics()
+            if diagnostic:
+                self._update_channel_status(diagnostic)
+        except Exception as exc:
+            self.channel_status.set("Kênh Telegram: Chưa đọc được trạng thái đã lưu")
+            self.channel_details.set(str(exc))
+
+    def _update_channel_status(self, diagnostic: dict):
+        checked_at = str(diagnostic.get("checked_at", "") or "")
+        if checked_at:
+            try:
+                checked_at = __import__("datetime").datetime.fromisoformat(
+                    checked_at
+                ).astimezone().strftime("%d/%m/%Y %H:%M:%S")
+            except (TypeError, ValueError):
+                pass
+        else:
+            checked_at = "không rõ thời điểm"
+
+        if diagnostic.get("ok"):
+            self.channel_status.set(
+                f"Kênh Telegram: ĐỌC ĐƯỢC · Lần kiểm tra: {checked_at}"
+            )
+            details = (
+                f"Trang công khai: {diagnostic.get('posts_read', 0)} bài"
+                f" · Có từ khóa trên trang: {diagnostic.get('matched_visible', 0)}"
+            )
+            if diagnostic.get("mode") == "automatic":
+                details += (
+                    f" · Bài mới: {diagnostic.get('new_posts', 0)}"
+                    f" · Khớp mới: {diagnostic.get('matched_new', 0)}"
+                    f" · Đã gửi: {diagnostic.get('sent', 0)}"
+                )
+            details += " · Kiểm tra trạng thái không tự gửi tin thử."
+            self.channel_details.set(details)
+        else:
+            self.channel_status.set(
+                f"Kênh Telegram: KHÔNG ĐỌC ĐƯỢC · Lần kiểm tra: {checked_at}"
+            )
+            self.channel_details.set(
+                str(diagnostic.get("error") or diagnostic.get("message") or "Lỗi chưa xác định")
+            )
+
+    def check_channel_now(self):
+        if self.channel_check_running:
+            return
+        self.channel_check_running = True
+        self.channel_check_button.configure(state="disabled")
+        self.channel_status.set("Kênh Telegram: ĐANG KIỂM TRA…")
+        self.channel_details.set(
+            "Đang tải trang công khai; không gửi tin nhắn và không thay đổi mốc bài đã đọc."
+        )
+
+        def worker():
+            try:
+                diagnostic = self.channel_watcher.check_now()
+                self._post(self._update_channel_status, diagnostic)
+                self._post(
+                    self._log,
+                    (
+                        "Kiểm tra thủ công kênh Telegram thành công: "
+                        f"đọc {diagnostic['posts_read']} bài trên trang, "
+                        f"{diagnostic['matched_visible']} bài có từ khóa. "
+                        "Không gửi tin nhắn và không thay đổi mốc theo dõi."
+                    )
+                )
+            except Exception as exc:
+                diagnostic = self.channel_watcher.get_diagnostics()
+                self._post(self._update_channel_status, diagnostic)
+                self._post(self._log, f"Kiểm tra thủ công kênh Telegram thất bại: {exc}")
+            finally:
+                self._post(self._finish_channel_check)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_channel_check(self):
+        self.channel_check_running = False
+        self.channel_check_button.configure(state="normal")
 
     def _log(self, text: str):
         self.log.configure(state="normal")
@@ -1047,7 +1154,11 @@ class CyanDealApp:
                                 "Đã ghi nhận mốc kênh Telegram hiện tại; "
                                 "chỉ xử lý bài đăng mới từ bây giờ."
                             )
-                        elif channel_result["new_posts"]:
+                        self._post(
+                            self._update_channel_status,
+                            self.channel_watcher.get_diagnostics()
+                        )
+                        if channel_result["new_posts"]:
                             self._post(
                                 self._log,
                                 (
@@ -1057,6 +1168,10 @@ class CyanDealApp:
                                 )
                             )
                     except Exception as channel_error:
+                        self._post(
+                            self._update_channel_status,
+                            self.channel_watcher.get_diagnostics()
+                        )
                         self._post(
                             self._log,
                             f"Theo dõi kênh @cuongtruewireless gặp lỗi: {channel_error}"
