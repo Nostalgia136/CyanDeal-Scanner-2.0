@@ -947,6 +947,13 @@ class CyanDealApp:
         if not self._save():
             return
 
+        if not self.cfg.get("tinyfish_api_key"):
+            messagebox.showwarning(
+                "Thiếu API key",
+                "Anh cần nhập TinyFish API key tại máy này."
+            )
+            return
+
         priority_keywords = self._get_active_priority_keywords()
         if priority_keywords:
             keyword = self.priority_keyword_scanner.take_next(priority_keywords)
@@ -954,13 +961,6 @@ class CyanDealApp:
             category_query = keyword
         else:
             category_name, category_query = self.category_scanner.current()
-
-        if not self.cfg.get("tinyfish_api_key"):
-            messagebox.showwarning(
-                "Thiếu API key",
-                "Anh cần nhập TinyFish API key tại máy này."
-            )
-            return
 
         self.test_running = True
         self.status.set("Đang kết nối TinyFish và quét danh mục Lazada…")
