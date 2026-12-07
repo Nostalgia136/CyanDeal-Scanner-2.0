@@ -241,6 +241,37 @@ def matching_keywords(text: str) -> tuple[str, ...]:
     return tuple(keyword for keyword in KEYWORDS if keyword in normalized)
 
 
+VOUCHER_CUE_PATTERN = re.compile(
+    r"\\b(?:voucher|coupon|ma\\s+giam(?:\\s+gia)?|code\\s+giam(?:\\s+gia)?|"
+    r"ma\\s+uu\\s+dai|ma\\s+khuyen\\s+mai)\\b"
+)
+PERCENT_PATTERN = re.compile(r"(?<![\\w.])(\\d{1,3}(?:[.,]\\d+)?)\\s*(?:%|phan\\s+tram\\b|pct\\b)")
+
+
+def voucher_discount_percent(text: str) -> float | None:
+    """Return the highest percentage in a post that explicitly mentions a voucher/code."""
+    normalized = _plain_text(text)
+    if not VOUCHER_CUE_PATTERN.search(normalized):
+        return None
+    values = []
+    for match in PERCENT_PATTERN.finditer(normalized):
+        try:
+            value = float(match.group(1).replace(",", "."))
+        except ValueError:
+            continue
+        if 0 < value <= 100:
+            values.append(value)
+    return max(values) if values else None
+
+
+def voucher_alert_kind(text: str) -> str | None:
+    """Route voucher discounts: 35-49% to deals, 50%+ to suspected price errors."""
+    percent = voucher_discount_percent(text)
+    if percent is None or percent < 35:
+        return None
+    return "error" if percent >= 50 else "deal"
+
+
 def _plain_text(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", str(text).casefold())
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
@@ -402,6 +433,9 @@ class TelegramChannelWatcher:
         error_matches = matching_keywords(post.text)
         if error_matches:
             return ("error", error_matches)
+        voucher_kind = voucher_alert_kind(post.text)
+        if voucher_kind:
+            return (voucher_kind, ())
         if source.error_only:
             return None
         if is_relevant_deal(post.text, post.links):
@@ -706,9 +740,12 @@ class TelegramChannelWatcher:
         diagnostics: dict | None = None,
     ):
         error_matches = matching_keywords(post.text)
+        voucher_percent = voucher_discount_percent(post.text)
         if kind is None:
             if error_matches:
                 kind = "error"
+            elif voucher_alert_kind(post.text):
+                kind = voucher_alert_kind(post.text)
             elif is_relevant_deal(post.text, post.links):
                 kind = "deal"
             else:
@@ -740,10 +777,18 @@ class TelegramChannelWatcher:
 
         if kind == "error":
             heading = "🚨 TIN CÓ DẤU HIỆU LỖI GIÁ"
-            detail = f"🔎 Từ khóa: {', '.join(error_matches)}"
+            if error_matches:
+                detail = f"🔎 Từ khóa: {', '.join(error_matches)}"
+            elif voucher_percent is not None and voucher_percent >= 50:
+                detail = f"🎟️ Voucher giảm {voucher_percent:g}% — tự động chuyển nhóm lỗi giá"
+            else:
+                detail = "🔎 Tin có dấu hiệu lỗi giá"
         else:
             heading = "🔥 DEAL CÔNG NGHỆ TỪ KÊNH TELEGRAM"
-            detail = "🔎 Loại tin: Deal sản phẩm công nghệ"
+            if voucher_percent is not None and voucher_percent >= 35:
+                detail = f"🎟️ Voucher giảm {voucher_percent:g}%"
+            else:
+                detail = "🔎 Loại tin: Deal sản phẩm công nghệ"
         source_label = post.channel_label or post.channel_username
         message = (
             f"{heading}\n"
