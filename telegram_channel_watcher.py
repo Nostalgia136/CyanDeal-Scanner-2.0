@@ -208,7 +208,7 @@ def classify_product(text: str) -> str:
 
 
 DEAL_CUE_PATTERN = re.compile(
-    r"(?<![a-z0-9])(?:deal|sale|gia|day|re|hup|keo|giam|check|ma|voucher|xu|uu\\s+dai)(?![a-z0-9])"
+    r"(?<![a-z0-9])(?:deal|sale|gia|day|re|hup|keo|giam|check|ma|voucher|xu|uu dai)(?![a-z0-9])"
 )
 
 
