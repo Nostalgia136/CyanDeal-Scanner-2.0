@@ -40,6 +40,34 @@ class TinyFishError(RuntimeError):
     pass
 
 
+class TinyFishInsufficientBalance(TinyFishError):
+    """Raised when TinyFish refuses a run because the wallet has no funds."""
+
+
+def _is_insufficient_balance(value: Any) -> bool:
+    if isinstance(value, (dict, list)):
+        text = json.dumps(value, ensure_ascii=False, default=str).lower()
+    else:
+        text = str(value or "").lower()
+    markers = (
+        "insufficient balance",
+        "insufficient funds",
+        "insufficient credit",
+        "not enough credits",
+        "not enough balance",
+        "balance too low",
+        "wallet is empty",
+        "wallet balance",
+        "credits exhausted",
+        "credit balance",
+        "payment required",
+        "billing balance",
+        "out of credits",
+        "no available funds",
+    )
+    return any(marker in text for marker in markers)
+
+
 class TinyFishClient:
     def __init__(self, api_key: str, timeout: int = 45):
         if not api_key or not api_key.strip():
@@ -98,6 +126,13 @@ class TinyFishClient:
                 "utf-8",
                 "replace",
             )[:1000]
+
+            if exc.code == 402 or _is_insufficient_balance(detail):
+                raise TinyFishInsufficientBalance(
+                    "Ví TinyFish không đủ số dư hoặc tài khoản không còn credits. "
+                    "Đã khóa quét TinyFish để tránh phát sinh thêm phí. "
+                    f"Chi tiết: {detail}"
+                ) from exc
 
             if exc.code in (401, 403):
                 raise TinyFishError(
@@ -330,6 +365,12 @@ class TinyFishClient:
             payload,
         )
 
+        if _is_insufficient_balance(queued):
+            raise TinyFishInsufficientBalance(
+                "Ví TinyFish không đủ số dư/credits. Đã khóa quét TinyFish "
+                "để tránh phát sinh thêm phí. Chi tiết: " + self._preview(queued)
+            )
+
         run_id = queued.get("run_id")
 
         if (
@@ -387,9 +428,15 @@ class TinyFishClient:
                 ][:max_products]
 
             if status in ("FAILED", "CANCELLED", "ERROR", "EXPIRED", "TIMED_OUT"):
+                error_message = self._error_message(result)
+                if _is_insufficient_balance(error_message):
+                    raise TinyFishInsufficientBalance(
+                        "Ví TinyFish không đủ số dư/credits. Đã khóa quét TinyFish. "
+                        + error_message + f"\nRun ID: {run_id}"
+                    )
                 raise TinyFishError(
                     f"Lượt quét TinyFish {status}: "
-                    + self._error_message(result)
+                    + error_message
                     + f"\nRun ID: {run_id}"
                 )
 
@@ -485,6 +532,11 @@ class TinyFishClient:
             payload.update({"use_profile": True, "profile_id": profile_id.strip()})
 
         queued = self._request(BASE + "/automation/run-async", "POST", payload)
+        if _is_insufficient_balance(queued):
+            raise TinyFishInsufficientBalance(
+                "Ví TinyFish không đủ số dư/credits. Đã khóa quét TinyFish "
+                "để tránh phát sinh thêm phí. Chi tiết: " + self._preview(queued)
+            )
         run_id = queued.get("run_id")
         if isinstance(run_id, bool) or not isinstance(run_id, (str, int)) or not str(run_id).strip():
             raise TinyFishError("TinyFish không trả run_id hợp lệ: " + self._preview(queued))
@@ -511,9 +563,15 @@ class TinyFishClient:
                 return [item for item in products if isinstance(item, dict)][:max_products]
 
             if status in ("FAILED", "CANCELLED", "ERROR", "EXPIRED", "TIMED_OUT"):
+                error_message = self._error_message(result)
+                if _is_insufficient_balance(error_message):
+                    raise TinyFishInsufficientBalance(
+                        "Ví TinyFish không đủ số dư/credits. Đã khóa quét TinyFish. "
+                        + error_message + f"\nRun ID: {run_id}"
+                    )
                 raise TinyFishError(
                     f"Lượt quét danh mục TinyFish {status}: "
-                    + self._error_message(result) + f"\nRun ID: {run_id}"
+                    + error_message + f"\nRun ID: {run_id}"
                 )
             time.sleep(3)
 
