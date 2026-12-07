@@ -43,6 +43,15 @@ Các deal được chuyển tiếp là nội dung do kênh nguồn đăng, **kh�
 
 `@BXTLab` hiện chưa có luồng bài đăng công khai đọc được bằng cơ chế preview này nên không nằm trong danh sách mặc định. Không dùng đăng nhập tài khoản Telegram cá nhân hay truy cập nhóm riêng tư để lấy bài.
  
+## Bảo vệ chi phí TinyFish
+
+- Nếu API trả HTTP 402 hoặc thông báo ví/credits không đủ, ứng dụng khóa TinyFish ngay lập tức và không gửi thêm yêu cầu quét.
+- Nếu 2 lượt TinyFish liên tiếp gặp lỗi, hoặc 3 lượt liên tiếp không tạo được sản phẩm dùng được, ứng dụng tự khóa TinyFish để tránh tiếp tục tiêu credits vào các lượt không hiệu quả.
+- Trạng thái khóa được lưu tại `%LOCALAPPDATA%\\CyanDealScanner\\tinyfish_guard.json` và vẫn giữ sau khi đóng/mở lại ứng dụng.
+- Khi TinyFish bị khóa, vòng lặp vẫn tiếp tục đọc các kênh Telegram công khai và gửi deal; không gọi TinyFish và không cần file feed sản phẩm.
+- Chỉ mở khóa bằng nút **Mở khóa TinyFish (sau khi nạp tiền)** sau khi người dùng xác nhận đã xử lý nguyên nhân. Mở khóa không tự chạy; người dùng phải bấm BẮT ĐẦU QUÉT.
+- Bộ bảo vệ không tự nạp tiền và không bật auto-reload. Việc giới hạn lỗi/rỗng không thay thế giới hạn chi phí ở phía nhà cung cấp; số tiền đã dùng trong một lượt TinyFish vẫn có thể bị tính phí trước khi ứng dụng nhận kết quả.
+
 ## Những gì chưa hoàn thiện
 
 - Chỉ luồng Lazada trực tiếp qua TinyFish được tích hợp. Shopee chưa có collector tự động ổn định.
