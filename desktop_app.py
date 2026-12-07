@@ -107,6 +107,9 @@ class CyanDealApp:
         self.feed_path = tk.StringVar(value=str(APP_DIR / "products.csv"))
         self.token = tk.StringVar(value=self.cfg.get("bot_token", ""))
         self.chat = tk.StringVar(value=str(self.cfg.get("chat_id", "")))
+        self.error_chat = tk.StringVar(
+            value=str(self.cfg.get("error_chat_id", "") or "")
+        )
         self.interval = tk.StringVar(
             value=str(self.cfg.get("interval_min", 2))
         )
@@ -245,10 +248,28 @@ class CyanDealApp:
             row=1, column=1, sticky="ew", **pad
         )
 
+        ttk.Label(box, text="Chat ID nhóm lỗi giá (tùy chọn)").grid(
+            row=2, column=0, sticky="w", **pad
+        )
+        ttk.Entry(box, textvariable=self.error_chat, width=64).grid(
+            row=2, column=1, sticky="ew", **pad
+        )
         ttk.Button(
-            box, text="Lưu & gửi tin nhắn thử",
+            box, text="Lưu & thử nhóm lỗi giá",
+            command=self.test_error_telegram
+        ).grid(row=3, column=0, sticky="w", **pad)
+        ttk.Button(
+            box, text="Lưu & gửi tin nhắn thử nhóm chính",
             command=self.test_telegram
-        ).grid(row=2, column=1, sticky="e", **pad)
+        ).grid(row=3, column=1, sticky="e", **pad)
+        ttk.Label(
+            box,
+            text=(
+                "Thêm bot vào nhóm riêng và nhập Chat ID nhóm (thường bắt đầu bằng -100). "
+                "Để trống nếu muốn tin nghi vấn lỗi giá gửi chung nhóm chính."
+            ),
+            foreground="#555", wraplength=760
+        ).grid(row=4, column=0, columnspan=2, sticky="w", **pad)
         box.columnconfigure(1, weight=1)
 
         # Feed
@@ -871,6 +892,7 @@ class CyanDealApp:
                     token_value or load_secret(self.telegram_secret_path)
                 ),
                 "chat_id": self.chat.get().strip(),
+                "error_chat_id": self.error_chat.get().strip(),
                 "deep_ratio": deep,
                 "error_ratio": err,
                 "interval_min": interval,
@@ -938,6 +960,32 @@ class CyanDealApp:
         except Exception as exc:
             self._log(f"Telegram lỗi: {exc}")
             messagebox.showerror("Không gửi được", str(exc))
+
+    def test_error_telegram(self):
+        if not self._save():
+            return
+        error_chat_id = self.error_chat.get().strip()
+        if not error_chat_id:
+            messagebox.showwarning(
+                "Chưa có nhóm lỗi giá",
+                "Anh nhập Chat ID của nhóm Telegram riêng trước nhé."
+            )
+            return
+        try:
+            send_message(
+                self.cfg["bot_token"],
+                error_chat_id,
+                "🚨 CyanDeal Scanner 2.0: kết nối nhóm thông báo nghi vấn lỗi giá thành công."
+            )
+            self.status.set("Nhóm Telegram lỗi giá kết nối thành công.")
+            self._log("Đã gửi tin nhắn thử vào nhóm riêng lỗi giá.")
+            messagebox.showinfo(
+                "Thành công",
+                "Đã gửi tin thử vào nhóm lỗi giá. Anh kiểm tra nhóm nhé."
+            )
+        except Exception as exc:
+            self._log(f"Gửi tin thử nhóm lỗi giá thất bại: {exc}")
+            messagebox.showerror("Không gửi được nhóm lỗi giá", str(exc))
 
     # ---------------------------------------------------------
     # Feed and TinyFish
@@ -1398,7 +1446,8 @@ class CyanDealApp:
                     # The public channel watcher is independent of the marketplace source.
                     try:
                         channel_result = self.channel_watcher.poll(
-                            cfg["bot_token"], cfg["chat_id"]
+                            cfg["bot_token"], cfg["chat_id"],
+                            cfg.get("error_chat_id", ""),
                         )
                         if channel_result["baseline"]:
                             self._post(
