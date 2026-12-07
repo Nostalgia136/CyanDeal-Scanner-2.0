@@ -14,6 +14,16 @@
 - Nhập kết quả TinyFish JSON đã lưu thành feed CSV/JSON.
 - Phân tích chẩn đoán trang bị chặn/CAPTCHA; không có chức năng vượt CAPTCHA.
 
+## Theo dõi kênh Telegram công khai
+
+- Khi bấm **BẮT ĐẦU QUÉT**, ứng dụng đồng thời theo dõi trang công khai `https://t.me/s/cuongtruewireless` theo chu kỳ quét hiện tại.
+- Lần chạy đầu chỉ ghi nhận mã bài mới nhất làm mốc, không gửi lại bài cũ.
+- Các lượt sau chỉ chuyển bài mới có một trong các cụm từ: `lỗi giá`, `giá lỗi`, `bug giá`, `giá sập`, `giá ảo`.
+- Tin được gửi tới Chat ID Telegram đang cấu hình. Nếu trang có ảnh và caption phù hợp giới hạn Telegram, ứng dụng gửi ảnh; nếu không, gửi nội dung dạng chữ kèm liên kết bài gốc.
+- Mã bài đã xử lý được lưu trong `channel_watch_state.json` trong thư mục dữ liệu người dùng để chống gửi trùng và tiếp tục sau khi đóng ứng dụng.
+- Đây là polling trang xem trước công khai, không phải Telegram Bot API và không cần quyền admin của kênh. Cơ chế phụ thuộc trang công khai Telegram; nếu Telegram thay đổi cấu trúc hoặc giới hạn truy cập, nhật ký sẽ báo lỗi và không tự đánh dấu bài chưa gửi là đã xử lý.
+- Chỉ chạy khi ứng dụng đang mở và chế độ theo dõi đang bật; không có dịch vụ nền khi đóng EXE.
+
 ## Những gì chưa hoàn thiện
 
 - Chỉ luồng Lazada trực tiếp qua TinyFish được tích hợp. Shopee chưa có collector tự động ổn định.

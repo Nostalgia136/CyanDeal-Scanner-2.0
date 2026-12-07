@@ -1,0 +1,112 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from telegram_channel_watcher import (
+    ChannelPost,
+    TelegramChannelWatcher,
+    matching_keywords,
+    parse_channel_posts,
+)
+
+
+class TelegramChannelWatcherTests(unittest.TestCase):
+    def test_parse_public_widget_post_text_link_and_photo(self):
+        html = """
+        <div class="tgme_widget_message_wrap">
+          <div class="tgme_widget_message js-widget_message"
+               data-post="cuongtruewireless/51045">
+            <a class="tgme_widget_message_photo_wrap"
+               style="background-image:url('https://cdn.example/photo.jpg')"></a>
+            <div class="tgme_widget_message_text js-message_text">
+              <b>⚠️ Lỗi giá</b><br/>Tai nghe thử nghiệm
+              <a href="https://s.lazada.vn/example">Mua ngay</a>
+            </div>
+          </div>
+        </div>
+        """
+        posts = parse_channel_posts(html)
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0].post_id, 51045)
+        self.assertIn("Lỗi giá", posts[0].text)
+        self.assertIn("Tai nghe thử nghiệm", posts[0].text)
+        self.assertEqual(posts[0].photo_url, "https://cdn.example/photo.jpg")
+        self.assertIn("https://s.lazada.vn/example", posts[0].links)
+        self.assertEqual(posts[0].url, "https://t.me/cuongtruewireless/51045")
+
+    def test_keyword_matching_is_case_insensitive_and_limited_to_agreed_terms(self):
+        self.assertEqual(matching_keywords("⚠️ LỖI GIÁ tai nghe"), ("lỗi giá",))
+        self.assertEqual(matching_keywords("BUG GIÁ cực mạnh"), ("bug giá",))
+        self.assertEqual(matching_keywords("giá sốc, sale sâu"), ())
+        self.assertEqual(matching_keywords("giá ảo và giá sập"), ("giá sập", "giá ảo"))
+
+    def test_first_poll_sets_baseline_without_forwarding_old_posts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            posts = [
+                ChannelPost(51044, "Lỗi giá cũ"),
+                ChannelPost(51045, "Deal bình thường"),
+            ]
+            with patch.object(watcher, "_fetch_page", return_value=posts), \
+                 patch("telegram_channel_watcher.send_message") as send_text, \
+                 patch("telegram_channel_watcher.send_photo") as send_image:
+                result = watcher.poll("token", "123")
+            self.assertTrue(result["baseline"])
+            self.assertEqual(result["last_seen_id"], 51045)
+            send_text.assert_not_called()
+            send_image.assert_not_called()
+
+    def test_only_new_matching_posts_are_relayed_and_cursor_advances(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"cuongtruewireless":{"last_seen_id":51044}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path)
+            posts = [
+                ChannelPost(51044, "Lỗi giá cũ"),
+                ChannelPost(
+                    51045,
+                    "⚠️ Lỗi giá tai nghe\nGiá ảo 99.000đ",
+                    "https://cdn.example/photo.jpg",
+                ),
+                ChannelPost(51046, "Sale bình thường"),
+            ]
+            with patch.object(watcher, "_fetch_page", return_value=posts), \
+                 patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send_image, \
+                 patch("telegram_channel_watcher.send_message") as send_text:
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["new_posts"], 2)
+            self.assertEqual(result["matched"], 1)
+            self.assertEqual(result["sent"], 1)
+            self.assertEqual(result["last_seen_id"], 51046)
+            send_image.assert_called_once()
+            self.assertIn("Lỗi giá", send_image.call_args.args[3])
+            send_text.assert_not_called()
+
+    def test_failed_delivery_does_not_advance_past_failed_post(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"cuongtruewireless":{"last_seen_id":51044}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path)
+            posts = [
+                ChannelPost(51045, "Bug giá tai nghe", "https://cdn.example/photo.jpg"),
+            ]
+            with patch.object(watcher, "_fetch_page", return_value=posts), \
+                 patch("telegram_channel_watcher.send_photo", side_effect=RuntimeError("photo failed")), \
+                 patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")):
+                with self.assertRaises(RuntimeError):
+                    watcher.poll("token", "123")
+            self.assertEqual(
+                watcher._load_state()["channels"]["cuongtruewireless"]["last_seen_id"],
+                51044,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
