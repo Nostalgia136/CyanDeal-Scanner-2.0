@@ -240,24 +240,23 @@ def matching_keywords(text: str) -> tuple[str, ...]:
     """Match explicit error-price phrases, but ignore discussion/negation contexts."""
     normalized = _plain_text(text)
     if re.search(
-        r"\\b(?:khong phai|co phai|phai khong|tranh|dung nham|nham lan)\\b.{0,45}\\b(?:loi gia|gia loi|bug gia|gia ao)\\b",
+        r"\b(?:khong phai|co phai|phai khong|tranh|dung nham|nham lan)\b.{0,45}\b(?:loi gia|gia loi|bug gia|gia ao)\b",
         normalized,
     ):
         return ()
     return tuple(keyword for keyword in KEYWORDS if _plain_text(keyword) in normalized)
 
 
-PERCENT_PATTERN = re.compile(r"(?<![\\w.])(\\d{1,3}(?:[.,]\\d+)?)\\s*(?:%|phan\\s+tram\\b|pct\\b)")
-DISCOUNT_CUE_PATTERN = re.compile(r"\\b(?:giam|toi\\s+da|den|up\\s+to|max(?:imum)?)\\b")
+PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
+DISCOUNT_CUE_PATTERN = re.compile(r"\b(?:giam|toi\s+da|den|up\s+to|max(?:imum)?)\b")
 DISCOUNT_VALUE_PATTERN = re.compile(
-    r"(?<![\\w.])(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)\\s*"
-    r"(k|nghin|ngan|tr|trieu|million|d|đ|dong)\\b"
+    r"(?<![\w.])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*"
+    r"(k|nghin|ngan|tr|trieu|million|d|đ|dong)\b"
 )
-USAGE_PERCENT_CONTEXT = re.compile(
-    r"\\b(?:ma|voucher|coupon|luot|ty le|ti le)\\b.{0,28}\\b"
+USAGE_PERCENT_PREFIX = re.compile(
+    r"(?:\\b(?:ma|voucher|coupon|luot)\\b.{0,28}\\b"
     r"(?:da dung|da su dung|su dung|da ap dung|ap dung|da doi|da nhan)\\b"
-    r"|\\b(?:da dung|da su dung|su dung|da ap dung|ap dung)\\b.{0,28}\\b"
-    r"(?:ma|voucher|coupon|luot)\\b"
+    r"|\\b(?:da dung|da su dung|su dung|da ap dung|ap dung)\\b)\\s*$"
 )
 HYPE_ERROR_PHRASES = (
     "keo quy", "keo huy diet", "keo diet", "keo dien", "keo khung",
@@ -278,9 +277,8 @@ def voucher_discount_percent(text: str) -> float | None:
     normalized = _plain_text(text)
     values = []
     for match in PERCENT_PATTERN.finditer(normalized):
-        left = normalized[max(0, match.start() - 45):match.start()]
-        right = normalized[match.end():min(len(normalized), match.end() + 35)]
-        if USAGE_PERCENT_CONTEXT.search(left + " " + right):
+        left = normalized[max(0, match.start() - 42):match.start()]
+        if USAGE_PERCENT_PREFIX.search(left):
             continue
         try:
             value = float(match.group(1).replace(",", "."))
