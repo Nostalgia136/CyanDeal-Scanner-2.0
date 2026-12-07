@@ -243,10 +243,9 @@ def matching_keywords(text: str) -> tuple[str, ...]:
 
 PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
 DISCOUNT_AMOUNT_PATTERN = re.compile(
-    r"(?:giam|toi\s+da|den|up\s+to|max(?:imum)?)\s*"
-    r"(?:(?:toi\s+da|den|max)\s*)?"
+    r"(?:giam(?:\s+(?:toi\s+da|den))?|toi\s+da|den|up\s+to|max(?:imum)?)\s*"
     r"(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*"
-    r"(k|nghin|ngan|tr|trieu|million|đ|dong)\b"
+    r"(k|nghin|ngan|tr|trieu|million|d|dong)\b"
 )
 
 
