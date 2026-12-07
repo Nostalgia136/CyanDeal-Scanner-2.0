@@ -548,6 +548,13 @@ class CyanDealApp:
             checked_at = "không rõ thời điểm"
 
         channels = diagnostic.get("channels", [])
+        if not channels and diagnostic.get("mode"):
+            channels = [{
+                "username": "cuongtruewireless",
+                "ok": bool(diagnostic.get("ok")),
+                "posts_read": diagnostic.get("posts_read", 0),
+                "error": diagnostic.get("error", ""),
+            }]
         total = diagnostic.get("channels_total", len(channels))
         ok_count = diagnostic.get(
             "channels_ok", sum(1 for item in channels if item.get("ok"))
@@ -577,7 +584,7 @@ class CyanDealApp:
                     channel_lines.append(f"✗ @{username}: {item.get('error', 'không đọc được')}")
             if channel_lines:
                 details += " · " + " | ".join(channel_lines)
-            details += " · Kiểm tra thủ công không gửi tin và không đổi mốc theo dõi."
+            details += " · Kiểm tra thủ công chỉ đọc, không gửi tin và không đổi mốc."
             self.channel_details.set(details)
         else:
             self.channel_status.set(
