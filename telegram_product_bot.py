@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from urllib.error import HTTPError, URLError
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -44,18 +45,35 @@ class TelegramProductLinkBot:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            result = json.loads(response.read().decode("utf-8", "replace"))
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                result = json.loads(response.read().decode("utf-8", "replace"))
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")
+            if exc.code == 409 or "Conflict" in detail:
+                raise RuntimeError("Telegram báo xung đột getUpdates (409). Có thể một chương trình khác đang nhận tin bằng cùng Bot Token. Hãy chỉ chạy một CyanDeal và tắt webhook/tiến trình polling khác.") from exc
+            raise RuntimeError(f"Telegram HTTP {exc.code}: {detail}") from exc
+        except URLError as exc:
+            raise RuntimeError(f"Không kết nối được Telegram: {exc.reason}") from exc
         if not result.get("ok"):
-            raise RuntimeError("Telegram API từ chối yêu cầu: " + str(result))
+            description = str(result.get("description") or result)
+            if result.get("error_code") == 409 or "Conflict" in description:
+                raise RuntimeError("Telegram báo xung đột getUpdates (409). Có thể một chương trình khác đang nhận tin bằng cùng Bot Token. Hãy chỉ chạy một CyanDeal và tắt webhook/tiến trình polling khác.")
+            raise RuntimeError("Telegram API từ chối yêu cầu: " + description)
         return result
+
+    def check_polling_ready(self, token: str) -> None:
+        result = self._api(token, "getWebhookInfo", {}, timeout=8)
+        webhook_url = str((result.get("result") or {}).get("url") or "").strip()
+        if webhook_url:
+            raise RuntimeError("Bot Token đang bật webhook nên không thể nhận link bằng getUpdates. CyanDeal không tự xóa webhook; hãy tắt webhook ở dịch vụ đang dùng hoặc dùng Bot Token riêng cho CyanDeal.")
 
     def poll_once(self, token: str, analyze_url: Callable[[str], str]) -> int:
         result = self._api(token, "getUpdates", {
             "offset": self.offset,
-            "timeout": 8,
+            "timeout": 3,
             "allowed_updates": ["message"],
-        }, timeout=12)
+        }, timeout=6)
         updates = result.get("result") or []
         handled = 0
         for update in updates:
@@ -107,10 +125,20 @@ class TelegramProductLinkBot:
         return handled
 
     def run(self, token: str, analyze_url: Callable[[str], str], stop_event, on_error=None):
+        try:
+            self.check_polling_ready(token)
+        except Exception as exc:
+            if on_error:
+                on_error(str(exc))
+            return
+
         while not stop_event.is_set():
             try:
                 self.poll_once(token, analyze_url)
             except Exception as exc:
+                message = str(exc)
                 if on_error:
-                    on_error(str(exc))
-                stop_event.wait(5)
+                    on_error(message)
+                if "xung đột getUpdates" in message or "webhook" in message.lower():
+                    return
+                stop_event.wait(3)
