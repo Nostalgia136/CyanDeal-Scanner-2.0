@@ -43,7 +43,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
     def test_usage_percentage_does_not_hide_real_discount_in_same_post(self):
         self.assertEqual(voucher_discount_percent("Giảm 50%, mã đã dùng 90%"), 50)
         self.assertEqual(voucher_discount_percent("Mã đã dùng 90%"), None)
-        self.assertEqual(hype_error_signals("Kèo quỷ, giá đáy lịch sử"), ("keo quy", "day lich su"))
+        self.assertEqual(hype_error_signals("Kèo quỷ, giá đáy lịch sử"), ("keo quy", "day lich su", "gia day"))
 
     def test_parse_public_widget_post_text_link_and_photo(self):
         html = """
