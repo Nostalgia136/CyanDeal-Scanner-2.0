@@ -158,7 +158,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             diagnostic = watcher.get_diagnostics()
             self.assertFalse(diagnostic["ok"])
-            self.assertIn("HTTP 503", diagnostic["error"])
+            self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
     def test_first_poll_sets_baseline_without_forwarding_old_posts(self):
         with tempfile.TemporaryDirectory() as folder:
