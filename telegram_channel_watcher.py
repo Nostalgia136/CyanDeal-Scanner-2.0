@@ -116,6 +116,7 @@ class _TelegramPostParser(HTMLParser):
         self.posts.append(self.current)
         self.current = None
         self.capture_depth = 0
+        self.media_depth = 0
         self.text_parts = []
 
     @staticmethod
