@@ -1799,7 +1799,7 @@ class CyanDealApp:
             self.stop_event.set()
             telegram_worker = self.telegram_worker
             if telegram_worker and telegram_worker.is_alive():
-                telegram_worker.join(timeout=25)
+                telegram_worker.join()
             self._post(self._finish_run)
 
     # ---------------------------------------------------------
