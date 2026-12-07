@@ -275,6 +275,82 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(state["channels"][sources[1].username]["last_seen_id"], 200)
             send_text.assert_not_called()
 
+    def test_poll_fetches_channels_concurrently_and_processes_first_ready_channel_first(self):
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            posts_by_channel = {
+                sources[0].url: [
+                    ChannelPost(100, "old", channel_username=sources[0].username),
+                    ChannelPost(
+                        101, "Anker Soundcore Q20i deal 499.000đ",
+                        links=["https://www.lazada.vn/products/q20i"],
+                        channel_username=sources[0].username,
+                    ),
+                ],
+                sources[1].url: [
+                    ChannelPost(200, "old", channel_username=sources[1].username),
+                    ChannelPost(
+                        201, "Cáp sạc Ugreen sale 199.000đ",
+                        links=["https://www.lazada.vn/products/ugreen"],
+                        channel_username=sources[1].username,
+                    ),
+                ],
+            }
+            def fetch(url):
+                time.sleep(0.08 if url == sources[0].url else 0.01)
+                return posts_by_channel[url]
+            sent = []
+            def capture(_token, _chat, message, **_kwargs):
+                sent.append(message)
+                return {"ok": True}
+            with patch.object(watcher, "_fetch_page", side_effect=fetch), \
+                 patch("telegram_channel_watcher.send_message", side_effect=capture):
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["sent"], 2)
+            self.assertIn("@congdongchoisacvn", sent[0])
+            self.assertIn("@ankervn", sent[1])
+
+    def test_near_duplicate_deal_from_another_channel_is_suppressed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            posts_by_channel = {
+                sources[0].url: [
+                    ChannelPost(100, "old", channel_username="ankervn"),
+                    ChannelPost(
+                        101, "Anker Soundcore Q20i sale chỉ còn 499.000đ",
+                        links=["https://www.lazada.vn/products/q20i?utm_source=ankervn"],
+                        channel_username="ankervn",
+                    ),
+                ],
+                sources[1].url: [
+                    ChannelPost(200, "old", channel_username="congdongchoisacvn"),
+                    ChannelPost(
+                        201, "Deal ngon Soundcore Q20i - giá 499k",
+                        links=["https://www.lazada.vn/products/q20i?utm_source=community"],
+                        channel_username="congdongchoisacvn",
+                    ),
+                ],
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts_by_channel[url]), \
+                 patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send_text:
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["sent"], 1)
+            self.assertEqual(result["duplicates"], 1)
+            send_text.assert_called_once()
+
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:
             sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
