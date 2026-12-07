@@ -70,6 +70,19 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertIn("https://s.lazada.vn/example", posts[0].links)
         self.assertEqual(posts[0].url, "https://t.me/cuongtruewireless/51045")
 
+    def test_parser_reads_linked_discussion_comment_count(self):
+        html = """
+        <div class="tgme_widget_message" data-post="ankervn/989">
+          <div class="tgme_widget_message_text">Tai nghe Anker sale 499K</div>
+          <a class="tgme_widget_message_comments" href="https://t.me/c/123/45">
+            <span class="tgme_widget_message_comments_count">57</span>
+            comments
+          </a>
+        </div>
+        """
+        post = parse_channel_posts(html, "ankervn")[0]
+        self.assertEqual(post.comment_count, 57)
+
     def test_parser_ignores_channel_avatar_when_post_has_no_media(self):
         html = """
         <div class="tgme_widget_message" data-post="ankervn/988">
