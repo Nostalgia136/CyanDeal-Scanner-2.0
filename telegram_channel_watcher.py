@@ -581,6 +581,10 @@ class TelegramChannelWatcher:
         if signal == "error":
             return ("error", evidence)
         relevant = is_relevant_deal(post.text, post.links)
+        # Curated deal channels commonly publish image-led offers with little
+        # text. A real post-media image is therefore sufficient for a normal
+        # deal alert, even when its caption misses numeric discount thresholds.
+        has_deal_image = bool(post.photo_url)
         # A very high discussion count is a strong popularity signal, but only
         # promote a recognisable product/deal post; ordinary viral chat is ignored.
         if relevant and (post.comment_count or 0) >= 50:
@@ -589,7 +593,7 @@ class TelegramChannelWatcher:
             return ("deal", ())
         if source.error_only:
             return None
-        if relevant:
+        if relevant or has_deal_image:
             return ("deal", ())
         return None
 
@@ -941,7 +945,7 @@ class TelegramChannelWatcher:
             signal, _evidence = error_price_signal(post.text)
             if signal in ("error", "deal"):
                 kind = signal
-            elif is_relevant_deal(post.text, post.links):
+            elif is_relevant_deal(post.text, post.links) or bool(post.photo_url):
                 kind = "deal"
             else:
                 return False
