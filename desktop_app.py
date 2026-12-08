@@ -56,8 +56,39 @@ class CyanDealApp:
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
 
     def _build(self):
-        outer = ttk.Frame(self.root, padding=12)
-        outer.pack(fill="both", expand=True)
+        # Put the complete settings page inside a scrollable canvas so it remains
+        # usable on smaller displays and at higher Windows display scaling.
+        page = ttk.Frame(self.root)
+        page.pack(fill="both", expand=True)
+        canvas = tk.Canvas(page, highlightthickness=0)
+        page_scroll = ttk.Scrollbar(page, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=page_scroll.set)
+        page_scroll.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+
+        outer = ttk.Frame(canvas, padding=12)
+        page_window = canvas.create_window((0, 0), window=outer, anchor="nw")
+
+        def update_scroll_region(_event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def fit_page_width(event):
+            canvas.itemconfigure(page_window, width=event.width)
+
+        outer.bind("<Configure>", update_scroll_region)
+        canvas.bind("<Configure>", fit_page_width)
+
+        def scroll_page(event):
+            if getattr(event, "delta", 0):
+                canvas.yview_scroll(int(-event.delta / 120), "units")
+            elif getattr(event, "num", None) == 4:
+                canvas.yview_scroll(-3, "units")
+            elif getattr(event, "num", None) == 5:
+                canvas.yview_scroll(3, "units")
+
+        canvas.bind_all("<MouseWheel>", scroll_page)
+        canvas.bind_all("<Button-4>", scroll_page)
+        canvas.bind_all("<Button-5>", scroll_page)
 
         ttk.Label(outer, text="CyanDeal Scanner 2.0", font=("Segoe UI", 20, "bold")).pack(anchor="w")
         ttk.Label(
@@ -81,11 +112,30 @@ class CyanDealApp:
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
         connection.columnconfigure(1, weight=1)
 
-        rules = ttk.LabelFrame(outer, text="2. Quy tắc nhận diện deal", padding=10)
+        rules = ttk.LabelFrame(outer, text="2. Quy tắc nhận deal", padding=10)
         rules.pack(fill="x", pady=5)
-        ttk.Label(rules, text="Deal thường: giảm từ 35% · Nghi vấn lỗi giá: từ 50%").pack(anchor="w")
-        ttk.Label(rules, text="Tiết kiệm từ 500.000đ cũng được báo là deal thường. Phần trăm mã đã dùng không tính là giảm giá.").pack(anchor="w")
-        ttk.Label(rules, text="Chỉ chuyển bài phù hợp sản phẩm công nghệ/phụ kiện; bài viral không liên quan sẽ bị bỏ qua.").pack(anchor="w")
+        ttk.Label(
+            rules,
+            text="NHÓM DEAL CYAN: Chuyển bài khi nhận diện được sản phẩm công nghệ/phụ kiện "
+                 "hoặc có link sản phẩm từ sàn được hỗ trợ."
+        ).pack(anchor="w")
+        ttk.Label(
+            rules,
+            text="Không yêu cầu bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal."
+        ).pack(anchor="w")
+        ttk.Label(
+            rules,
+            text="Loại bài viral không liên quan; sản phẩm ngoài nhóm công nghệ/phụ kiện chỉ được nhận "
+                 "khi có link sản phẩm sàn hợp lệ."
+        ).pack(anchor="w")
+        ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=6)
+        ttk.Label(rules, text="NHÓM LỖI GIÁ: Giữ bộ lọc riêng — giảm từ 50% hoặc có cụm từ/kèo "
+                              "cực mạnh; bài sản phẩm phù hợp có từ 50 bình luận cũng được xem xét.").pack(anchor="w")
+        ttk.Label(
+            rules,
+            text="Phần trăm mã/voucher đã sử dụng không tính là phần trăm giảm giá. "
+                 "Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính."
+        ).pack(anchor="w")
 
         controls = ttk.LabelFrame(outer, text="3. Điều khiển theo dõi", padding=10)
         controls.pack(fill="x", pady=5)
