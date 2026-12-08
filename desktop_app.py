@@ -30,8 +30,8 @@ class CyanDealApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("CyanDeal Scanner 2.0 — Telegram Edition")
-        root.geometry("1120x820")
-        root.minsize(920, 680)
+        root.geometry("1280x900")
+        root.minsize(1080, 760)
 
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
@@ -70,14 +70,14 @@ class CyanDealApp:
             # Prefer a native Windows theme and consistently readable typography.
             if "vista" in style.theme_names():
                 style.theme_use("vista")
-            style.configure(".", font=("Segoe UI", 13))
-            style.configure("TLabel", font=("Segoe UI", 13), foreground="#1f2937")
-            style.configure("TButton", font=("Segoe UI", 13, "bold"), padding=(14, 10))
-            style.configure("TEntry", font=("Segoe UI", 13), padding=7)
-            style.configure("TNotebook.Tab", font=("Segoe UI", 13, "bold"), padding=(18, 11))
-            style.configure("Header.TLabel", font=("Segoe UI", 24, "bold"), foreground="#123b5d")
-            style.configure("Subtle.TLabel", font=("Segoe UI", 12), foreground="#4b5563")
-            style.configure("Section.TLabelframe.Label", font=("Segoe UI", 13, "bold"), foreground="#1f2937")
+            style.configure(".", font=("Segoe UI", 16))
+            style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937")
+            style.configure("TButton", font=("Segoe UI", 16, "bold"), padding=(18, 13))
+            style.configure("TEntry", font=("Segoe UI", 16), padding=7)
+            style.configure("TNotebook.Tab", font=("Segoe UI", 16, "bold"), padding=(20, 13))
+            style.configure("Header.TLabel", font=("Segoe UI", 26, "bold"), foreground="#123b5d")
+            style.configure("Subtle.TLabel", font=("Segoe UI", 14), foreground="#4b5563")
+            style.configure("Section.TLabelframe.Label", font=("Segoe UI", 16, "bold"), foreground="#1f2937")
         except tk.TclError:
             pass
 
@@ -112,14 +112,15 @@ class CyanDealApp:
         action_row.pack(fill="x")
         self.scan_button = tk.Button(
             action_row, text="Khởi động", command=self.toggle_scan,
-            font=("Segoe UI", 13, "bold"), fg="white", bg="#dc4c4c",
+            font=("Segoe UI", 16, "bold"), fg="white", bg="#dc4c4c",
             activeforeground="white", activebackground="#c83d3d",
-            relief="flat", bd=0, padx=22, pady=12, cursor="hand2",
+            relief="flat", bd=0, width=22, height=2, padx=10, pady=10, cursor="hand2",
         )
         self.scan_button.pack(side="left", padx=(0, 8))
         self.check_button = ttk.Button(
             action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels
         )
+        self.check_button.configure(width=30)
         self.check_button.pack(side="left")
         ttk.Label(
             controls,
@@ -128,18 +129,18 @@ class CyanDealApp:
         ).pack(anchor="w", pady=(9, 0))
         ttk.Label(
             controls, textvariable=self.status, foreground="#174a75",
-            wraplength=850, justify="left"
+            wraplength=1050, justify="left"
         ).pack(anchor="w", pady=(8, 0))
 
         health = ttk.LabelFrame(overview, text="Tình trạng nguồn Telegram", padding=12)
         health.pack(fill="x", pady=(0, 8))
         ttk.Label(
             health, textvariable=self.channel_status,
-            font=("Segoe UI", 10, "bold"), wraplength=850, justify="left"
+            font=("Segoe UI", 14, "bold"), wraplength=1050, justify="left"
         ).pack(anchor="w")
         ttk.Label(
             health, textvariable=self.channel_details,
-            style="Subtle.TLabel", wraplength=850, justify="left"
+            style="Subtle.TLabel", wraplength=1050, justify="left"
         ).pack(anchor="w", pady=(5, 0))
 
         quick = ttk.LabelFrame(overview, text="Thông tin nhanh", padding=12)
@@ -148,12 +149,12 @@ class CyanDealApp:
             quick,
             text="Chu kỳ kiểm tra khoảng 30 giây. Các kênh đang bật được quét đồng thời; "
                  "kênh phản hồi trước được xử lý trước.",
-            wraplength=850, justify="left",
+            wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             quick,
             text="Cấu hình kết nối, quy tắc lọc và danh sách kênh nằm ở các tab phía trên.",
-            style="Subtle.TLabel", wraplength=850, justify="left",
+            style="Subtle.TLabel", wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
 
         # Channel management gets its own page instead of lengthening the dashboard.
@@ -163,7 +164,7 @@ class CyanDealApp:
         manager.pack(fill="both", expand=True)
         self.channel_listbox = tk.Listbox(
             manager, height=12, exportselection=False, activestyle="dotbox",
-            font=("Segoe UI", 13), foreground="#202124",
+            font=("Segoe UI", 16), foreground="#202124",
             selectbackground="#cfe5f5", selectforeground="#102a3a",
             highlightthickness=1,
         )
@@ -210,7 +211,7 @@ class CyanDealApp:
         )
         ttk.Label(
             manager, textvariable=self.channel_test_result, foreground="#174a75",
-            wraplength=850, justify="left"
+            wraplength=1050, justify="left"
         ).grid(row=5, column=0, columnspan=4, sticky="w", padx=4, pady=6)
         manager.columnconfigure(0, weight=1)
         self._refresh_channel_list()
@@ -235,7 +236,7 @@ class CyanDealApp:
             connection,
             text="Thêm bot vào nhóm và cấp quyền gửi tin. Nếu để trống nhóm lỗi giá, "
                  "cảnh báo sẽ gửi vào nhóm chính.",
-            style="Subtle.TLabel", wraplength=850, justify="left",
+            style="Subtle.TLabel", wraplength=1050, justify="left",
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
         connection.columnconfigure(1, weight=1)
 
@@ -245,31 +246,31 @@ class CyanDealApp:
             rules,
             text="NHÓM DEAL CYAN: Chuyển bài khi nhận diện được sản phẩm công nghệ/phụ kiện "
                  "hoặc có link sản phẩm từ sàn được hỗ trợ.",
-            wraplength=850, justify="left",
+            wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
             text="Không yêu cầu bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal.",
-            wraplength=850, justify="left",
+            wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Label(
             rules,
             text="Loại bài viral không liên quan; sản phẩm ngoài nhóm công nghệ/phụ kiện chỉ được nhận "
                  "khi có link sản phẩm sàn hợp lệ.",
-            wraplength=850, justify="left",
+            wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=8)
         ttk.Label(
             rules,
             text="NHÓM LỖI GIÁ: Giữ bộ lọc riêng — giảm từ 50% hoặc có cụm từ/kèo cực mạnh; "
                  "bài sản phẩm phù hợp có từ 50 bình luận cũng được xem xét.",
-            wraplength=850, justify="left",
+            wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
             text="Phần trăm mã/voucher đã sử dụng không tính là phần trăm giảm giá. "
                  "Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính.",
-            wraplength=850, justify="left",
+            wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
 
         # The journal is isolated in its own tab and keeps an independent scrollbar.
@@ -279,7 +280,7 @@ class CyanDealApp:
         log_frame.pack(fill="both", expand=True)
         self.log = tk.Text(
             log_frame, height=20, wrap="word", state="disabled",
-            font=("Consolas", 12), foreground="#202124",
+            font=("Consolas", 15), foreground="#202124",
             background="#ffffff", insertbackground="#202124",
         )
         log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log.yview)
@@ -291,7 +292,7 @@ class CyanDealApp:
             log_tab,
             text="Lưu ý: Theo dõi gần realtime qua trang xem trước công khai Telegram. "
                  "CyanDeal cần mở và đang theo dõi.",
-            style="Subtle.TLabel", wraplength=850, justify="left",
+            style="Subtle.TLabel", wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(8, 0))
 
     @staticmethod
@@ -658,7 +659,7 @@ def _configure_default_fonts(root):
             font = tkfont.nametofont(name)
             current = font.actual()
             family = "Segoe UI" if current.get("family") != "Consolas" else "Consolas"
-            size = max(13, int(current.get("size", 10)))
+            size = max(16, int(current.get("size", 10)))
             font.configure(family=family, size=size)
     except (tk.TclError, KeyError, TypeError, ValueError):
         pass
