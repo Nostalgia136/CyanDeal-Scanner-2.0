@@ -424,29 +424,16 @@ def classify_product(text: str) -> str:
     return "Khác"
 
 
-DEAL_CUE_PATTERN = re.compile(
-    r"(?<![a-z0-9])(?:flash sale|hot deal|deal ngon|deal|sale|gia tot|gia chi|"
-    r"gia|day|re|hup|keo|giam soc|giam|check|ma giam|ma|voucher|xu|"
-    r"uu dai|freeship|dong gia|chot don)(?![a-z0-9])"
-)
-
-
 def is_relevant_deal(text: str, links: list[str] | None = None) -> bool:
-    """Accept a deal cue/price when either product category or a marketplace link is clear."""
-    normalized = _plain_text(text)
-    has_deal_cue = bool(DEAL_CUE_PATTERN.search(normalized))
-    has_price = bool(re.search(
-        r"(?<![a-z0-9])\d[\d.,]*(?:\s*)(?:k|tr|trieu|đ|d|vnd)(?![a-z])",
-        normalized,
-    ))
-    if not (has_deal_cue or has_price):
-        return False
+    """Accept technology deals without requiring a stated discount, price, or deal keyword.
+
+    The seven monitored sources are curated deal channels. Product/category or
+    marketplace-link relevance is the only content gate for the main deal chat;
+    cross-channel duplicate suppression controls repeated forwards.
+    """
     has_supported_product_link = any(_is_product_url(link) for link in (links or []))
     has_known_category = classify_product(text) != "Khác"
-    # Curated deal channels already provide editorial filtering. Do not require
-    # both a known product keyword AND an inline marketplace URL.
     return has_known_category or has_supported_product_link
-
 
 def _is_product_url(url: str) -> bool:
     try:
