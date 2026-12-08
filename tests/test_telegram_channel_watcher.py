@@ -629,5 +629,27 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_text.call_args.args[1], "main-chat")
 
 
+
+    def test_normalize_public_channel_username_and_links(self):
+        watcher = TelegramChannelWatcher("unused.json")
+        self.assertEqual(watcher.normalize_channel_username("@cuongtainghe"), "cuongtainghe")
+        self.assertEqual(watcher.normalize_channel_username("https://t.me/cuongtainghe"), "cuongtainghe")
+        self.assertEqual(watcher.normalize_channel_username("https://t.me/s/cuongtainghe"), "cuongtainghe")
+        with self.assertRaises(ValueError):
+            watcher.normalize_channel_username("https://example.com/cuongtainghe")
+        with self.assertRaises(ValueError):
+            watcher.normalize_channel_username("bad-name!")
+
+    def test_check_one_channel_requires_posts_from_exact_requested_username(self):
+        watcher = TelegramChannelWatcher("unused.json")
+        posts = [ChannelPost(123, "Tai nghe deal", channel_username="cuongtainghe")]
+        with patch.object(watcher, "_fetch_page", return_value=posts):
+            result = watcher.check_channel_access("https://t.me/cuongtainghe")
+        self.assertEqual(result["username"], "cuongtainghe")
+        self.assertEqual(result["posts_read"], 1)
+        with patch.object(watcher, "_fetch_page", return_value=[]):
+            with self.assertRaises(RuntimeError):
+                watcher.check_channel_access("cuongttainghe")
+
 if __name__ == "__main__":
     unittest.main()
