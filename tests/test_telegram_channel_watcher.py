@@ -686,7 +686,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["channels_total"], 1)
             self.assertEqual(result["channels_ok"], 1)
             watcher.set_channels(())
-            with self.assertRaisesRegex(RuntimeError, "ít nhất"):
+            with self.assertRaisesRegex(RuntimeError, "Chưa có kênh"):
                 watcher.poll("token", "123")
 
 if __name__ == "__main__":
