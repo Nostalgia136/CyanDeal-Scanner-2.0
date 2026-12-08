@@ -124,6 +124,19 @@ class CyanDealApp:
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
         connection.columnconfigure(1, weight=1)
 
+        channel_test = ttk.LabelFrame(outer, text="2. Kiểm tra kênh Telegram trước khi thêm", padding=10)
+        channel_test.pack(fill="x", pady=5)
+        self.new_channel = tk.StringVar()
+        ttk.Label(channel_test, text="Username hoặc link kênh:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        ttk.Entry(channel_test, textvariable=self.new_channel).grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        self.channel_test_button = ttk.Button(channel_test, text="Kiểm tra kênh", command=self.check_one_channel)
+        self.channel_test_button.grid(row=0, column=2, padx=5, pady=5)
+        self.channel_test_result = tk.StringVar(value="Nhập tên kênh hoặc link t.me để kiểm tra khả năng đọc.")
+        ttk.Label(channel_test, textvariable=self.channel_test_result, foreground="#174a75", wraplength=820).grid(
+            row=1, column=0, columnspan=3, sticky="w", padx=5, pady=4
+        )
+        channel_test.columnconfigure(1, weight=1)
+
         rules = ttk.LabelFrame(outer, text="2. Quy tắc nhận deal", padding=10)
         rules.pack(fill="x", pady=5)
         ttk.Label(
@@ -222,6 +235,33 @@ class CyanDealApp:
         self._log("Đã lưu cấu hình Telegram.")
         self.status.set("Đã lưu cấu hình Telegram.")
         return True
+
+    def check_one_channel(self):
+        if self.check_running:
+            return
+        identifier = self.new_channel.get().strip()
+        if not identifier:
+            messagebox.showwarning("Thiếu tên kênh", "Anh nhập username hoặc link kênh Telegram trước nhé.")
+            return
+        self.channel_test_button.configure(state="disabled")
+        self.channel_test_result.set("Đang truy cập đúng kênh này để kiểm tra…")
+
+        def worker():
+            try:
+                result = self.watcher.check_channel_access(identifier)
+                message = (
+                    f"✓ KÊNH HỢP LỆ — @{result['username']} đọc được "
+                    f"({result['posts_read']} bài công khai). Chưa tự thêm vào danh sách."
+                )
+                self._post(self.channel_test_result.set, message)
+                self._post(self._log, f"Kiểm tra riêng @{result['username']}: đọc được {result['posts_read']} bài.")
+            except Exception as exc:
+                self._post(self.channel_test_result.set, f"✗ KHÔNG XÁC NHẬN ĐƯỢC KÊNH: {exc}")
+                self._post(self._log, f"Kiểm tra kênh nhập mới thất bại: {exc}")
+            finally:
+                self._post(self.channel_test_button.configure, state="normal")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def test_telegram(self):
         if not self._save():
