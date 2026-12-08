@@ -510,6 +510,31 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertIn("@congdongchoisacvn", sent[0])
             self.assertIn("@ankervn", sent[1])
 
+    def test_cross_channel_duplicate_window_expires_after_twenty_minutes(self):
+        import json
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "state.json"
+            now = time.time()
+            state_path.write_text(json.dumps({
+                "sent_deal_signatures": [
+                    {"tokens": ["anker", "soundcore", "q20i"], "prices": [499000],
+                     "links": ["https://www.lazada.vn/products/q20i"],
+                     "kind": "deal", "timestamp": now - 30 * 60},
+                    {"tokens": ["anker", "soundcore", "q20i"], "prices": [499000],
+                     "links": ["https://www.lazada.vn/products/q20i"],
+                     "kind": "deal", "timestamp": now - 10 * 60},
+                ],
+                "sent_fingerprints": {
+                    "older-than-window": now - 30 * 60,
+                    "inside-window": now - 10 * 60,
+                },
+            }), encoding="utf-8")
+            watcher = TelegramChannelWatcher(state_path, channels=(CHANNEL_SOURCES[0],))
+            self.assertEqual(len(watcher._load_sent_deals()), 1)
+            self.assertEqual(watcher._load_sent_deals()[0]["timestamp"], now - 10 * 60)
+            self.assertEqual(watcher._seen_fingerprints(), {"inside-window": now - 10 * 60})
+
     def test_near_duplicate_deal_from_another_channel_is_suppressed(self):
         with tempfile.TemporaryDirectory() as folder:
             sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
