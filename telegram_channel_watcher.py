@@ -1166,11 +1166,13 @@ class TelegramChannelWatcher:
             # as its first page arrives, so one slow channel cannot block others.
             with self._channels_lock:
                 channels = tuple(self.channels)
+            if not channels:
+                raise RuntimeError("Chưa có kênh Telegram nào được bật.")
             worker_count = max(1, min(len(channels), 20))
             with ThreadPoolExecutor(max_workers=worker_count) as executor:
                 pending = {
                     executor.submit(self._fetch_page, source.url): source
-                    for source in self.channels
+                    for source in channels
                 }
                 for future in as_completed(pending):
                     source = pending[future]
