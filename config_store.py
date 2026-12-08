@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 import json
+import re
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 
-CONFIG_VERSION = 6
+CONFIG_VERSION = 7
+
+DEFAULT_TELEGRAM_CHANNELS = [
+    {"username": "cuongtruewireless", "label": "Cuồng True Wireless", "enabled": True},
+    {"username": "ankervn", "label": "Cộng Đồng Sử Dụng Phụ Kiện Anker", "enabled": True},
+    {"username": "congdongchoisacvn", "label": "Cộng Đồng Chơi Sạc VN", "enabled": True},
+    {"username": "gocsandeal", "label": "Góc Săn Deal", "enabled": True},
+    {"username": "stevendealcongnghe", "label": "Thông báo Deal công nghệ", "enabled": True},
+    {"username": "hoisansalepc", "label": "Hội săn sale PC", "enabled": False},
+    {"username": "sansalelinhkienpc1", "label": "Săn Sale Linh Kiện PC", "enabled": False},
+]
 
 DEFAULTS: dict[str, Any] = {
     "bot_token": "",
@@ -24,12 +36,13 @@ DEFAULTS: dict[str, Any] = {
     "list_alerts": False,
     "config_ver": CONFIG_VERSION,
     "marketplaces": ["shopee", "lazada"],
+    "telegram_channels": DEFAULT_TELEGRAM_CHANNELS,
 }
 
 
 def load_config(path: str | Path = "config.json") -> dict[str, Any]:
     p = Path(path)
-    data = dict(DEFAULTS)
+    data = deepcopy(DEFAULTS)
 
     if p.exists():
         try:
@@ -47,6 +60,7 @@ def load_config(path: str | Path = "config.json") -> dict[str, Any]:
             data["interval_min"] = 2
 
     _validate(data)
+    data["telegram_channels"] = deepcopy(data["telegram_channels"])
     data["config_ver"] = CONFIG_VERSION
     return data
 
@@ -56,7 +70,7 @@ def save_config(
     path: str | Path = "config.json",
 ) -> None:
     _validate(config)
-    safe = dict(config)
+    safe = deepcopy(config)
 
     # Credentials belong in Windows DPAPI storage, never plain JSON.
     # Remove settings from retired marketplace/TinyFish/product-analysis modules.
@@ -115,6 +129,26 @@ def _validate(c: dict[str, Any]) -> None:
 
     if len(markets) != len(set(markets)):
         raise ValueError("marketplaces không được chứa mục trùng")
+
+    channels = c.get("telegram_channels", DEFAULT_TELEGRAM_CHANNELS)
+    if not isinstance(channels, list):
+        raise ValueError("Danh sách kênh Telegram không hợp lệ")
+    seen = set()
+    for item in channels:
+        if not isinstance(item, dict):
+            raise ValueError("Mỗi kênh Telegram phải là một object")
+        username = item.get("username")
+        label = item.get("label", username)
+        enabled = item.get("enabled", True)
+        if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+            raise ValueError("Username kênh Telegram không hợp lệ")
+        if username.casefold() in seen:
+            raise ValueError(f"Kênh @{username} bị trùng")
+        seen.add(username.casefold())
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("Tên hiển thị kênh không được để trống")
+        if not isinstance(enabled, bool):
+            raise ValueError("Trạng thái bật/tắt kênh phải là true/false")
 
     for key in ("bot_token", "chat_id", "error_chat_id"):
         if not isinstance(c.get(key, ""), (str, int)):
