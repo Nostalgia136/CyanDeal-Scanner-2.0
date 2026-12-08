@@ -1522,7 +1522,8 @@ class CyanDealApp:
                                 send_message(bot_token, chat_id, message, url=item["url"])
                         else:
                             send_message(bot_token, chat_id, message, url=item["url"])
-                        sent += 1                        self._post(
+                        sent += 1
+                        self._post(
                             self._log,
                             "ĐÃ GỬI TELEGRAM MẪU: " + item["title"]
                         )
