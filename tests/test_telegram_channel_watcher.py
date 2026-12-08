@@ -6,6 +6,7 @@ from unittest.mock import patch
 from telegram_channel_watcher import (
     CHANNEL_SOURCES,
     ChannelPost,
+    ChannelSource,
     TelegramChannelWatcher,
     error_price_signal,
     hype_error_signals,
