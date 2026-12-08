@@ -61,161 +61,221 @@ class CyanDealApp:
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
 
     def _build(self):
-        # Put the complete settings page inside a scrollable canvas so it remains
-        # usable on smaller displays and at higher Windows display scaling.
-        page = ttk.Frame(self.root)
-        page.pack(fill="both", expand=True)
-        canvas = tk.Canvas(page, highlightthickness=0)
-        page_scroll = ttk.Scrollbar(page, orient="vertical", command=canvas.yview)
-        canvas.configure(yscrollcommand=page_scroll.set)
-        page_scroll.pack(side="right", fill="y")
-        canvas.pack(side="left", fill="both", expand=True)
+        # Compact tabbed layout: keep the dashboard short and move secondary
+        # configuration and diagnostics out of the main view.
+        style = ttk.Style()
+        try:
+            style.configure("Header.TLabel", font=("Segoe UI", 18, "bold"))
+            style.configure("Subtle.TLabel", foreground="#666")
+            style.configure("Section.TLabelframe.Label", font=("Segoe UI", 10, "bold"))
+        except tk.TclError:
+            pass
 
-        outer = ttk.Frame(canvas, padding=12)
-        page_window = canvas.create_window((0, 0), window=outer, anchor="nw")
+        shell = ttk.Frame(self.root, padding=12)
+        shell.pack(fill="both", expand=True)
 
-        def update_scroll_region(_event=None):
-            canvas.configure(scrollregion=canvas.bbox("all"))
-
-        def fit_page_width(event):
-            canvas.itemconfigure(page_window, width=event.width)
-
-        outer.bind("<Configure>", update_scroll_region)
-        canvas.bind("<Configure>", fit_page_width)
-
-        def scroll_target(event):
-            # The journal must scroll independently; the page scroll handles
-            # the mouse wheel everywhere else.
-            widget = event.widget
-            while widget is not None:
-                if widget is getattr(self, "log", None):
-                    return self.log
-                widget = getattr(widget, "master", None)
-            return canvas
-
-        def scroll_anywhere(event):
-            target = scroll_target(event)
-            if getattr(event, "delta", 0):
-                target.yview_scroll(int(-event.delta / 120), "units")
-            elif getattr(event, "num", None) == 4:
-                target.yview_scroll(-3, "units")
-            elif getattr(event, "num", None) == 5:
-                target.yview_scroll(3, "units")
-            return "break"
-
-        canvas.bind_all("<MouseWheel>", scroll_anywhere)
-        canvas.bind_all("<Button-4>", scroll_anywhere)
-        canvas.bind_all("<Button-5>", scroll_anywhere)
-
-        ttk.Label(outer, text="CyanDeal Scanner 2.0", font=("Segoe UI", 20, "bold")).pack(anchor="w")
+        header = ttk.Frame(shell)
+        header.pack(fill="x", pady=(0, 8))
+        ttk.Label(header, text="CyanDeal Scanner 2.0", style="Header.TLabel").pack(side="left")
         ttk.Label(
-            outer, text="Theo dõi deal công nghệ từ các kênh Telegram · Không cần TinyFish",
-            foreground="#555"
-        ).pack(anchor="w", pady=(0, 12))
+            header,
+            text="Telegram Edition · Theo dõi deal công nghệ",
+            style="Subtle.TLabel",
+        ).pack(side="left", padx=(12, 0), pady=(7, 0))
 
-        connection = ttk.LabelFrame(outer, text="1. Kết nối Telegram", padding=10)
-        connection.pack(fill="x", pady=5)
+        self.notebook = ttk.Notebook(shell)
+        self.notebook.pack(fill="both", expand=True)
+
+        overview = ttk.Frame(self.notebook, padding=10)
+        channels_tab = ttk.Frame(self.notebook, padding=10)
+        rules_tab = ttk.Frame(self.notebook, padding=10)
+        log_tab = ttk.Frame(self.notebook, padding=10)
+        self.notebook.add(overview, text="Tổng quan")
+        self.notebook.add(channels_tab, text="Kênh Telegram")
+        self.notebook.add(rules_tab, text="Kết nối & quy tắc")
+        self.notebook.add(log_tab, text="Nhật ký")
+
+        # Overview: the most-used controls and health information stay visible.
+        controls = ttk.LabelFrame(overview, text="Điều khiển", padding=12)
+        controls.pack(fill="x", pady=(0, 8))
+        action_row = ttk.Frame(controls)
+        action_row.pack(fill="x")
+        self.scan_button = ttk.Button(
+            action_row, text="▶ BẮT ĐẦU THEO DÕI", command=self.toggle_scan
+        )
+        self.scan_button.pack(side="left", padx=(0, 8))
+        self.check_button = ttk.Button(
+            action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels
+        )
+        self.check_button.pack(side="left")
+        ttk.Label(
+            controls,
+            text="Quét toàn bộ các kênh đang bật (ON) trong danh sách.",
+            style="Subtle.TLabel",
+        ).pack(anchor="w", pady=(9, 0))
+        ttk.Label(
+            controls, textvariable=self.status, foreground="#174a75",
+            wraplength=850, justify="left"
+        ).pack(anchor="w", pady=(8, 0))
+
+        health = ttk.LabelFrame(overview, text="Tình trạng nguồn Telegram", padding=12)
+        health.pack(fill="x", pady=(0, 8))
+        ttk.Label(
+            health, textvariable=self.channel_status,
+            font=("Segoe UI", 10, "bold"), wraplength=850, justify="left"
+        ).pack(anchor="w")
+        ttk.Label(
+            health, textvariable=self.channel_details,
+            style="Subtle.TLabel", wraplength=850, justify="left"
+        ).pack(anchor="w", pady=(5, 0))
+
+        quick = ttk.LabelFrame(overview, text="Thông tin nhanh", padding=12)
+        quick.pack(fill="x")
+        ttk.Label(
+            quick,
+            text="Chu kỳ kiểm tra khoảng 30 giây. Các kênh đang bật được quét đồng thời; "
+                 "kênh phản hồi trước được xử lý trước.",
+            wraplength=850, justify="left",
+        ).pack(anchor="w")
+        ttk.Label(
+            quick,
+            text="Cấu hình kết nối, quy tắc lọc và danh sách kênh nằm ở các tab phía trên.",
+            style="Subtle.TLabel", wraplength=850, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
+
+        # Channel management gets its own page instead of lengthening the dashboard.
+        manager = ttk.LabelFrame(
+            channels_tab, text="Danh sách kênh theo dõi", padding=10
+        )
+        manager.pack(fill="both", expand=True)
+        self.channel_listbox = tk.Listbox(
+            manager, height=12, exportselection=False, activestyle="dotbox"
+        )
+        list_scroll = ttk.Scrollbar(
+            manager, orient="vertical", command=self.channel_listbox.yview
+        )
+        self.channel_listbox.configure(yscrollcommand=list_scroll.set)
+        self.channel_listbox.grid(
+            row=0, column=0, columnspan=3, sticky="nsew", padx=(4, 0), pady=5
+        )
+        list_scroll.grid(row=0, column=3, sticky="ns", pady=5)
+        manager_buttons = ttk.Frame(manager)
+        manager_buttons.grid(row=1, column=0, columnspan=4, sticky="w", padx=4, pady=4)
+        ttk.Button(
+            manager_buttons, text="Bật / Tắt kênh chọn",
+            command=self.toggle_selected_channel
+        ).pack(side="left", padx=(0, 8))
+        ttk.Button(
+            manager_buttons, text="Xóa kênh chọn",
+            command=self.delete_selected_channel
+        ).pack(side="left")
+
+        ttk.Separator(manager).grid(
+            row=2, column=0, columnspan=4, sticky="ew", pady=10
+        )
+        ttk.Label(
+            manager, text="Thêm kênh mới · Nhập username hoặc link Telegram:"
+        ).grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=(0, 3))
+        self.new_channel = tk.StringVar()
+        self.new_channel.trace_add("write", self._on_new_channel_changed)
+        ttk.Entry(manager, textvariable=self.new_channel).grid(
+            row=4, column=0, sticky="ew", padx=4, pady=4
+        )
+        self.channel_test_button = ttk.Button(
+            manager, text="Kiểm tra kênh", command=self.check_one_channel
+        )
+        self.channel_test_button.grid(row=4, column=1, padx=4, pady=4)
+        self.channel_add_button = ttk.Button(
+            manager, text="Thêm kênh", command=self.add_checked_channel, state="disabled"
+        )
+        self.channel_add_button.grid(row=4, column=2, padx=4, pady=4)
+        self.channel_test_result = tk.StringVar(
+            value="Kiểm tra kênh trước; chỉ kênh đọc được và chưa có trong danh sách mới được thêm."
+        )
+        ttk.Label(
+            manager, textvariable=self.channel_test_result, foreground="#174a75",
+            wraplength=850, justify="left"
+        ).grid(row=5, column=0, columnspan=4, sticky="w", padx=4, pady=6)
+        manager.columnconfigure(0, weight=1)
+        self._refresh_channel_list()
+
+        # Connection and filtering rules are secondary settings.
+        connection = ttk.LabelFrame(
+            rules_tab, text="Kết nối Telegram", padding=10
+        )
+        connection.pack(fill="x", pady=(0, 8))
         self._field(connection, "Bot Token", self.token, 0, secret=True)
         self._field(connection, "Chat ID nhóm chính", self.chat, 1)
         self._field(connection, "Chat ID nhóm lỗi giá (tùy chọn)", self.error_chat, 2)
         buttons = ttk.Frame(connection)
         buttons.grid(row=3, column=1, sticky="e", pady=6)
-        ttk.Button(buttons, text="Lưu cấu hình", command=self._save).pack(side="left", padx=4)
-        ttk.Button(buttons, text="Lưu & gửi tin thử", command=self.test_telegram).pack(side="left", padx=4)
+        ttk.Button(buttons, text="Lưu cấu hình", command=self._save).pack(
+            side="left", padx=4
+        )
+        ttk.Button(buttons, text="Lưu & gửi tin thử", command=self.test_telegram).pack(
+            side="left", padx=4
+        )
         ttk.Label(
             connection,
-            text="Thêm bot vào nhóm và cấp quyền gửi tin. Nếu để trống nhóm lỗi giá, cảnh báo sẽ gửi vào nhóm chính.",
-            foreground="#555", wraplength=760
+            text="Thêm bot vào nhóm và cấp quyền gửi tin. Nếu để trống nhóm lỗi giá, "
+                 "cảnh báo sẽ gửi vào nhóm chính.",
+            style="Subtle.TLabel", wraplength=850, justify="left",
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
         connection.columnconfigure(1, weight=1)
 
-        manager = ttk.LabelFrame(outer, text="2. QUẢN LÝ KÊNH TELEGRAM", padding=10)
-        manager.pack(fill="x", pady=5)
-        self.channel_listbox = tk.Listbox(manager, height=7, exportselection=False)
-        self.channel_listbox.grid(row=0, column=0, columnspan=3, sticky="nsew", padx=5, pady=5)
-        manager_buttons = ttk.Frame(manager)
-        manager_buttons.grid(row=1, column=0, columnspan=3, sticky="w", padx=5, pady=3)
-        ttk.Button(manager_buttons, text="Bật / Tắt kênh chọn", command=self.toggle_selected_channel).pack(side="left", padx=(0, 8))
-        ttk.Button(manager_buttons, text="Xóa kênh chọn", command=self.delete_selected_channel).pack(side="left")
-        ttk.Label(manager, text="Username hoặc link Telegram:").grid(row=2, column=0, columnspan=3, sticky="w", padx=5, pady=(8, 2))
-        self.new_channel = tk.StringVar()
-        self.new_channel.trace_add("write", self._on_new_channel_changed)
-        ttk.Entry(manager, textvariable=self.new_channel).grid(row=3, column=0, sticky="ew", padx=5, pady=3)
-        self.channel_test_button = ttk.Button(manager, text="1. Kiểm tra kênh", command=self.check_one_channel)
-        self.channel_test_button.grid(row=3, column=1, padx=5, pady=3)
-        self.channel_add_button = ttk.Button(manager, text="2. Thêm kênh", command=self.add_checked_channel, state="disabled")
-        self.channel_add_button.grid(row=3, column=2, padx=5, pady=3)
-        self.channel_test_result = tk.StringVar(value="Kiểm tra kênh trước; chỉ kênh đọc được và chưa có trong danh sách mới được thêm.")
-        ttk.Label(manager, textvariable=self.channel_test_result, foreground="#174a75", wraplength=820).grid(
-            row=4, column=0, columnspan=3, sticky="w", padx=5, pady=4
-        )
-        manager.columnconfigure(0, weight=1)
-        manager.columnconfigure(1, weight=0)
-        manager.columnconfigure(2, weight=0)
-        self._refresh_channel_list()
-
-        rules = ttk.LabelFrame(outer, text="2. Quy tắc nhận deal", padding=10)
-        rules.pack(fill="x", pady=5)
+        rules = ttk.LabelFrame(rules_tab, text="Quy tắc nhận deal hiện tại", padding=10)
+        rules.pack(fill="both", expand=True)
         ttk.Label(
             rules,
             text="NHÓM DEAL CYAN: Chuyển bài khi nhận diện được sản phẩm công nghệ/phụ kiện "
-                 "hoặc có link sản phẩm từ sàn được hỗ trợ."
+                 "hoặc có link sản phẩm từ sàn được hỗ trợ.",
+            wraplength=850, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Không yêu cầu bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal."
-        ).pack(anchor="w")
+            text="Không yêu cầu bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal.",
+            wraplength=850, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
         ttk.Label(
             rules,
             text="Loại bài viral không liên quan; sản phẩm ngoài nhóm công nghệ/phụ kiện chỉ được nhận "
-                 "khi có link sản phẩm sàn hợp lệ."
+                 "khi có link sản phẩm sàn hợp lệ.",
+            wraplength=850, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
+        ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=8)
+        ttk.Label(
+            rules,
+            text="NHÓM LỖI GIÁ: Giữ bộ lọc riêng — giảm từ 50% hoặc có cụm từ/kèo cực mạnh; "
+                 "bài sản phẩm phù hợp có từ 50 bình luận cũng được xem xét.",
+            wraplength=850, justify="left",
         ).pack(anchor="w")
-        ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=6)
-        ttk.Label(rules, text="NHÓM LỖI GIÁ: Giữ bộ lọc riêng — giảm từ 50% hoặc có cụm từ/kèo "
-                              "cực mạnh; bài sản phẩm phù hợp có từ 50 bình luận cũng được xem xét.").pack(anchor="w")
         ttk.Label(
             rules,
             text="Phần trăm mã/voucher đã sử dụng không tính là phần trăm giảm giá. "
-                 "Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính."
-        ).pack(anchor="w")
+                 "Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính.",
+            wraplength=850, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
 
-        controls = ttk.LabelFrame(outer, text="3. Điều khiển theo dõi", padding=10)
-        controls.pack(fill="x", pady=5)
-        row = ttk.Frame(controls)
-        row.pack(fill="x")
-        self.scan_button = ttk.Button(row, text="▶ BẮT ĐẦU THEO DÕI", command=self.toggle_scan)
-        self.scan_button.pack(side="left", padx=(0, 8))
-        self.check_button = ttk.Button(row, text="Kiểm tra các kênh đang bật", command=self.check_channels)
-        self.check_button.pack(side="left")
-        ttk.Label(controls, text="Quét toàn bộ các kênh đang bật (ON) trong danh sách.", foreground="#555").pack(anchor="w", pady=(8, 0))
-        ttk.Label(controls, textvariable=self.status, foreground="#174a75", wraplength=820).pack(anchor="w", pady=(8, 0))
-        ttk.Label(controls, textvariable=self.channel_status, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 0))
-        ttk.Label(controls, textvariable=self.channel_details, foreground="#555", wraplength=860).pack(anchor="w")
-
-        log_box = ttk.LabelFrame(outer, text="4. Nhật ký hoạt động", padding=8)
-        log_box.pack(fill="both", expand=True, pady=5)
+        # The journal is isolated in its own tab and keeps an independent scrollbar.
+        log_box = ttk.LabelFrame(log_tab, text="Nhật ký hoạt động", padding=8)
+        log_box.pack(fill="both", expand=True)
         log_frame = ttk.Frame(log_box)
         log_frame.pack(fill="both", expand=True)
         self.log = tk.Text(
-            log_frame, height=12, wrap="word", state="disabled",
-            font=("Consolas", 9), yscrollcommand=None
+            log_frame, height=20, wrap="word", state="disabled",
+            font=("Consolas", 9)
         )
-        # Use a dedicated, high-visibility classic scrollbar for the journal.
-        log_scroll = tk.Scrollbar(
-            log_frame, orient="vertical", command=self.log.yview,
-            width=16, relief="flat", borderwidth=0,
-            troughcolor="#e5e7eb", background="#9ca3af",
-            activebackground="#6b7280"
-        )
+        log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log.yview)
         self.log.configure(yscrollcommand=log_scroll.set)
         self.log.pack(side="left", fill="both", expand=True)
         log_scroll.pack(side="right", fill="y")
 
         ttk.Label(
-            outer,
-            text="Lưu ý: Đây là theo dõi gần realtime qua trang xem trước công khai Telegram, không phải Telegram Push. CyanDeal phải mở và đang theo dõi.",
-            foreground="#777", wraplength=900
-        ).pack(anchor="w", pady=(5, 0))
+            log_tab,
+            text="Lưu ý: Theo dõi gần realtime qua trang xem trước công khai Telegram. "
+                 "CyanDeal cần mở và đang theo dõi.",
+            style="Subtle.TLabel", wraplength=850, justify="left",
+        ).pack(anchor="w", pady=(8, 0))
 
     @staticmethod
     def _field(parent, label, variable, row, secret=False):
