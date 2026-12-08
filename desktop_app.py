@@ -78,17 +78,29 @@ class CyanDealApp:
         outer.bind("<Configure>", update_scroll_region)
         canvas.bind("<Configure>", fit_page_width)
 
-        def scroll_page(event):
-            if getattr(event, "delta", 0):
-                canvas.yview_scroll(int(-event.delta / 120), "units")
-            elif getattr(event, "num", None) == 4:
-                canvas.yview_scroll(-3, "units")
-            elif getattr(event, "num", None) == 5:
-                canvas.yview_scroll(3, "units")
+        def scroll_target(event):
+            # The journal must scroll independently; the page scroll handles
+            # the mouse wheel everywhere else.
+            widget = event.widget
+            while widget is not None:
+                if widget is getattr(self, "log", None):
+                    return self.log
+                widget = getattr(widget, "master", None)
+            return canvas
 
-        canvas.bind_all("<MouseWheel>", scroll_page)
-        canvas.bind_all("<Button-4>", scroll_page)
-        canvas.bind_all("<Button-5>", scroll_page)
+        def scroll_anywhere(event):
+            target = scroll_target(event)
+            if getattr(event, "delta", 0):
+                target.yview_scroll(int(-event.delta / 120), "units")
+            elif getattr(event, "num", None) == 4:
+                target.yview_scroll(-3, "units")
+            elif getattr(event, "num", None) == 5:
+                target.yview_scroll(3, "units")
+            return "break"
+
+        canvas.bind_all("<MouseWheel>", scroll_anywhere)
+        canvas.bind_all("<Button-4>", scroll_anywhere)
+        canvas.bind_all("<Button-5>", scroll_anywhere)
 
         ttk.Label(outer, text="CyanDeal Scanner 2.0", font=("Segoe UI", 20, "bold")).pack(anchor="w")
         ttk.Label(
@@ -153,11 +165,20 @@ class CyanDealApp:
         log_box.pack(fill="both", expand=True, pady=5)
         log_frame = ttk.Frame(log_box)
         log_frame.pack(fill="both", expand=True)
-        self.log = tk.Text(log_frame, height=12, wrap="word", state="disabled", font=("Consolas", 9))
-        scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log.yview)
-        self.log.configure(yscrollcommand=scroll.set)
+        self.log = tk.Text(
+            log_frame, height=12, wrap="word", state="disabled",
+            font=("Consolas", 9), yscrollcommand=None
+        )
+        # Use a dedicated, high-visibility classic scrollbar for the journal.
+        log_scroll = tk.Scrollbar(
+            log_frame, orient="vertical", command=self.log.yview,
+            width=16, relief="flat", borderwidth=0,
+            troughcolor="#e5e7eb", background="#9ca3af",
+            activebackground="#6b7280"
+        )
+        self.log.configure(yscrollcommand=log_scroll.set)
         self.log.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        log_scroll.pack(side="right", fill="y")
 
         ttk.Label(
             outer,
