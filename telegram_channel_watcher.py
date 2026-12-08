@@ -515,6 +515,19 @@ class TelegramChannelWatcher:
         self.max_backfill_pages = max(1, int(max_backfill_pages))
         self.channels = tuple(channels)
         self._poll_lock = threading.Lock()
+        self._channels_lock = threading.RLock()
+
+    def set_channels(self, channels):
+        """Atomically replace active channels; the next poll uses this list."""
+        with self._channels_lock:
+            self.channels = tuple(channels)
+
+    def baseline_channel(self, source: ChannelSource) -> dict:
+        """Set the latest post as baseline; never backfill older deals."""
+        posts = self._fetch_page(source.url)
+        latest_id = max(post.post_id for post in posts)
+        self._save_cursor(latest_id, source.username)
+        return {"username": source.username, "latest_post_id": latest_id, "posts_read": len(posts)}
 
     def _load_state(self) -> dict:
         if not self.state_path.exists():
@@ -583,17 +596,23 @@ class TelegramChannelWatcher:
     def check_now(self) -> dict:
         """Check every configured public preview without sending or moving cursors."""
         with self._poll_lock:
+            with self._channels_lock:
+                channels = tuple(self.channels)
+            if not channels:
+                raise RuntimeError("Chưa có kênh Telegram nào được bật.")
             results = []
-            worker_count = max(1, min(len(self.channels), 7))
+            worker_count = max(1, min(len(channels), 20))
             with ThreadPoolExecutor(max_workers=worker_count) as executor:
                 pending = {
                     executor.submit(self._fetch_page, source.url): source
-                    for source in self.channels
+                    for source in channels
                 }
                 for future in as_completed(pending):
                     source = pending[future]
                     try:
                         posts = future.result()
+                        for post in posts:
+                            post.channel_label = source.label
                         results.append({
                             "username": source.username,
                             "label": source.label,
@@ -1145,7 +1164,9 @@ class TelegramChannelWatcher:
             errors = []
             # Fetch all channel previews together; handle each channel as soon
             # as its first page arrives, so one slow channel cannot block others.
-            worker_count = max(1, min(len(self.channels), 7))
+            with self._channels_lock:
+                channels = tuple(self.channels)
+            worker_count = max(1, min(len(channels), 20))
             with ThreadPoolExecutor(max_workers=worker_count) as executor:
                 pending = {
                     executor.submit(self._fetch_page, source.url): source
@@ -1155,6 +1176,8 @@ class TelegramChannelWatcher:
                     source = pending[future]
                     try:
                         posts = future.result()
+                        for post in posts:
+                            post.channel_label = source.label
                         results.append(self._poll_channel(
                             source, token, chat_id, error_chat_id,
                             latest_posts=posts,
@@ -1176,7 +1199,7 @@ class TelegramChannelWatcher:
                     {**item, "ok": False} for item in errors
                 ],
                 "channels_ok": ok_count,
-                "channels_total": len(self.channels),
+                "channels_total": len(channels),
                 "posts_read": sum(item["posts_read"] for item in results),
                 "matched_visible": sum(item["matched_visible"] for item in results),
                 "new_posts": sum(item["new_posts"] for item in results),
