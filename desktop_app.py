@@ -1,9 +1,11 @@
 """CyanDeal Scanner 2.0 — Telegram-only deal channel monitor."""
 from __future__ import annotations
 
+import ctypes
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -65,9 +67,17 @@ class CyanDealApp:
         # configuration and diagnostics out of the main view.
         style = ttk.Style()
         try:
-            style.configure("Header.TLabel", font=("Segoe UI", 18, "bold"))
-            style.configure("Subtle.TLabel", foreground="#666")
-            style.configure("Section.TLabelframe.Label", font=("Segoe UI", 10, "bold"))
+            # Prefer a native Windows theme and consistently readable typography.
+            if "vista" in style.theme_names():
+                style.theme_use("vista")
+            style.configure(".", font=("Segoe UI", 11))
+            style.configure("TLabel", font=("Segoe UI", 11), foreground="#202124")
+            style.configure("TButton", font=("Segoe UI", 11, "bold"), padding=(10, 7))
+            style.configure("TEntry", font=("Segoe UI", 11), padding=5)
+            style.configure("TNotebook.Tab", font=("Segoe UI", 11, "bold"), padding=(14, 8))
+            style.configure("Header.TLabel", font=("Segoe UI", 20, "bold"), foreground="#123b5d")
+            style.configure("Subtle.TLabel", font=("Segoe UI", 10), foreground="#454b52")
+            style.configure("Section.TLabelframe.Label", font=("Segoe UI", 11, "bold"), foreground="#202124")
         except tk.TclError:
             pass
 
@@ -149,7 +159,10 @@ class CyanDealApp:
         )
         manager.pack(fill="both", expand=True)
         self.channel_listbox = tk.Listbox(
-            manager, height=12, exportselection=False, activestyle="dotbox"
+            manager, height=12, exportselection=False, activestyle="dotbox",
+            font=("Segoe UI", 11), foreground="#202124",
+            selectbackground="#cfe5f5", selectforeground="#102a3a",
+            highlightthickness=1,
         )
         list_scroll = ttk.Scrollbar(
             manager, orient="vertical", command=self.channel_listbox.yview
@@ -263,7 +276,8 @@ class CyanDealApp:
         log_frame.pack(fill="both", expand=True)
         self.log = tk.Text(
             log_frame, height=20, wrap="word", state="disabled",
-            font=("Consolas", 9)
+            font=("Consolas", 10), foreground="#202124",
+            background="#ffffff", insertbackground="#202124",
         )
         log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log.yview)
         self.log.configure(yscrollcommand=log_scroll.set)
@@ -616,8 +630,41 @@ class CyanDealApp:
         self.root.destroy()
 
 
+def _enable_windows_dpi_awareness():
+    """Ask Windows to render the app at the display's native DPI."""
+    if not hasattr(ctypes, "windll"):
+        return
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+
+
+def _configure_default_fonts(root):
+    """Raise Tk's built-in widget fonts so controls do not stay tiny."""
+    try:
+        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont",
+                     "TkCaptionFont", "TkSmallCaptionFont", "TkIconFont",
+                     "TkTooltipFont"):
+            font = tkfont.nametofont(name)
+            current = font.actual()
+            family = "Segoe UI" if current.get("family") != "Consolas" else "Consolas"
+            size = max(11, int(current.get("size", 10)))
+            font.configure(family=family, size=size)
+    except (tk.TclError, KeyError, TypeError, ValueError):
+        pass
+
+
 def main():
+    _enable_windows_dpi_awareness()
     root = tk.Tk()
+    _configure_default_fonts(root)
     CyanDealApp(root)
     root.mainloop()
 
