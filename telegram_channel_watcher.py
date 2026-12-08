@@ -163,7 +163,11 @@ class _TelegramPostParser(HTMLParser):
 
         if tag == "div" and "tgme_widget_message" in classes and attrs.get("data-post"):
             self._finish_post()
-            raw_id = str(attrs["data-post"]).rsplit("/", 1)[-1]
+            raw_post = str(attrs["data-post"])
+            post_parts = raw_post.split("/", 1)
+            if len(post_parts) != 2 or post_parts[0].casefold() != self.channel_username.casefold():
+                return
+            raw_id = post_parts[-1]
             try:
                 self.current = ChannelPost(
                     post_id=int(raw_id),
@@ -668,6 +672,44 @@ class TelegramChannelWatcher:
                 "Telegram không trả về bài đăng theo cấu trúc công khai dự kiến."
             )
         return posts
+
+    @staticmethod
+    def normalize_channel_username(value: str) -> str:
+        """Accept a public Telegram username or URL and return its username."""
+        raw = str(value or "").strip()
+        if not raw:
+            raise ValueError("Anh chưa nhập tên hoặc link kênh Telegram.")
+        if raw.startswith("@"):
+            raw = raw[1:]
+        if "://" in raw or raw.lower().startswith("t.me/"):
+            parsed = urllib.parse.urlparse(raw if "://" in raw else "https://" + raw)
+            if (parsed.hostname or "").lower() not in {"t.me", "www.t.me"}:
+                raise ValueError("Link phải thuộc Telegram (t.me).")
+            parts = [part for part in parsed.path.split("/") if part]
+            if parts and parts[0].lower() == "s":
+                parts = parts[1:]
+            if not parts:
+                raise ValueError("Link Telegram chưa có tên kênh.")
+            raw = parts[0]
+        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", raw):
+            raise ValueError("Tên kênh không đúng định dạng username Telegram công khai.")
+        return raw
+
+    def check_channel_access(self, identifier: str) -> dict:
+        """Verify one exact public channel by fetching and validating its own posts."""
+        username = self.normalize_channel_username(identifier)
+        posts = self._fetch_page(f"https://t.me/s/{username}")
+        if not posts:
+            raise RuntimeError("Không tìm thấy bài đăng công khai của kênh này.")
+        if any(post.channel_username.casefold() != username.casefold() for post in posts):
+            raise RuntimeError("Telegram trả về nội dung không khớp tên kênh đã nhập.")
+        return {
+            "username": username,
+            "posts_read": len(posts),
+            "latest_post_id": max(post.post_id for post in posts),
+            "channel_url": f"https://t.me/{username}",
+            "preview_url": f"https://t.me/s/{username}",
+        }
 
     def _fetch_product_image(self, product_url: str) -> str:
         if not _is_product_url(product_url):
