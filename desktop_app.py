@@ -996,9 +996,11 @@ class CyanDealApp:
         for marketplace, products in data.items():
             for product in products:
                 base_title = str(field(product, "title", "Không có tên"))
-                variant = str(field(product, "variant_name", "") or "")                title = f"{base_title} — {variant}" if variant else base_title
+                variant = str(field(product, "variant_name", "") or "")
+                title = f"{base_title} — {variant}" if variant else base_title
                 price = field(product, "price", 0)
-                url = str(field(product, "url", ""))                product_id = str(field(product, "product_id", "") or "")
+                url = str(field(product, "url", ""))
+                product_id = str(field(product, "product_id", "") or "")
 
                 try:
                     numeric_price = int(float(price))
