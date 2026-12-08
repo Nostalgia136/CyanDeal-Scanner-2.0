@@ -171,7 +171,14 @@ class CyanDealApp:
         self._log("----------------------------------------")
         self._log("BẮT ĐẦU THEO DÕI ĐỒNG THỜI 7 KÊNH TELEGRAM.")
         self._log("Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
-        self.worker = threading.Thread(target=self._poll_loop, daemon=True)
+        scan_token = self.token.get().strip()
+        scan_chat = self.chat.get().strip()
+        scan_error_chat = self.error_chat.get().strip()
+        self.worker = threading.Thread(
+            target=self._poll_loop,
+            args=(scan_token, scan_chat, scan_error_chat),
+            daemon=True,
+        )
         self.worker.start()
 
     def stop(self):
@@ -188,17 +195,14 @@ class CyanDealApp:
         self.status.set("Đã dừng theo dõi.")
         self._log("ĐÃ DỪNG THEO DÕI.")
 
-    def _poll_loop(self):
+    def _poll_loop(self, token, chat_id, error_chat_id):
         previous_errors = None
         first_poll = True
         try:
             while not self.stop_event.is_set():
                 started = time.monotonic()
                 try:
-                    result = self.watcher.poll(
-                        self.token.get().strip(), self.chat.get().strip(),
-                        self.error_chat.get().strip()
-                    )
+                    result = self.watcher.poll(token, chat_id, error_chat_id)
                     diagnostic = self.watcher.get_diagnostics()
                     self._post(self._update_diagnostics, diagnostic)
                     if first_poll and result.get("baseline"):
