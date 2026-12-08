@@ -132,23 +132,26 @@ class CyanDealApp:
         manager = ttk.LabelFrame(outer, text="2. QUẢN LÝ KÊNH TELEGRAM", padding=10)
         manager.pack(fill="x", pady=5)
         self.channel_listbox = tk.Listbox(manager, height=7, exportselection=False)
-        self.channel_listbox.grid(row=0, column=0, rowspan=4, sticky="nsew", padx=5, pady=5)
+        self.channel_listbox.grid(row=0, column=0, columnspan=3, sticky="nsew", padx=5, pady=5)
         manager_buttons = ttk.Frame(manager)
-        manager_buttons.grid(row=0, column=1, sticky="n", padx=5, pady=5)
-        ttk.Button(manager_buttons, text="Bật / Tắt kênh chọn", command=self.toggle_selected_channel).pack(fill="x", pady=3)
-        ttk.Button(manager_buttons, text="Xóa kênh chọn", command=self.delete_selected_channel).pack(fill="x", pady=3)
-        ttk.Label(manager, text="Username hoặc link Telegram:").grid(row=4, column=0, sticky="w", padx=5)
+        manager_buttons.grid(row=1, column=0, columnspan=3, sticky="w", padx=5, pady=3)
+        ttk.Button(manager_buttons, text="Bật / Tắt kênh chọn", command=self.toggle_selected_channel).pack(side="left", padx=(0, 8))
+        ttk.Button(manager_buttons, text="Xóa kênh chọn", command=self.delete_selected_channel).pack(side="left")
+        ttk.Label(manager, text="Username hoặc link Telegram:").grid(row=2, column=0, columnspan=3, sticky="w", padx=5, pady=(8, 2))
         self.new_channel = tk.StringVar()
-        ttk.Entry(manager, textvariable=self.new_channel).grid(row=5, column=0, sticky="ew", padx=5, pady=3)
+        self.new_channel.trace_add("write", self._on_new_channel_changed)
+        ttk.Entry(manager, textvariable=self.new_channel).grid(row=3, column=0, sticky="ew", padx=5, pady=3)
         self.channel_test_button = ttk.Button(manager, text="1. Kiểm tra kênh", command=self.check_one_channel)
-        self.channel_test_button.grid(row=5, column=1, padx=5, pady=3)
-        self.channel_add_button = ttk.Button(manager, text="2. Thêm kênh đã kiểm tra", command=self.add_checked_channel, state="disabled")
-        self.channel_add_button.grid(row=6, column=1, padx=5, pady=3)
-        self.channel_test_result = tk.StringVar(value="Kiểm tra kênh trước; chỉ kênh đọc được mới được thêm.")
+        self.channel_test_button.grid(row=3, column=1, padx=5, pady=3)
+        self.channel_add_button = ttk.Button(manager, text="2. Thêm kênh", command=self.add_checked_channel, state="disabled")
+        self.channel_add_button.grid(row=3, column=2, padx=5, pady=3)
+        self.channel_test_result = tk.StringVar(value="Kiểm tra kênh trước; chỉ kênh đọc được và chưa có trong danh sách mới được thêm.")
         ttk.Label(manager, textvariable=self.channel_test_result, foreground="#174a75", wraplength=820).grid(
-            row=7, column=0, columnspan=2, sticky="w", padx=5, pady=4
+            row=4, column=0, columnspan=3, sticky="w", padx=5, pady=4
         )
         manager.columnconfigure(0, weight=1)
+        manager.columnconfigure(1, weight=0)
+        manager.columnconfigure(2, weight=0)
         self._refresh_channel_list()
 
         rules = ttk.LabelFrame(outer, text="2. Quy tắc nhận deal", padding=10)
@@ -309,6 +312,14 @@ class CyanDealApp:
         self.channel_config.pop(index)
         self._persist_channels()
 
+    def _on_new_channel_changed(self, *_args):
+        # A successful check belongs only to the exact text that was checked.
+        self.validated_channel = None
+        if hasattr(self, "channel_add_button"):
+            self.channel_add_button.configure(state="disabled")
+        if hasattr(self, "channel_test_result"):
+            self.channel_test_result.set("Nhập kênh rồi bấm Kiểm tra kênh.")
+
     def check_one_channel(self):
         if self.check_running:
             return
@@ -332,18 +343,51 @@ class CyanDealApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _set_validated_channel(self, result):
+        username = result["username"]
+        existing_index = next(
+            (i for i, item in enumerate(self.channel_config)
+             if item["username"].casefold() == username.casefold()),
+            None,
+        )
+        if existing_index is not None:
+            self.validated_channel = None
+            self.channel_add_button.configure(state="disabled")
+            self.channel_listbox.selection_clear(0, "end")
+            self.channel_listbox.selection_set(existing_index)
+            self.channel_listbox.see(existing_index)
+            current = "đang bật" if self.channel_config[existing_index].get("enabled") else "đang tắt"
+            self.channel_test_result.set(
+                f"⚠ KÊNH ĐÃ CÓ — @{username} đã nằm trong danh sách ({current}). "
+                "Không thêm trùng; anh chọn kênh đó để bật/tắt."
+            )
+            self._log(f"Phát hiện kênh trùng @{username}; không tạo bản ghi mới.")
+            return
         self.validated_channel = result
-        self.channel_test_result.set(f"✓ HỢP LỆ — @{result['username']} đọc được {result['posts_read']} bài. Anh có thể bấm Thêm kênh.")
+        self.channel_test_result.set(
+            f"✓ HỢP LỆ — @{username} đọc được {result['posts_read']} bài. Anh có thể bấm Thêm kênh."
+        )
         self.channel_add_button.configure(state="normal")
-        self._log(f"Kiểm tra riêng @{result['username']}: đọc được {result['posts_read']} bài.")
+        self._log(f"Kiểm tra riêng @{username}: đọc được {result['posts_read']} bài.")
 
     def add_checked_channel(self):
         result = self.validated_channel
         if not result:
             return
         username = result["username"]
-        if any(x["username"].casefold() == username.casefold() for x in self.channel_config):
-            messagebox.showinfo("Kênh đã tồn tại", f"@{username} đã có trong danh sách.")
+        existing_index = next(
+            (i for i, item in enumerate(self.channel_config)
+             if item["username"].casefold() == username.casefold()),
+            None,
+        )
+        if existing_index is not None:
+            self.validated_channel = None
+            self.channel_add_button.configure(state="disabled")
+            self.channel_listbox.selection_clear(0, "end")
+            self.channel_listbox.selection_set(existing_index)
+            self.channel_listbox.see(existing_index)
+            self.channel_test_result.set(
+                f"⚠ @{username} đã có trong danh sách. Không thêm trùng; hãy bật/tắt kênh hiện có."
+            )
             return
         label = username
         try:
@@ -357,8 +401,11 @@ class CyanDealApp:
             self.new_channel.set("")
             self.validated_channel = None
             self.channel_add_button.configure(state="disabled")
-            self.channel_test_result.set(f"Đã thêm @{username}; chỉ nhận bài mới sau mốc {baseline['latest_post_id']}.")
-
+            self.channel_test_button.configure(state="normal")
+            self.channel_test_result.set(
+                f"Đã thêm @{username}; chỉ nhận bài mới sau mốc {baseline['latest_post_id']}. "
+                "Anh có thể nhập kênh khác để tiếp tục."
+            )
     def test_telegram(self):
         if not self._save():
             return
