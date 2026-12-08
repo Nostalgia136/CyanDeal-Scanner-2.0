@@ -187,6 +187,7 @@ class CyanDealApp:
         self.scan_button.pack(side="left", padx=(0, 8))
         self.check_button = ttk.Button(row, text="Kiểm tra các kênh đang bật", command=self.check_channels)
         self.check_button.pack(side="left")
+        ttk.Label(controls, text="Quét toàn bộ các kênh đang bật (ON) trong danh sách.", foreground="#555").pack(anchor="w", pady=(8, 0))
         ttk.Label(controls, textvariable=self.status, foreground="#174a75", wraplength=820).pack(anchor="w", pady=(8, 0))
         ttk.Label(controls, textvariable=self.channel_status, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 0))
         ttk.Label(controls, textvariable=self.channel_details, foreground="#555", wraplength=860).pack(anchor="w")
