@@ -408,27 +408,20 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(post.channel_username, "ankervn")
         self.assertEqual(post.url, "https://t.me/ankervn/123")
 
-    def test_pc_component_classification_and_relevant_deal_filter(self):
-        self.assertEqual(classify_product("RTX 5060 Asus sale 11tr8"), "Linh kiện PC")
+    def test_technology_posts_do_not_need_discount_price_or_deal_keywords(self):
+        self.assertEqual(classify_product("RTX 5060 Asus"), "Linh kiện PC")
+        self.assertTrue(is_relevant_deal("RTX 5060 Asus"))
+        self.assertTrue(is_relevant_deal("Tai nghe Anker"))
+        self.assertTrue(is_relevant_deal("Củ sạc UGREEN"))
         self.assertTrue(is_relevant_deal(
-            "RTX 5060 Asus sale 11tr8",
+            "Sản phẩm mới",
             ["https://www.shopee.vn/product/123"],
         ))
-        self.assertFalse(is_relevant_deal(
-            "Một bài nói chuyện về RTX 5060",
-            ["https://www.shopee.vn/product/123"],
-        ))
+        # Keep unrelated viral chatter and non-technology products out.
+        self.assertFalse(is_relevant_deal("Chúc mừng sinh nhật mọi người"))
         self.assertFalse(is_relevant_deal(
             "Bình giữ nhiệt hàng mới",
             ["https://www.lazada.vn/products/binh"],
-        ))
-        self.assertTrue(is_relevant_deal(
-            "Tai nghe sale 299.000đ",
-            [],
-        ))
-        self.assertTrue(is_relevant_deal(
-            "Deal hàng hot 199.000đ",
-            ["https://www.lazada.vn/products/item"],
         ))
 
     def test_multi_channel_cursors_are_independent_and_baseline_old_posts(self):
