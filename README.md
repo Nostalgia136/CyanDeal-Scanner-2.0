@@ -18,9 +18,9 @@ CyanDeal hiện tập trung duy nhất vào việc theo dõi deal từ 7 kênh T
   - `@sansalelinhkienpc1`
 - Kiểm tra khoảng 30 giây/lần. Các kênh được tải đồng thời; kênh phản hồi trước được xử lý trước.
 - Lần đầu theo dõi, ứng dụng lấy bài mới nhất của từng kênh làm mốc và bỏ qua bài cũ. Những lần sau chỉ xử lý bài mới.
-- Lọc nội dung liên quan sản phẩm công nghệ/phụ kiện; bài viral không liên quan sẽ không được chuyển như deal.
-- Deal thường: giảm từ 35% đến dưới 50%; hoặc nội dung nêu khoản tiết kiệm từ 500.000đ.
-- Nghi vấn lỗi giá: giảm từ 50%, cụm từ lỗi giá/kèo cực mạnh, hoặc bài sản phẩm phù hợp có lượng bình luận rất cao theo quy tắc hiện có.
+- Nhóm Deal Cyan ưu tiên không bỏ sót: không bắt buộc bài phải có mã voucher, phần trăm giảm, giá tiền hay từ khóa sale/deal. Chỉ cần nhận diện được sản phẩm công nghệ/phụ kiện hoặc có link sản phẩm thuộc sàn là được chuyển tiếp.
+- Bài viral không liên quan và sản phẩm ngoài nhóm công nghệ/phụ kiện vẫn bị loại.
+- Nhóm Lỗi Giá giữ nguyên bộ lọc riêng: giảm từ 50%, cụm từ lỗi giá/kèo cực mạnh, hoặc bài sản phẩm phù hợp có lượng bình luận rất cao theo quy tắc hiện có.
 - Phân biệt phần trăm giảm giá với phần trăm mã đã sử dụng.
 - Gửi deal thường vào nhóm chính; tin nghi vấn lỗi giá vào nhóm riêng nếu đã cấu hình, nếu không sẽ gửi nhóm chính.
 - Ưu tiên ảnh sản phẩm trong bài đăng; nếu bài không có ảnh, thử lấy ảnh xem trước từ link sản phẩm. Nếu không gửi được ảnh, gửi nội dung dạng chữ và ghi chẩn đoán.
