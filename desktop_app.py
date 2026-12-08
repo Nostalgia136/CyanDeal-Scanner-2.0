@@ -10,7 +10,7 @@ from tkinter import messagebox, ttk
 from app_paths import user_data_dir
 from config_store import load_config, save_config
 from secret_store import load_secret, save_secret
-from telegram_channel_watcher import TelegramChannelWatcher
+from telegram_channel_watcher import ChannelSource, TelegramChannelWatcher
 from telegram_sender import send_message
 
 POLL_SECONDS = 30
@@ -42,12 +42,17 @@ class CyanDealApp:
         self.error_chat = tk.StringVar(value=str(self.cfg.get("error_chat_id", "") or ""))
         self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm BẮT ĐẦU THEO DÕI.")
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
-        self.channel_details = tk.StringVar(value="Theo dõi 7 kênh công khai, kiểm tra khoảng 30 giây/lần.")
+        self.channel_details = tk.StringVar(value="Quản lý kênh trực tiếp; chu kỳ quét khoảng 30 giây.")
         self.running = False
         self.stop_event = threading.Event()
         self.worker = None
         self.check_running = False
-        self.watcher = TelegramChannelWatcher(DATA_DIR / "channel_watch_state.json")
+        self.channel_config = [dict(item) for item in self.cfg.get("telegram_channels", [])]
+        self.validated_channel = None
+        self.watcher = TelegramChannelWatcher(
+            DATA_DIR / "channel_watch_state.json",
+            channels=self._enabled_sources(),
+        )
 
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -104,7 +109,7 @@ class CyanDealApp:
 
         ttk.Label(outer, text="CyanDeal Scanner 2.0", font=("Segoe UI", 20, "bold")).pack(anchor="w")
         ttk.Label(
-            outer, text="Theo dõi deal công nghệ từ 7 kênh Telegram · Không cần TinyFish",
+            outer, text="Theo dõi deal công nghệ từ các kênh Telegram · Không cần TinyFish",
             foreground="#555"
         ).pack(anchor="w", pady=(0, 12))
 
@@ -124,18 +129,27 @@ class CyanDealApp:
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
         connection.columnconfigure(1, weight=1)
 
-        channel_test = ttk.LabelFrame(outer, text="2. Kiểm tra kênh Telegram trước khi thêm", padding=10)
-        channel_test.pack(fill="x", pady=5)
+        manager = ttk.LabelFrame(outer, text="2. QUẢN LÝ KÊNH TELEGRAM", padding=10)
+        manager.pack(fill="x", pady=5)
+        self.channel_listbox = tk.Listbox(manager, height=7, exportselection=False)
+        self.channel_listbox.grid(row=0, column=0, rowspan=4, sticky="nsew", padx=5, pady=5)
+        manager_buttons = ttk.Frame(manager)
+        manager_buttons.grid(row=0, column=1, sticky="n", padx=5, pady=5)
+        ttk.Button(manager_buttons, text="Bật / Tắt kênh chọn", command=self.toggle_selected_channel).pack(fill="x", pady=3)
+        ttk.Button(manager_buttons, text="Xóa kênh chọn", command=self.delete_selected_channel).pack(fill="x", pady=3)
+        ttk.Label(manager, text="Username hoặc link Telegram:").grid(row=4, column=0, sticky="w", padx=5)
         self.new_channel = tk.StringVar()
-        ttk.Label(channel_test, text="Username hoặc link kênh:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
-        ttk.Entry(channel_test, textvariable=self.new_channel).grid(row=0, column=1, sticky="ew", padx=5, pady=5)
-        self.channel_test_button = ttk.Button(channel_test, text="Kiểm tra kênh", command=self.check_one_channel)
-        self.channel_test_button.grid(row=0, column=2, padx=5, pady=5)
-        self.channel_test_result = tk.StringVar(value="Nhập tên kênh hoặc link t.me để kiểm tra khả năng đọc.")
-        ttk.Label(channel_test, textvariable=self.channel_test_result, foreground="#174a75", wraplength=820).grid(
-            row=1, column=0, columnspan=3, sticky="w", padx=5, pady=4
+        ttk.Entry(manager, textvariable=self.new_channel).grid(row=5, column=0, sticky="ew", padx=5, pady=3)
+        self.channel_test_button = ttk.Button(manager, text="1. Kiểm tra kênh", command=self.check_one_channel)
+        self.channel_test_button.grid(row=5, column=1, padx=5, pady=3)
+        self.channel_add_button = ttk.Button(manager, text="2. Thêm kênh đã kiểm tra", command=self.add_checked_channel, state="disabled")
+        self.channel_add_button.grid(row=6, column=1, padx=5, pady=3)
+        self.channel_test_result = tk.StringVar(value="Kiểm tra kênh trước; chỉ kênh đọc được mới được thêm.")
+        ttk.Label(manager, textvariable=self.channel_test_result, foreground="#174a75", wraplength=820).grid(
+            row=7, column=0, columnspan=2, sticky="w", padx=5, pady=4
         )
-        channel_test.columnconfigure(1, weight=1)
+        manager.columnconfigure(0, weight=1)
+        self._refresh_channel_list()
 
         rules = ttk.LabelFrame(outer, text="2. Quy tắc nhận deal", padding=10)
         rules.pack(fill="x", pady=5)
@@ -223,6 +237,7 @@ class CyanDealApp:
         self.cfg["bot_token"] = token
         self.cfg["chat_id"] = chat
         self.cfg["error_chat_id"] = error_chat
+        self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
         # Retain only Telegram-related settings in the active configuration.
         for key in ("tinyfish_api_key", "tinyfish_profile_id", "product_chat_ids", "priority_keywords"):
             self.cfg.pop(key, None)
@@ -236,6 +251,64 @@ class CyanDealApp:
         self.status.set("Đã lưu cấu hình Telegram.")
         return True
 
+    def _enabled_sources(self):
+        return tuple(ChannelSource(x["username"], x["label"]) for x in self.channel_config if x.get("enabled"))
+
+    def _refresh_channel_list(self):
+        if not hasattr(self, "channel_listbox"):
+            return
+        self.channel_listbox.delete(0, "end")
+        for item in self.channel_config:
+            state = "ĐANG BẬT" if item.get("enabled") else "ĐÃ TẮT"
+            self.channel_listbox.insert("end", f"{'●' if item.get('enabled') else '○'} {state}  @{item['username']} — {item['label']}")
+
+    def _persist_channels(self):
+        self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
+        try:
+            save_config(self.cfg, self.config_path)
+            self.watcher.set_channels(self._enabled_sources())
+        except Exception as exc:
+            messagebox.showerror("Không lưu được danh sách kênh", str(exc))
+            return False
+        self._refresh_channel_list()
+        enabled = sum(1 for x in self.channel_config if x.get("enabled"))
+        self.channel_details.set(f"Đang bật {enabled}/{len(self.channel_config)} kênh. Thay đổi áp dụng từ lượt quét kế tiếp.")
+        self._log(f"Đã lưu danh sách kênh: {enabled} kênh đang bật.")
+        return True
+
+    def _selected_channel_index(self):
+        selected = self.channel_listbox.curselection()
+        return selected[0] if selected else None
+
+    def toggle_selected_channel(self):
+        index = self._selected_channel_index()
+        if index is None:
+            messagebox.showinfo("Chọn kênh", "Anh chọn một kênh trong danh sách trước nhé.")
+            return
+        item = self.channel_config[index]
+        turning_on = not item.get("enabled", False)
+        if turning_on:
+            try:
+                source = ChannelSource(item["username"], item["label"])
+                result = self.watcher.baseline_channel(source)
+                self._log(f"Đã đặt mốc realtime cho @{item['username']} tại bài {result['latest_post_id']}; không lấy deal cũ.")
+            except Exception as exc:
+                messagebox.showerror("Không bật được kênh", f"Không đọc được kênh để đặt mốc mới: {exc}")
+                return
+        item["enabled"] = turning_on
+        self._persist_channels()
+
+    def delete_selected_channel(self):
+        index = self._selected_channel_index()
+        if index is None:
+            messagebox.showinfo("Chọn kênh", "Anh chọn một kênh trong danh sách trước nhé.")
+            return
+        item = self.channel_config[index]
+        if not messagebox.askyesno("Xóa kênh", f"Xóa @{item['username']} khỏi danh sách theo dõi?"):
+            return
+        self.channel_config.pop(index)
+        self._persist_channels()
+
     def check_one_channel(self):
         if self.check_running:
             return
@@ -244,24 +317,47 @@ class CyanDealApp:
             messagebox.showwarning("Thiếu tên kênh", "Anh nhập username hoặc link kênh Telegram trước nhé.")
             return
         self.channel_test_button.configure(state="disabled")
+        self.channel_add_button.configure(state="disabled")
+        self.validated_channel = None
         self.channel_test_result.set("Đang truy cập đúng kênh này để kiểm tra…")
-
         def worker():
             try:
                 result = self.watcher.check_channel_access(identifier)
-                message = (
-                    f"✓ KÊNH HỢP LỆ — @{result['username']} đọc được "
-                    f"({result['posts_read']} bài công khai). Chưa tự thêm vào danh sách."
-                )
-                self._post(self.channel_test_result.set, message)
-                self._post(self._log, f"Kiểm tra riêng @{result['username']}: đọc được {result['posts_read']} bài.")
+                self._post(self._set_validated_channel, result)
             except Exception as exc:
                 self._post(self.channel_test_result.set, f"✗ KHÔNG XÁC NHẬN ĐƯỢC KÊNH: {exc}")
                 self._post(self._log, f"Kiểm tra kênh nhập mới thất bại: {exc}")
             finally:
                 self._post(self.channel_test_button.configure, state="normal")
-
         threading.Thread(target=worker, daemon=True).start()
+
+    def _set_validated_channel(self, result):
+        self.validated_channel = result
+        self.channel_test_result.set(f"✓ HỢP LỆ — @{result['username']} đọc được {result['posts_read']} bài. Anh có thể bấm Thêm kênh.")
+        self.channel_add_button.configure(state="normal")
+        self._log(f"Kiểm tra riêng @{result['username']}: đọc được {result['posts_read']} bài.")
+
+    def add_checked_channel(self):
+        result = self.validated_channel
+        if not result:
+            return
+        username = result["username"]
+        if any(x["username"].casefold() == username.casefold() for x in self.channel_config):
+            messagebox.showinfo("Kênh đã tồn tại", f"@{username} đã có trong danh sách.")
+            return
+        label = username
+        try:
+            source = ChannelSource(username, label)
+            baseline = self.watcher.baseline_channel(source)
+        except Exception as exc:
+            messagebox.showerror("Không thêm được kênh", f"Không đặt được mốc bài mới nhất: {exc}")
+            return
+        self.channel_config.append({"username": username, "label": label, "enabled": True})
+        if self._persist_channels():
+            self.new_channel.set("")
+            self.validated_channel = None
+            self.channel_add_button.configure(state="disabled")
+            self.channel_test_result.set(f"Đã thêm @{username}; chỉ nhận bài mới sau mốc {baseline['latest_post_id']}.")
 
     def test_telegram(self):
         if not self._save():
@@ -282,12 +378,16 @@ class CyanDealApp:
     def start(self):
         if self.running or not self._save():
             return
+        if not self._enabled_sources():
+            messagebox.showwarning("Chưa bật kênh", "Anh cần bật ít nhất một kênh Telegram.")
+            return
+        self.watcher.set_channels(self._enabled_sources())
         self.running = True
         self.stop_event.clear()
         self.scan_button.configure(text="■ DỪNG THEO DÕI")
-        self.status.set("Đang khởi động theo dõi 7 kênh Telegram…")
+        self.status.set(f"Đang khởi động theo dõi {len(self._enabled_sources())} kênh Telegram…")
         self._log("----------------------------------------")
-        self._log("BẮT ĐẦU THEO DÕI ĐỒNG THỜI 7 KÊNH TELEGRAM.")
+        self._log(f"BẮT ĐẦU THEO DÕI ĐỒNG THỜI {len(self._enabled_sources())} KÊNH TELEGRAM.")
         self._log("Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
         scan_token = self.token.get().strip()
         scan_chat = self.chat.get().strip()
