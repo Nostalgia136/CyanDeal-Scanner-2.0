@@ -96,6 +96,27 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertIsNone(watcher._source_match(ordinary_viral_post, CHANNEL_SOURCES[0]))
             self.assertEqual(watcher._source_match(warm_post, CHANNEL_SOURCES[0])[0], "deal")
 
+    def test_image_led_deals_are_alerted_even_without_discount_or_product_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(
+                Path(folder) / "state.json",
+                channels=(CHANNEL_SOURCES[0],),
+            )
+            image_post = ChannelPost(
+                993, "Check mẫu mới nha",
+                photo_url="https://cdn.example/deal-image.jpg",
+                channel_username="cuongtruewireless",
+            )
+            text_only_post = ChannelPost(
+                994, "Chúc mừng sinh nhật mọi người",
+                channel_username="cuongtruewireless",
+            )
+            self.assertEqual(
+                watcher._source_match(image_post, CHANNEL_SOURCES[0]),
+                ("deal", ()),
+            )
+            self.assertIsNone(watcher._source_match(text_only_post, CHANNEL_SOURCES[0]))
+
     def test_parser_reads_linked_discussion_comment_count(self):
         html = """
         <div class="tgme_widget_message" data-post="ankervn/989">
