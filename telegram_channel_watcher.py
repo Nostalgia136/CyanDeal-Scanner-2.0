@@ -843,7 +843,9 @@ class TelegramChannelWatcher:
         saved = self._load_state().get("sent_deal_signatures", [])
         if not isinstance(saved, list):
             return []
-        cutoff = time.time() - 24 * 60 * 60
+        # Suppress cross-channel reposts only within the same short deal wave.
+        # A later repost (for example 30 minutes later) is eligible again.
+        cutoff = time.time() - 20 * 60
         return [
             item for item in saved
             if isinstance(item, dict)
@@ -906,7 +908,8 @@ class TelegramChannelWatcher:
         saved = self._load_state().get("sent_fingerprints", {})
         if not isinstance(saved, dict):
             return {}
-        cutoff = time.time() - 24 * 60 * 60
+        # Exact fingerprints use the same 20-minute cross-channel window.
+        cutoff = time.time() - 20 * 60
         return {
             key: value for key, value in saved.items()
             if isinstance(value, (int, float)) and value >= cutoff
