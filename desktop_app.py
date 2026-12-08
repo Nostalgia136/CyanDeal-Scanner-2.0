@@ -76,8 +76,8 @@ class CyanDealApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("CyanDeal Scanner 2.0")
-        root.geometry("1100x850")
-        root.minsize(760, 620)
+        root.geometry("1180x760")
+        root.minsize(900, 600)
 
         self.config_path = DATA_DIR / "config.json"
         self.cfg = load_config(self.config_path)
@@ -300,6 +300,10 @@ class CyanDealApp:
             text="Nhập Chat ID Telegram cá nhân được phép gửi link (nhiều ID cách nhau bằng dấu phẩy). Gửi /start cho bot để lấy ID. Có thể dùng Chat ID nhóm chính/nhóm lỗi đã cấu hình.",
             foreground="#555", wraplength=760
         ).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
+        ttk.Button(
+            box, text="Lưu Chat ID phân tích",
+            command=self.save_product_chat_ids
+        ).grid(row=7, column=1, sticky="e", **pad)
         box.columnconfigure(1, weight=1)
 
         # Feed
@@ -497,8 +501,7 @@ class CyanDealApp:
         ).pack(side="left", fill="x", expand=True)
 
         ttk.Label(
-            status_frame,
-            textvariable=self.product_count,
+            status_frame,            textvariable=self.product_count,
             font=("Segoe UI", 10, "bold")
         ).pack(side="right", padx=8)
 
@@ -997,8 +1000,7 @@ class CyanDealApp:
                 variant = str(field(product, "variant_name", "") or "")
                 title = f"{base_title} — {variant}" if variant else base_title
                 price = field(product, "price", 0)
-                url = str(field(product, "url", ""))
-                product_id = str(field(product, "product_id", "") or "")
+                url = str(field(product, "url", ""))                product_id = str(field(product, "product_id", "") or "")
 
                 try:
                     numeric_price = int(float(price))
@@ -1050,6 +1052,30 @@ class CyanDealApp:
     # ---------------------------------------------------------
     # Configuration
     # ---------------------------------------------------------
+
+    def save_product_chat_ids(self):
+        """Persist the Telegram user IDs allowed to submit product links."""
+        raw_ids = self.product_chat_ids.get().strip()
+        ids = [item.strip() for item in re.split(r"[,;\\s]+", raw_ids) if item.strip()]
+        invalid = [item for item in ids if not re.fullmatch(r"-?\\d+", item)]
+        if invalid:
+            messagebox.showerror(
+                "Chat ID không hợp lệ",
+                "Chat ID phải là dãy số. Nếu có nhiều ID, hãy ngăn cách bằng dấu phẩy."
+            )
+            return
+        self.cfg["product_chat_ids"] = ", ".join(ids)
+        try:
+            save_config(self.cfg, self.config_path)
+        except Exception as exc:
+            messagebox.showerror("Không lưu được Chat ID", str(exc))
+            return
+        self.status.set("Đã lưu Chat ID nhận link phân tích.")
+        self._log("Đã lưu danh sách Chat ID được phép gửi link phân tích.")
+        messagebox.showinfo(
+            "Đã lưu",
+            "Đã lưu Chat ID nhận link phân tích. Nếu CyanDeal đang chạy, anh dừng rồi bật quét lại để áp dụng danh sách mới."
+        )
 
     def _save(self):
         try:
@@ -1497,8 +1523,7 @@ class CyanDealApp:
                                 send_message(bot_token, chat_id, message, url=item["url"])
                         else:
                             send_message(bot_token, chat_id, message, url=item["url"])
-                        sent += 1
-                        self._post(
+                        sent += 1                        self._post(
                             self._log,
                             "ĐÃ GỬI TELEGRAM MẪU: " + item["title"]
                         )
