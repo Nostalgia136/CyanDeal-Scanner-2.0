@@ -187,6 +187,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
         send_image.assert_called_once()
+        self.assertTrue(send_image.call_args.args[3].startswith(post.text))
         self.assertIn("Phân loại: Tai nghe", send_image.call_args.args[3])
         self.assertIn("https://www.lazada.vn/products/earbuds", send_image.call_args.args[3])
         self.assertEqual(send_image.call_args.kwargs["url"], "https://www.lazada.vn/products/earbuds")
@@ -611,7 +612,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 2)
             self.assertEqual(sent[0][0], "main-chat")
             self.assertEqual(sent[1][0], "error-chat")
-            self.assertIn("TIN CÓ DẤU HIỆU LỖI GIÁ", sent[1][1])
+            self.assertIn("Nhóm lỗi giá", sent[1][1])
+            self.assertTrue(sent[1][1].startswith("Lỗi giá điện thoại"))
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -663,9 +665,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             ))
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
-        self.assertIn("TIN CÓ DẤU HIỆU LỖI GIÁ", send_text.call_args_list[0].args[2])
+        self.assertIn("Nhóm lỗi giá", send_text.call_args_list[0].args[2])
+        self.assertTrue(send_text.call_args_list[0].args[2].startswith(error_post.text))
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
-        self.assertIn("DEAL CÔNG NGHỆ", send_text.call_args_list[1].args[2])
+        self.assertIn("Deal công nghệ", send_text.call_args_list[1].args[2])
+        self.assertTrue(send_text.call_args_list[1].args[2].startswith(deal_post.text))
 
     def test_error_price_posts_fall_back_to_main_chat_when_separate_chat_unset(self):
         post = ChannelPost(52003, "Bug giá tai nghe 99.000đ")
