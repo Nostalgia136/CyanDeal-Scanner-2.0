@@ -419,7 +419,9 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         ))
         # Keep unrelated viral chatter and non-technology products out.
         self.assertFalse(is_relevant_deal("Chúc mừng sinh nhật mọi người"))
-        self.assertFalse(is_relevant_deal(
+        # A supported marketplace product URL is sufficient even when
+        # the post text does not identify the product category.
+        self.assertTrue(is_relevant_deal(
             "Bình giữ nhiệt hàng mới",
             ["https://www.lazada.vn/products/binh"],
         ))
