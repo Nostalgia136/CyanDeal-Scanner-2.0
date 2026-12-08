@@ -497,8 +497,7 @@ class CyanDealApp:
             status_frame,
             textvariable=self.status,
             foreground="#174a75",
-            wraplength=760
-        ).pack(side="left", fill="x", expand=True)
+            wraplength=760        ).pack(side="left", fill="x", expand=True)
 
         ttk.Label(
             status_frame,            textvariable=self.product_count,
@@ -997,8 +996,7 @@ class CyanDealApp:
         for marketplace, products in data.items():
             for product in products:
                 base_title = str(field(product, "title", "Không có tên"))
-                variant = str(field(product, "variant_name", "") or "")
-                title = f"{base_title} — {variant}" if variant else base_title
+                variant = str(field(product, "variant_name", "") or "")                title = f"{base_title} — {variant}" if variant else base_title
                 price = field(product, "price", 0)
                 url = str(field(product, "url", ""))                product_id = str(field(product, "product_id", "") or "")
 
@@ -1056,8 +1054,8 @@ class CyanDealApp:
     def save_product_chat_ids(self):
         """Persist the Telegram user IDs allowed to submit product links."""
         raw_ids = self.product_chat_ids.get().strip()
-        ids = [item.strip() for item in re.split(r"[,;\\s]+", raw_ids) if item.strip()]
-        invalid = [item for item in ids if not re.fullmatch(r"-?\\d+", item)]
+        ids = [item.strip() for item in raw_ids.replace(";", ",").split(",") if item.strip()]
+        invalid = [item for item in ids if not item.lstrip("-").isdigit()]
         if invalid:
             messagebox.showerror(
                 "Chat ID không hợp lệ",
@@ -1498,7 +1496,6 @@ class CyanDealApp:
                     item for item in rows
                     if valid_http_url(item.get("url", ""))
                 ][:3]
-
                 sent = 0
                 failed = 0
 
