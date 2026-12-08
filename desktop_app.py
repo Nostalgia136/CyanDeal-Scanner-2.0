@@ -182,7 +182,7 @@ class CyanDealApp:
         row.pack(fill="x")
         self.scan_button = ttk.Button(row, text="▶ BẮT ĐẦU THEO DÕI", command=self.toggle_scan)
         self.scan_button.pack(side="left", padx=(0, 8))
-        self.check_button = ttk.Button(row, text="Kiểm tra 7 kênh ngay", command=self.check_channels)
+        self.check_button = ttk.Button(row, text="Kiểm tra các kênh đang bật", command=self.check_channels)
         self.check_button.pack(side="left")
         ttk.Label(controls, textvariable=self.status, foreground="#174a75", wraplength=820).pack(anchor="w", pady=(8, 0))
         ttk.Label(controls, textvariable=self.channel_status, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 0))
@@ -484,13 +484,13 @@ class CyanDealApp:
             return
         self.check_running = True
         self.check_button.configure(state="disabled")
-        self.status.set("Đang kiểm tra 7 kênh công khai; không gửi tin và không đổi mốc bài đã đọc.")
+        self.status.set(f"Đang kiểm tra {len(self._enabled_sources())} kênh đang bật; không gửi tin và không đổi mốc bài đã đọc.")
 
         def worker():
             try:
                 diagnostic = self.watcher.check_now()
                 self._post(self._update_diagnostics, diagnostic)
-                self._post(self._log, f"Kiểm tra kênh xong: {diagnostic.get('channels_ok', 0)}/{diagnostic.get('channels_total', 0)} kênh đọc được.")
+                self._post(self._log, f"Kiểm tra kênh xong: {diagnostic.get('channels_ok', 0)}/{diagnostic.get('channels_total', 0)} kênh đang bật đọc được.")
             except Exception as exc:
                 self._post(self._log, f"Kiểm tra kênh thất bại: {exc}")
             finally:
