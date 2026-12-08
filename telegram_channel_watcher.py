@@ -1013,9 +1013,9 @@ class TelegramChannelWatcher:
                         diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
                     return True
                 short_caption = (
-                    f"{heading}\n"
-                    f"🏷️ Phân loại: {category}\n"
-                    f"📣 Nguồn: @{post.channel_username}"
+                    f"{post.text[:760]}"
+                    f"\n\n{detail}"
+                    f"\n📣 @{post.channel_username}"
                 )
                 send_photo(token, destination_chat_id, photo_url, short_caption, url=product_url)
                 if diagnostics is not None:
