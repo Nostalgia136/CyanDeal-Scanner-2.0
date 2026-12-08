@@ -651,5 +651,43 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 watcher.check_channel_access("cuongttainghe")
 
+    def test_live_channel_list_can_be_replaced_without_restarting_watcher(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],))
+            watcher.set_channels((CHANNEL_SOURCES[1], CHANNEL_SOURCES[2]))
+            self.assertEqual(
+                tuple(source.username for source in watcher.channels),
+                ("ankervn", "congdongchoisacvn"),
+            )
+
+    def test_reenabled_channel_baseline_moves_to_latest_and_ignores_older_posts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "state.json"
+            watcher = TelegramChannelWatcher(state_path, channels=())
+            posts = [
+                ChannelPost(100, "Deal cũ", channel_username="ankervn"),
+                ChannelPost(105, "Deal mới nhất", channel_username="ankervn"),
+            ]
+            with patch.object(watcher, "_fetch_page", return_value=posts):
+                result = watcher.baseline_channel(ChannelSource("ankervn", "Anker"))
+            self.assertEqual(result["latest_post_id"], 105)
+            self.assertEqual(
+                watcher._load_state()["channels"]["ankervn"]["last_seen_id"],
+                105,
+            )
+
+    def test_poll_uses_updated_channels_and_rejects_empty_active_list(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
+            watcher.set_channels((CHANNEL_SOURCES[1],))
+            posts = [ChannelPost(777, "Bài hiện tại", channel_username="ankervn")]
+            with patch.object(watcher, "_fetch_page", return_value=posts):
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["channels_total"], 1)
+            self.assertEqual(result["channels_ok"], 1)
+            watcher.set_channels(())
+            with self.assertRaisesRegex(RuntimeError, "ít nhất"):
+                watcher.poll("token", "123")
+
 if __name__ == "__main__":
     unittest.main()
