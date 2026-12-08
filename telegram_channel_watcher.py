@@ -978,32 +978,31 @@ class TelegramChannelWatcher:
             link_lines.append("🔗 Link sản phẩm: Không thấy trong bài đăng")
 
         if kind == "error":
-            heading = "🚨 TIN CÓ DẤU HIỆU LỖI GIÁ"
             if error_matches:
-                detail = f"🔎 Từ khóa rõ ràng: {', '.join(error_matches)}"
+                detail = f"🚨 Nhóm lỗi giá · {', '.join(error_matches)}"
             elif hype_matches:
-                detail = f"🔥 Tín hiệu kèo cực mạnh: {', '.join(hype_matches)}"
+                detail = f"🚨 Nhóm lỗi giá · {', '.join(hype_matches)}"
             elif post.comment_count is not None and post.comment_count >= 50:
-                detail = f"💬 Bài có {post.comment_count} bình luận — tín hiệu quan tâm rất cao"
+                detail = f"🚨 Nhóm lỗi giá · bài có {post.comment_count} bình luận"
             elif voucher_percent is not None and voucher_percent >= 50:
-                detail = f"🎟️ Mức giảm {voucher_percent:g}% — tự động chuyển nhóm lỗi giá"
+                detail = f"🚨 Nhóm lỗi giá · mức giảm {voucher_percent:g}%"
             else:
-                detail = "🔎 Tin có dấu hiệu lỗi giá"
+                detail = "🚨 Nhóm lỗi giá"
+        elif voucher_percent is not None and voucher_percent >= 35:
+            detail = f"🎟️ Deal giảm {voucher_percent:g}%"
         else:
-            heading = "🔥 DEAL CÔNG NGHỆ TỪ KÊNH TELEGRAM"
-            if voucher_percent is not None and voucher_percent >= 35:
-                detail = f"🎟️ Voucher giảm {voucher_percent:g}%"
-            else:
-                detail = "🔎 Loại tin: Deal sản phẩm công nghệ"
+            detail = "🔥 Deal công nghệ"
         source_label = post.channel_label or post.channel_username
+        footer = (
+            f"\n\n{detail}"
+            f"\n📣 Nguồn: {source_label} (@{post.channel_username})"
+            f"\n🏷️ Phân loại: {category}"
+            + ("\n🧪 Tin giả lập nội bộ — không có bài đăng gốc." if post.channel_label == "KIỂM THỬ NỘI BỘ" else f"\n🔗 Bài gốc: {post.url}")
+        )
         message = (
-            f"{heading}\n"
-            f"📣 Nguồn: {source_label} (@{post.channel_username})\n"
-            f"🏷️ Phân loại: {category}\n"
-            f"{detail}\n\n"
-            f"{post.text}\n\n"
-            + "\n".join(link_lines)
-            + ("\n\n🧪 Tin giả lập nội bộ — không có bài đăng gốc." if post.channel_label == "KIỂM THỬ NỘI BỘ" else f"\n\n📣 Bài gốc: {post.url}")
+            f"{post.text}"
+            + ("\n\n" + "\n".join(link_lines) if link_lines else "")
+            + footer
         )
 
         if photo_url:
