@@ -291,7 +291,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             )
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "main-chat")
-        self.assertIn("Voucher giảm 35%", send_text.call_args_list[0].args[2])
+        self.assertIn("Deal giảm 35%", send_text.call_args_list[0].args[2])
         self.assertEqual(send_text.call_args_list[1].args[1], "error-chat")
         self.assertIn("Mã giảm giá 50%", send_text.call_args_list[1].args[2])
 
@@ -613,7 +613,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(sent[0][0], "main-chat")
             self.assertEqual(sent[1][0], "error-chat")
             self.assertIn("Nhóm lỗi giá", sent[1][1])
-            self.assertTrue(sent[1][1].startswith("Lỗi giá điện thoại"))
+            self.assertTrue(sent[1][1].startswith("Anker Soundcore Q20i - lỗi giá 499k"))
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:
