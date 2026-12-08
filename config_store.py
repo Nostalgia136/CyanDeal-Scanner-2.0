@@ -59,8 +59,15 @@ def save_config(
     safe = dict(config)
 
     # Credentials belong in Windows DPAPI storage, never plain JSON.
-    safe.pop("tinyfish_api_key", None)
-    safe.pop("bot_token", None)
+    # Remove settings from retired marketplace/TinyFish/product-analysis modules.
+    for retired_key in (
+        "tinyfish_api_key", "tinyfish_profile_id", "product_chat_ids",
+        "priority_keywords", "bot_token", "feed_path", "marketplaces",
+        "deep_ratio", "error_ratio", "min_price", "interval_min",
+        "cooldown_hours", "max_alert_per_scan", "headless", "use_browser",
+        "list_alerts",
+    ):
+        safe.pop(retired_key, None)
     safe["config_ver"] = CONFIG_VERSION
 
     p = Path(path)
