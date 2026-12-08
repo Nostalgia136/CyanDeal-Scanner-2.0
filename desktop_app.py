@@ -17,6 +17,13 @@ POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
 
 
+def validate_start_mode(config: dict) -> str:
+    """The Telegram Edition has one mode and never requires a marketplace feed."""
+    if not config.get("bot_token") or not config.get("chat_id"):
+        raise ValueError("Cần cấu hình Bot Token và Chat ID Telegram trước khi theo dõi.")
+    return "telegram_only"
+
+
 class CyanDealApp:
     def __init__(self, root: tk.Tk):
         self.root = root
