@@ -30,8 +30,8 @@ class CyanDealApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("CyanDeal Scanner 2.0 — Telegram Edition")
-        root.geometry("980x700")
-        root.minsize(780, 560)
+        root.geometry("1120x820")
+        root.minsize(920, 680)
 
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
@@ -42,7 +42,7 @@ class CyanDealApp:
         self.token = tk.StringVar(value=load_secret(self.token_path) or legacy_token)
         self.chat = tk.StringVar(value=str(self.cfg.get("chat_id", "") or ""))
         self.error_chat = tk.StringVar(value=str(self.cfg.get("error_chat_id", "") or ""))
-        self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm BẮT ĐẦU THEO DÕI.")
+        self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm Khởi động.")
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
         self.channel_details = tk.StringVar(value="Quản lý kênh trực tiếp; chu kỳ quét khoảng 30 giây.")
         self.running = False
@@ -70,14 +70,14 @@ class CyanDealApp:
             # Prefer a native Windows theme and consistently readable typography.
             if "vista" in style.theme_names():
                 style.theme_use("vista")
-            style.configure(".", font=("Segoe UI", 11))
-            style.configure("TLabel", font=("Segoe UI", 11), foreground="#202124")
-            style.configure("TButton", font=("Segoe UI", 11, "bold"), padding=(10, 7))
-            style.configure("TEntry", font=("Segoe UI", 11), padding=5)
-            style.configure("TNotebook.Tab", font=("Segoe UI", 11, "bold"), padding=(14, 8))
-            style.configure("Header.TLabel", font=("Segoe UI", 20, "bold"), foreground="#123b5d")
-            style.configure("Subtle.TLabel", font=("Segoe UI", 10), foreground="#454b52")
-            style.configure("Section.TLabelframe.Label", font=("Segoe UI", 11, "bold"), foreground="#202124")
+            style.configure(".", font=("Segoe UI", 13))
+            style.configure("TLabel", font=("Segoe UI", 13), foreground="#1f2937")
+            style.configure("TButton", font=("Segoe UI", 13, "bold"), padding=(14, 10))
+            style.configure("TEntry", font=("Segoe UI", 13), padding=7)
+            style.configure("TNotebook.Tab", font=("Segoe UI", 13, "bold"), padding=(18, 11))
+            style.configure("Header.TLabel", font=("Segoe UI", 24, "bold"), foreground="#123b5d")
+            style.configure("Subtle.TLabel", font=("Segoe UI", 12), foreground="#4b5563")
+            style.configure("Section.TLabelframe.Label", font=("Segoe UI", 13, "bold"), foreground="#1f2937")
         except tk.TclError:
             pass
 
@@ -110,8 +110,11 @@ class CyanDealApp:
         controls.pack(fill="x", pady=(0, 8))
         action_row = ttk.Frame(controls)
         action_row.pack(fill="x")
-        self.scan_button = ttk.Button(
-            action_row, text="▶ BẮT ĐẦU THEO DÕI", command=self.toggle_scan
+        self.scan_button = tk.Button(
+            action_row, text="Khởi động", command=self.toggle_scan,
+            font=("Segoe UI", 13, "bold"), fg="white", bg="#dc4c4c",
+            activeforeground="white", activebackground="#c83d3d",
+            relief="flat", bd=0, padx=22, pady=12, cursor="hand2",
         )
         self.scan_button.pack(side="left", padx=(0, 8))
         self.check_button = ttk.Button(
@@ -160,7 +163,7 @@ class CyanDealApp:
         manager.pack(fill="both", expand=True)
         self.channel_listbox = tk.Listbox(
             manager, height=12, exportselection=False, activestyle="dotbox",
-            font=("Segoe UI", 11), foreground="#202124",
+            font=("Segoe UI", 13), foreground="#202124",
             selectbackground="#cfe5f5", selectforeground="#102a3a",
             highlightthickness=1,
         )
@@ -276,7 +279,7 @@ class CyanDealApp:
         log_frame.pack(fill="both", expand=True)
         self.log = tk.Text(
             log_frame, height=20, wrap="word", state="disabled",
-            font=("Consolas", 10), foreground="#202124",
+            font=("Consolas", 12), foreground="#202124",
             background="#ffffff", insertbackground="#202124",
         )
         log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log.yview)
@@ -506,7 +509,7 @@ class CyanDealApp:
         self.watcher.set_channels(self._enabled_sources())
         self.running = True
         self.stop_event.clear()
-        self.scan_button.configure(text="■ DỪNG THEO DÕI")
+        self.scan_button.configure(text="Dừng quét", bg="#159b67", activebackground="#118456")
         self.status.set(f"Đang khởi động theo dõi {len(self._enabled_sources())} kênh Telegram…")
         self._log("----------------------------------------")
         self._log(f"BẮT ĐẦU THEO DÕI ĐỒNG THỜI {len(self._enabled_sources())} KÊNH TELEGRAM.")
@@ -525,13 +528,13 @@ class CyanDealApp:
         if not self.running:
             return
         self.stop_event.set()
-        self.scan_button.configure(state="disabled", text="ĐANG DỪNG…")
+        self.scan_button.configure(state="disabled", text="Đang dừng…", bg="#9ca3af", activebackground="#9ca3af")
         self.status.set("Đang dừng theo dõi…")
         self._log("Đã nhận yêu cầu dừng.")
 
     def _finish_stop(self):
         self.running = False
-        self.scan_button.configure(state="normal", text="▶ BẮT ĐẦU THEO DÕI")
+        self.scan_button.configure(state="normal", text="Khởi động", bg="#dc4c4c", activebackground="#c83d3d")
         self.status.set("Đã dừng theo dõi.")
         self._log("ĐÃ DỪNG THEO DÕI.")
 
@@ -655,7 +658,7 @@ def _configure_default_fonts(root):
             font = tkfont.nametofont(name)
             current = font.actual()
             family = "Segoe UI" if current.get("family") != "Consolas" else "Consolas"
-            size = max(11, int(current.get("size", 10)))
+            size = max(13, int(current.get("size", 10)))
             font.configure(family=family, size=size)
     except (tk.TclError, KeyError, TypeError, ValueError):
         pass
