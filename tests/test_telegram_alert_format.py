@@ -7,7 +7,7 @@ from telegram_channel_watcher import ChannelPost, TelegramChannelWatcher
 
 
 class TelegramAlertFormatTests(unittest.TestCase):
-    def test_photo_caption_orders_classification_then_unchanged_original_and_source(self):
+    def test_photo_caption_keeps_original_and_puts_classification_at_end(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             original = "Tai nghe giảm sâu 50%\nGiá tốt trong hôm nay và đủ điều kiện áp dụng."
@@ -25,14 +25,14 @@ class TelegramAlertFormatTests(unittest.TestCase):
             self.assertTrue(sent)
             photo.assert_called_once()
             caption = photo.call_args.args[3]
-            self.assertTrue(caption.startswith("🔥 DEAL\n"))
+            self.assertTrue(caption.endswith("\n\n🔥 DEAL 50%"))
             self.assertIn(original, caption)
             self.assertIn("https://t.me/dealchannel/123", caption)
             send.assert_not_called()
             self.assertNotIn("MUA NGAY", caption)
             self.assertNotIn("Xem thêm", caption)
 
-    def test_text_only_post_keeps_classification_then_original_and_source_link(self):
+    def test_text_only_post_keeps_original_and_puts_classification_at_end(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             original = "Mô tả deal ngắn\nGiảm 35%"
@@ -43,7 +43,7 @@ class TelegramAlertFormatTests(unittest.TestCase):
             with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
                 watcher._relay_post(post, "TOKEN", "-1001", kind="deal")
             message = send.call_args.args[2]
-            self.assertTrue(message.startswith("🔥 DEAL\n"))
+            self.assertTrue(message.endswith("\n\n🔥 DEAL 35%"))
             self.assertIn(original, message)
             self.assertIn("https://t.me/dealchannel/456", message)
             self.assertNotIn("MUA NGAY", message)
