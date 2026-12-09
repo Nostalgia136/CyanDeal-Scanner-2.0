@@ -360,7 +360,7 @@ class CyanDealApp:
             access, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui
         ).pack(fill="x", pady=3)
         ttk.Button(
-            access, text="Làm mới danh sách", command=self._refresh_admin_users
+            access, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True)
         ).pack(fill="x", pady=(8, 3))
         ttk.Label(
             access,
@@ -485,12 +485,20 @@ class CyanDealApp:
             return None
         return self.user_records[selected[0]]
 
-    def _refresh_admin_users(self):
+    def _refresh_admin_users(self, force=False):
         if not hasattr(self, "user_listbox"):
             return
         selected_user = self._selected_admin_user()
         selected_id = selected_user.get("user_id") if selected_user else None
         snapshot = self.admin_store.snapshot()
+        signature = (
+            snapshot["owner_id"], tuple(snapshot["admin_ids"]),
+            tuple((item["user_id"], item.get("first_name"), item.get("last_name"),
+                   item.get("username")) for item in snapshot["users"]),
+        )
+        if not force and signature == getattr(self, "_admin_users_signature", None):
+            return
+        self._admin_users_signature = signature
         self.user_records = snapshot["users"]
         self.user_listbox.delete(0, "end")
         if hasattr(self, "set_owner_button"):
@@ -515,7 +523,8 @@ class CyanDealApp:
             self.user_listbox.selection_clear(0, "end")
             self.user_listbox.selection_set(selected_index)
             self.user_listbox.see(selected_index)
-            self._on_admin_user_select()
+            if selected_id != self.user_records[selected_index]["user_id"]:
+                self._on_admin_user_select()
         else:
             self.selected_user_label.set("Chưa có người dùng. Hãy nhắn /start với bot rồi bấm Làm mới danh sách.")
             for var in self.permission_vars.values():
