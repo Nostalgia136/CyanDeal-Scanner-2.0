@@ -130,20 +130,43 @@ class TelegramAdminBotTests(unittest.TestCase):
             })
             self.assertIn("chưa được cấp quyền /test", bot._send.call_args.args[1])
 
-    def test_expand_callback_sends_full_notification_detail(self):
+    def test_expand_callback_edits_original_message_instead_of_sending_new_one(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
             bot = self._bot(store, expanded=lambda key: f"Full deal detail {key}")
             bot._answer_callback = Mock()
             bot._send = Mock()
+            bot._expand_alert_in_place = Mock()
+            message = {"message_id": 44, "chat": {"id": -100123}, "text": "Short alert"}
             bot._handle_callback({
                 "id": "callback-1",
                 "from": {"id": 999},
-                "message": {"message_id": 44, "chat": {"id": -100123}},
+                "message": message,
                 "data": "more:abc123",
             })
-            bot._answer_callback.assert_called_once_with("callback-1")
-            bot._send.assert_called_once_with("-100123", "Full deal detail abc123")
+            bot._answer_callback.assert_called_once_with("callback-1", "Đã mở rộng nội dung.")
+            bot._expand_alert_in_place.assert_called_once_with(message, "Full deal detail abc123")
+            bot._send.assert_not_called()
+
+    def test_expand_photo_alert_uses_edit_caption_and_keeps_purchase_buttons(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            bot = self._bot(store)
+            bot._api = Mock(return_value={"ok": True})
+            message = {
+                "message_id": 44, "chat": {"id": -100123}, "photo": [{"file_id": "photo"}],
+                "reply_markup": {"inline_keyboard": [
+                    [{"text": "MUA NGAY", "url": "https://shop.example/item"}],
+                    [{"text": "Xem thêm", "callback_data": "more:abc"}],
+                ]},
+            }
+            bot._expand_alert_in_place(message, "Chi tiết đầy đủ")
+            args = bot._api.call_args
+            self.assertEqual(args.args[0], "editMessageCaption")
+            self.assertEqual(args.args[1]["caption"], "Chi tiết đầy đủ")
+            self.assertEqual(args.args[1]["reply_markup"]["inline_keyboard"], [
+                [{"text": "MUA NGAY", "url": "https://shop.example/item"}]
+            ])
 
 
 if __name__ == "__main__":
