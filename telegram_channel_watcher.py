@@ -505,14 +505,14 @@ def _split_message(message: str, limit: int = 3900) -> list[str]:
 
 
 class TelegramChannelWatcher:
-    """Poll a curated set of public Telegram previews with independent cursors."""
+    """Poll only public Telegram sources explicitly enabled by the user."""
 
     def __init__(
         self,
         state_path: str | Path,
         fetch_timeout: int = 20,
         max_backfill_pages: int = MAX_BACKFILL_PAGES,
-        channels: tuple[ChannelSource, ...] = CHANNEL_SOURCES,
+        channels: tuple[ChannelSource, ...] = (),
     ):
         self.state_path = Path(state_path)
         self.fetch_timeout = fetch_timeout
@@ -609,7 +609,7 @@ class TelegramChannelWatcher:
             if not channels:
                 raise RuntimeError("Chưa có kênh Telegram nào được bật.")
             results = []
-            worker_count = max(1, min(len(channels), 2))
+            worker_count = len(channels)
             with ThreadPoolExecutor(max_workers=worker_count) as executor:
                 pending = {
                     executor.submit(self._fetch_page, source.url): source
@@ -1432,12 +1432,12 @@ class TelegramChannelWatcher:
             # that explicitly instantiate the watcher with one source.
             single_channel = (
                 results[0]
-                if len(self.channels) == 1 and len(results) == 1 and not errors
+                if len(channels) == 1 and len(results) == 1 and not errors
                 else {}
             )
             return {
                 "baseline": (
-                    len(results) == len(self.channels)
+                    len(results) == len(channels)
                     and not errors
                     and all(item["baseline"] for item in results)
                 ),
@@ -1452,7 +1452,7 @@ class TelegramChannelWatcher:
                 "channels": diagnostic["channels"],
                 "errors": errors,
                 "channels_ok": ok_count,
-                "channels_total": len(self.channels),
+                "channels_total": len(channels),
                 "images_sent": diagnostic["images_sent"],
                 "images_missing": diagnostic["images_missing"],
                 "image_send_failures": diagnostic["image_send_failures"],
