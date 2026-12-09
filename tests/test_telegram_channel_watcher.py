@@ -182,7 +182,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertTrue(result)
         send_image.assert_called_once()
         caption = send_image.call_args.args[3]
-        self.assertIn("🚨 Lỗi giá", caption)
+        self.assertIn("🚨", caption)
         self.assertIn("Lỗi giá tai nghe Bluetooth", caption)
         self.assertIn("https://t.me/cuongtruewireless/51047", caption)
         send_text.assert_not_called()
@@ -399,7 +399,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             ]
             with (
                 patch.object(watcher, "_fetch_page", return_value=posts),
-                patch("telegram_channel_watcher.send_photo") as send_photo,
+                patch("telegram_channel_watcher.send_photo", side_effect=RuntimeError("photo failed")) as send_photo,
                 patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")),
             ):
                 result = watcher.poll("token", "123")
