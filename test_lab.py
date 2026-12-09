@@ -286,7 +286,7 @@ class TestLab(tk.Tk):
         else:
             compact_lines = data["compact"].splitlines()
             # Hide title and classification because both are already displayed above.
-            body_lines = compact_lines[1:]
+            body_lines = compact_lines[2:]
             self.body.configure(text="\\n".join(body_lines))
         self.more_button.configure(text="⌃  Thu gọn" if self.expanded else "⌄  📖 Xem thêm")
         self.image_slot.configure(
