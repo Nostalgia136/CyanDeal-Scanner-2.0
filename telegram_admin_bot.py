@@ -274,12 +274,19 @@ class TelegramAdminBot:
         keyboard = [row for row in keyboard if row]
         payload = {"chat_id": chat_id, "message_id": message_id}
 
+        if message.get("photo") and len(str(detail)) > 1024:
+            # Photo captions are limited to 1,024 characters. Keep the original
+            # photo alert intact and send the complete expanded description only
+            # after the user taps "Xem thêm".
+            self._send(chat_id, str(detail)[:4000])
+            self._api("editMessageReplyMarkup", {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "reply_markup": {"inline_keyboard": keyboard},
+            })
+            return {"ok": True, "description": "Expanded details sent separately"}
         if message.get("photo"):
-            # Telegram limits photo captions to 1,024 characters.
-            expanded = str(detail)
-            if len(expanded) > 1024:
-                expanded = expanded[:1000].rstrip() + "\n… (nội dung bị giới hạn bởi Telegram)"
-            payload["caption"] = expanded
+            payload["caption"] = str(detail)
             method = "editMessageCaption"
         else:
             payload["text"] = str(detail)[:4000]
