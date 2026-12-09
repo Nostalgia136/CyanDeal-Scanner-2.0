@@ -70,10 +70,28 @@ class CyanDealApp:
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
         self._ensure_admin_bot()
         self._apply_windows_startup(self.autostart_var.get())
-        if "--autostart" in sys.argv[1:]:
-            self._log("Được Windows tự khởi động; CyanDeal sẽ tự bắt đầu theo dõi.")
-            self.root.after(2500, self.start)
+        # The preference controls both Windows login startup and automatic
+        # monitoring whenever the user opens the app manually.
+        if self.autostart_var.get():
+            self.root.after(2500, self._auto_start_if_configured)
         self.root.after(3000, self._periodic_refresh_admin_users)
+
+    def _auto_start_if_configured(self):
+        """Start monitoring after launch when the saved preference is enabled."""
+        if not self.autostart_var.get():
+            return
+        if self.running:
+            return
+        if not self.token.get().strip() or not self.chat.get().strip():
+            self.status.set("Chưa tự theo dõi: cần cấu hình Bot Token và Chat ID.")
+            self._log("Tự khởi động bị bỏ qua vì chưa đủ cấu hình Telegram.")
+            return
+        if not self._enabled_sources():
+            self.status.set("Chưa tự theo dõi: cần bật ít nhất một kênh Telegram.")
+            self._log("Tự khởi động bị bỏ qua vì chưa có kênh Telegram nào đang bật.")
+            return
+        self._log("Tự bắt đầu theo dõi theo tùy chọn đã lưu.")
+        self.start()
 
     def _periodic_refresh_admin_users(self):
         try:
@@ -267,12 +285,34 @@ class CyanDealApp:
             text="Quét toàn bộ các kênh đang bật (ON) trong danh sách.",
             style="Subtle.TLabel",
         ).pack(anchor="w", pady=(9, 0))
-        ttk.Checkbutton(
-            controls,
-            text="Tự khởi động CyanDeal cùng Windows và tự bắt đầu theo dõi",
+        # A dedicated, flat settings surface keeps this important option
+        # visually consistent and removes the native dotted focus rectangle.
+        startup_card = tk.Frame(
+            controls, bg="#ffffff", bd=0, relief="flat",
+            highlightthickness=1, highlightbackground="#d1d5db",
+            highlightcolor="#d1d5db",
+        )
+        startup_card.pack(fill="x", pady=(10, 0))
+        startup_check = tk.Checkbutton(
+            startup_card,
+            text="Tự khởi động CyanDeal cùng Windows",
             variable=self.autostart_var,
             command=self._save_startup_preference,
-        ).pack(anchor="w", pady=(6, 0))
+            font=("Segoe UI", 14, "bold"),
+            fg="#1f2937", bg="#ffffff",
+            activeforeground="#123b5d", activebackground="#ffffff",
+            selectcolor="#ffffff",
+            relief="flat", bd=0, highlightthickness=0,
+            padx=12, pady=9, cursor="hand2",
+            anchor="w",
+        )
+        startup_check.pack(fill="x")
+        tk.Label(
+            startup_card,
+            text="Khi tùy chọn này bật, mở CyanDeal bằng tay hay cùng Windows đều tự bắt đầu theo dõi.",
+            font=("Segoe UI", 11), fg="#64748b", bg="#ffffff",
+            anchor="w", justify="left", wraplength=1000,
+        ).pack(fill="x", padx=(42, 12), pady=(0, 10))
         ttk.Label(
             controls, textvariable=self.status, foreground="#174a75",
             wraplength=1050, justify="left"
