@@ -278,9 +278,13 @@ class CyanDealApp:
         horizontal_scroll.grid(row=1, column=0, sticky="ew")
         workspace.rowconfigure(0, weight=1)
         workspace.columnconfigure(0, weight=1)
-        page_host = ttk.Frame(self.page_canvas)
+        # place()-managed tab pages do not contribute to their parent's
+        # requested geometry. Give the canvas host a real scrollable size;
+        # otherwise its height collapses to ~1 px and every tab looks blank.
+        page_host = ttk.Frame(self.page_canvas, width=1100, height=1100)
+        page_host.configure(width=1100, height=1100)
         self._page_window = self.page_canvas.create_window(
-            (0, 0), window=page_host, anchor="nw"
+            (0, 0), window=page_host, anchor="nw", width=1100, height=1100
         )
         page_host.bind(
             "<Configure>",
@@ -291,7 +295,9 @@ class CyanDealApp:
         self.page_canvas.bind(
             "<Configure>",
             lambda event: self.page_canvas.itemconfigure(
-                self._page_window, width=max(event.width, 900)
+                self._page_window,
+                width=max(event.width, 1100),
+                height=1100,
             ),
         )
         self.page_canvas.bind_all("<MouseWheel>", self._on_workspace_mousewheel)
