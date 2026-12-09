@@ -1083,8 +1083,7 @@ class TelegramChannelWatcher:
         keyboard = []
         if product_links:
             for index, link in enumerate(product_links, 1):
-                label = "🛒 MUA NGAY" if len(product_links) == 1 else f"🛒 MUA NGAY {index}"
-                keyboard.append([{"text": label, "url": link}])
+                keyboard.append([{"text": "🛒 MUA NGAY", "url": link}])
         if watcher is not None:
             expanded_key = watcher._save_expanded_notification(post, expanded_text)
             keyboard.append([{
