@@ -346,9 +346,10 @@ class CyanDealApp:
             self.permission_vars[key] = var
             ttk.Checkbutton(access, text=label, variable=var).pack(anchor="w", pady=3)
         ttk.Separator(access).pack(fill="x", pady=8)
-        ttk.Button(
+        self.set_owner_button = ttk.Button(
             access, text="Đặt người này làm Owner", command=self._set_owner_from_ui
-        ).pack(fill="x", pady=3)
+        )
+        self.set_owner_button.pack(fill="x", pady=3)
         ttk.Button(
             access, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui
         ).pack(fill="x", pady=3)
@@ -492,6 +493,10 @@ class CyanDealApp:
         snapshot = self.admin_store.snapshot()
         self.user_records = snapshot["users"]
         self.user_listbox.delete(0, "end")
+        if hasattr(self, "set_owner_button"):
+            self.set_owner_button.configure(
+                state="disabled" if snapshot["owner_id"] else "normal"
+            )
         selected_index = None
         for index, item in enumerate(self.user_records):
             user_id = item["user_id"]
@@ -501,7 +506,7 @@ class CyanDealApp:
             role = "OWNER" if user_id == snapshot["owner_id"] else (
                 "ADMIN" if user_id in snapshot["admin_ids"] else "Chưa cấp quyền"
             )
-            self.user_listbox.insert("end", f"{name} · {username}\nID {user_id} · {role}")
+            self.user_listbox.insert("end", f"{name} · {username} · ID {user_id} · {role}")
             if user_id == selected_id:
                 selected_index = index
         if selected_index is None and self.user_records:
