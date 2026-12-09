@@ -518,10 +518,11 @@ class TelegramAdminBot:
             self._answer_callback(str(callback.get("id") or ""), "Nút không còn hợp lệ.")
 
     def poll_once(self) -> int:
+        # Long polling gets a wider HTTP timeout than Telegram's server-side wait.
         result = self._api("getUpdates", {
-            "offset": self.offset, "timeout": 3,
+            "offset": self.offset, "timeout": 10,
             "allowed_updates": ["message", "callback_query"],
-        }, timeout=7)
+        }, timeout=20)
         updates = result.get("result") or []
         for update in updates:
             self.offset = max(self.offset, int(update.get("update_id", 0)) + 1)
@@ -537,13 +538,20 @@ class TelegramAdminBot:
         return len(updates)
 
     def run(self, stop_event):
+        backoff = 5
         while not stop_event.is_set():
             try:
                 self._set_commands()
                 self.poll_once()
+                backoff = 5
             except Exception as exc:
-                self.log(f"Bot lệnh quản trị Telegram: {exc}")
-                if "409" in str(exc) or "Conflict" in str(exc):
+                message = str(exc)
+                self.log(f"Bot lệnh quản trị Telegram: {message}")
+                if "409" in message or "Conflict" in message:
                     self.log("Bot lệnh bị xung đột getUpdates; kiểm tra xem có tiến trình khác dùng cùng Bot Token không.")
                     return
-                stop_event.wait(5)
+                retry_match = re.search(r"retry\\s+after\\s+(\\d+)", message, re.IGNORECASE)
+                wait_seconds = max(backoff, int(retry_match.group(1)) + 1) if retry_match else backoff
+                self.log(f"Bot quản trị sẽ tự kết nối lại sau {wait_seconds} giây.")
+                stop_event.wait(wait_seconds)
+                backoff = min(30, max(5, backoff * 2))
