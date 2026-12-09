@@ -77,18 +77,7 @@ class CyanDealApp:
             style.configure("TEntry", font=("Segoe UI", 14), padding=4)
             style.configure("Channel.TEntry", font=("Segoe UI", 14), padding=3)
             style.configure("Channel.TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
-            style.configure("TNotebook", background="#f3f4f6", borderwidth=0)
-            style.configure(
-                "TNotebook.Tab", font=("Segoe UI", 14, "bold"),
-                padding=(18, 10), background="#e5e7eb", foreground="#475569",
-                borderwidth=0,
-            )
-            # Selected state is listed first so hover cannot override its white text.
-            style.map(
-                "TNotebook.Tab",
-                background=[("selected", "#159b67"), ("!selected", "#e5e7eb")],
-                foreground=[("selected", "#ffffff"), ("!selected", "#475569")],
-            )
+            # Navigation is rendered with plain Tk buttons below, not native notebook tabs.
             style.configure("Header.TLabel", font=("Segoe UI", 26, "bold"), foreground="#123b5d")
             style.configure("Subtle.TLabel", font=("Segoe UI", 14), foreground="#4b5563")
             style.configure("Section.TLabelframe.Label", font=("Segoe UI", 16, "bold"), foreground="#1f2937")
@@ -107,17 +96,49 @@ class CyanDealApp:
             style="Subtle.TLabel",
         ).pack(side="left", padx=(12, 0), pady=(7, 0))
 
-        self.notebook = ttk.Notebook(shell, takefocus=0)
-        self.notebook.pack(fill="both", expand=True)
+        # Four custom navigation buttons replace ttk.Notebook tabs entirely.
+        # This avoids Windows focus outlines, vertical text shifts, and theme-dependent
+        # white notebook troughs. The unused strip shares the app background.
+        app_bg = "#f3f4f6"
+        nav = tk.Frame(shell, bg=app_bg, bd=0, highlightthickness=0)
+        nav.pack(fill="x", pady=(0, 8))
+        page_host = ttk.Frame(shell)
+        page_host.pack(fill="both", expand=True)
 
-        overview = ttk.Frame(self.notebook, padding=10)
-        channels_tab = ttk.Frame(self.notebook, padding=10)
-        rules_tab = ttk.Frame(self.notebook, padding=10)
-        log_tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(overview, text="Tổng quan")
-        self.notebook.add(channels_tab, text="Kênh Telegram")
-        self.notebook.add(rules_tab, text="Kết nối & quy tắc")
-        self.notebook.add(log_tab, text="Nhật ký")
+        self._tab_frames = {}
+        self._tab_buttons = {}
+        tab_specs = (
+            ("overview", "Tổng quan"),
+            ("channels", "Kênh Telegram"),
+            ("rules", "Kết nối & quy tắc"),
+            ("log", "Nhật ký"),
+        )
+        for column, (key, label) in enumerate(tab_specs):
+            button = tk.Button(
+                nav, text=label, command=lambda name=key: self._show_tab(name),
+                font=("Segoe UI", 14, "bold"), fg="#475569", bg="#e5e7eb",
+                activeforeground="#ffffff", activebackground="#159b67",
+                relief="flat", overrelief="flat", bd=0, borderwidth=0,
+                highlightthickness=0, takefocus=0, cursor="hand2",
+                padx=14, pady=10, height=2, anchor="center",
+            )
+            button.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 4, 0))
+            nav.columnconfigure(column, weight=1, uniform="tabs")
+            self._tab_buttons[key] = button
+
+        overview = ttk.Frame(page_host, padding=10)
+        channels_tab = ttk.Frame(page_host, padding=10)
+        rules_tab = ttk.Frame(page_host, padding=10)
+        log_tab = ttk.Frame(page_host, padding=10)
+        self._tab_frames = {
+            "overview": overview,
+            "channels": channels_tab,
+            "rules": rules_tab,
+            "log": log_tab,
+        }
+        for page in self._tab_frames.values():
+            page.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self._show_tab("overview")
 
         # Overview: the most-used controls and health information stay visible.
         controls = ttk.LabelFrame(overview, text="Điều khiển", padding=12)
@@ -313,6 +334,20 @@ class CyanDealApp:
                  "CyanDeal cần mở và đang theo dõi.",
             style="Subtle.TLabel", wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(8, 0))
+
+    def _show_tab(self, selected):
+        """Show one page and render a flat, color-coded navigation button."""
+        for name, button in self._tab_buttons.items():
+            active = name == selected
+            button.configure(
+                bg="#159b67" if active else "#e5e7eb",
+                fg="#ffffff" if active else "#475569",
+                activebackground="#159b67" if active else "#dbeafe",
+                activeforeground="#ffffff" if active else "#123b5d",
+                relief="flat", overrelief="flat", bd=0,
+                highlightthickness=0, takefocus=0,
+            )
+        self._tab_frames[selected].tkraise()
 
     @staticmethod
     def _field(parent, label, variable, row, secret=False):
