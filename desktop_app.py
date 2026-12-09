@@ -174,10 +174,11 @@ class CyanDealApp:
         )
         manager.pack(fill="both", expand=True)
         self.channel_listbox = tk.Listbox(
-            manager, height=12, exportselection=False, activestyle="dotbox",
-            font=("Segoe UI", 14), foreground="#202124",
-            selectbackground="#cfe5f5", selectforeground="#102a3a",
-            highlightthickness=1,
+            manager, height=12, exportselection=False, activestyle="none",
+            font=("Segoe UI", 14), foreground="#374151", background="#e5e7eb",
+            selectbackground="#159b67", selectforeground="#ffffff",
+            highlightthickness=1, highlightbackground="#d1d5db",
+            highlightcolor="#159b67", relief="flat", bd=0,
         )
         list_scroll = ttk.Scrollbar(
             manager, orient="vertical", command=self.channel_listbox.yview
@@ -355,7 +356,7 @@ class CyanDealApp:
         self.channel_listbox.delete(0, "end")
         for item in self.channel_config:
             state = "ĐANG BẬT" if item.get("enabled") else "ĐÃ TẮT"
-            self.channel_listbox.insert("end", f"{'●' if item.get('enabled') else '○'} {state}  @{item['username']} — {item['label']}")
+            self.channel_listbox.insert("end", f"{state}  @{item['username']} — {item['label']}")
 
     def _persist_channels(self):
         self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
