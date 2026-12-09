@@ -1090,8 +1090,8 @@ class TelegramChannelWatcher:
                 "text": "📖 Xem thêm",
                 "callback_data": f"more:{expanded_key}",
             }])
-        else:
-            keyboard.append([{"text": "📖 Xem thêm", "url": original_link or post.url}])
+        elif original_link:
+            keyboard.append([{"text": "📖 Xem thêm", "url": original_link}])
 
         if photo_url:
             try:
