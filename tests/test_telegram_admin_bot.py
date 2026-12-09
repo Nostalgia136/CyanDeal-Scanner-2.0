@@ -10,8 +10,10 @@ class AdminUserStoreTests(unittest.TestCase):
     def test_owner_is_immutable_and_can_manage_admins(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
+            store.record_user({"id": 12345, "first_name": "Owner"})
+            store.record_user({"id": 23456, "first_name": "Admin"})
             store.set_owner_once("12345")
-            store.add_admin("23456")
+            store.add_admin("23456", ["recent", "status"])
             self.assertEqual(store.role("12345"), "owner")
             self.assertEqual(store.role("23456"), "admin")
             with self.assertRaisesRegex(ValueError, "không thể thay đổi"):
@@ -25,10 +27,14 @@ class AdminUserStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "users.json"
             first = AdminUserStore(path)
+            first.record_user({"id": 111, "first_name": "Owner"})
+            first.record_user({"id": 222, "first_name": "Admin"})
             first.set_owner_once("111")
-            first.add_admin("222")
+            first.add_admin("222", ["recent", "status"])
             second = AdminUserStore(path)
-            self.assertEqual(second.snapshot(), {"owner_id": "111", "admin_ids": ["222"]})
+            self.assertEqual(second.snapshot()["owner_id"], "111")
+            self.assertEqual(second.snapshot()["admin_ids"], ["222"])
+            self.assertEqual(second.snapshot()["users"][1]["permissions"], ["recent", "status"])
 
 
 class TelegramAdminBotTests(unittest.TestCase):
@@ -44,6 +50,7 @@ class TelegramAdminBotTests(unittest.TestCase):
     def test_unauthorized_user_is_blocked(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
+            store.record_user({"id": 100, "first_name": "Owner"})
             store.set_owner_once("100")
             bot = self._bot(store)
             bot._send = Mock()
@@ -56,6 +63,9 @@ class TelegramAdminBotTests(unittest.TestCase):
     def test_admin_cannot_grant_admin(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
+            store.record_user({"id": 100, "first_name": "Owner"})
+            store.record_user({"id": 200, "first_name": "Admin"})
+            store.record_user({"id": 300, "first_name": "Candidate"})
             store.set_owner_once("100")
             store.add_admin("200")
             bot = self._bot(store)
@@ -70,6 +80,8 @@ class TelegramAdminBotTests(unittest.TestCase):
     def test_owner_can_grant_admin(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
+            store.record_user({"id": 100, "first_name": "Owner"})
+            store.record_user({"id": 300, "first_name": "Candidate"})
             store.set_owner_once("100")
             bot = self._bot(store)
             bot._send = Mock()
@@ -82,6 +94,7 @@ class TelegramAdminBotTests(unittest.TestCase):
     def test_recent_default_is_20_minutes_and_uses_pagination(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
+            store.record_user({"id": 100, "first_name": "Owner"})
             store.set_owner_once("100")
             history = Mock(return_value=[])
             bot = self._bot(store, history=history)
@@ -92,6 +105,27 @@ class TelegramAdminBotTests(unittest.TestCase):
             })
             history.assert_called_once_with(20)
             self.assertIn("20 phút", bot._send.call_args.args[1])
+
+    def test_start_discovers_user_and_command_permissions_are_enforced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            store.record_user({"id": 100, "first_name": "Owner"})
+            store.set_owner_once("100")
+            bot = self._bot(store)
+            bot._send = Mock()
+            bot._handle_command({
+                "chat": {"id": 200}, "from": {"id": 200, "first_name": "New", "username": "new_user"},
+                "text": "/start",
+            })
+            self.assertEqual(store.snapshot()["users"][1]["username"], "new_user")
+            store.add_admin("200", ["recent"])
+            self.assertTrue(store.is_allowed("200", "recent"))
+            self.assertFalse(store.is_allowed("200", "test"))
+            bot._handle_command({
+                "chat": {"id": 200}, "from": {"id": 200},
+                "text": "/test",
+            })
+            self.assertIn("chưa được cấp quyền /test", bot._send.call_args.args[1])
 
 
 if __name__ == "__main__":
