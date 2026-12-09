@@ -784,7 +784,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 result = watcher._relay_post(post, "token", "123", watcher=watcher, kind="deal")
             self.assertTrue(result)
             send_photo.assert_called_once()
-            all_sent_text = "\\n".join(call.args[2] for call in send_text.call_args_list)
+            all_sent_text = send_photo.call_args.args[3] + "\n" + "\n".join(call.args[2] for call in send_text.call_args_list)
             self.assertIn("Deal tai nghe Anker.", all_sent_text)
             self.assertIn("Mô tả chi tiết và điều kiện áp dụng.", all_sent_text)
             self.assertNotIn("MUA NGAY", all_sent_text)
