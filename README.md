@@ -1,5 +1,23 @@
 # CyanDeal Scanner 2.0 — Telegram Edition
 
+## Phòng thử nghiệm ngoại tuyến (CyanDeal Test Lab)
+
+Chạy công cụ xem trước mà không cần gửi tin Telegram hoặc build EXE:
+
+```bash
+python test_lab.py
+```
+
+Test Lab có các kịch bản Deal thường, Nhóm lỗi giá, bài nhiều sản phẩm và nội dung dài. Anh có thể đổi kịch bản, mở/thu gọn phần Xem thêm và mô phỏng nút MUA NGAY để xem toàn bộ mô tả cùng danh sách link. Công cụ dùng dữ liệu mẫu, không gọi mạng, không dùng Bot Token và không thay đổi trạng thái bot đang chạy.
+
+Chạy kiểm thử tự động cho phần xem trước:
+
+```bash
+python -m unittest tests.test_test_lab -v
+```
+
+Lưu ý: Test Lab hiện là bản mô phỏng giao diện/nội dung độc lập; nó chưa render chính xác Telegram Rich Message hoặc xác nhận Telegram API thật. Những phần đó vẫn cần kiểm thử tích hợp và một lượt gửi thử trên Telegram.
+
 ## Mục tiêu phiên bản
 
 CyanDeal hiện tập trung duy nhất vào việc theo dõi deal từ 7 kênh Telegram công khai và chuyển cảnh báo về nhóm Telegram của người dùng.
