@@ -45,8 +45,10 @@ class TestLabProductionRendererTests(unittest.TestCase):
         self.assertEqual(data["kind"], "deal")
         self.assertIn("500.000đ", data["expanded"])
 
-    def test_all_seven_configured_channels_are_included_in_lab_summary(self):
-        self.assertEqual(build_preview("deal")["source_count"], 7)
+    def test_preview_does_not_claim_a_fixed_number_of_active_channels(self):
+        data = build_preview("deal")
+        self.assertNotIn("source_count", data)
+        self.assertNotIn("active_channel_count", data)
 
     def test_actual_classifier_threshold_matrix_passes(self):
         results = rule_self_test()
