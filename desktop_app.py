@@ -1022,6 +1022,8 @@ class CyanDealApp:
                     errors = tuple((x.get("username"), x.get("error")) for x in result.get("errors", []))
                     if errors and errors != previous_errors:
                         self._post(self._log, "Lỗi kênh: " + " | ".join(f"@{n}: {e}" for n, e in errors))
+                    elif previous_errors and not errors:
+                        self._post(self._log, "Telegram đã kết nối lại; tiếp tục theo dõi các kênh.")
                     previous_errors = errors
                 except Exception as exc:
                     self._post(self._log, f"Theo dõi Telegram gặp lỗi: {exc}")
