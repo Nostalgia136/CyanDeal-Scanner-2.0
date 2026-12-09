@@ -71,8 +71,8 @@ class TelegramKeyboardTests(unittest.TestCase):
             self.assertTrue(sent)
             keyboard = send.call_args.kwargs["keyboard"]
             self.assertEqual(len(keyboard), 3)
-            self.assertEqual(keyboard[0][0]["text"], "🛒 MUA NGAY 1")
-            self.assertEqual(keyboard[1][0]["text"], "🛒 MUA NGAY 2")
+            self.assertEqual(keyboard[0][0]["text"], "🛒 MUA NGAY")
+            self.assertEqual(keyboard[1][0]["text"], "🛒 MUA NGAY")
             self.assertEqual(keyboard[2][0]["text"], "📖 Xem thêm")
             detail_key = keyboard[2][0]["callback_data"].split(":", 1)[1]
             expanded = watcher.get_expanded_notification(detail_key)
