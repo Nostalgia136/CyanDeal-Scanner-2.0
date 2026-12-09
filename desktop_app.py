@@ -72,10 +72,10 @@ class CyanDealApp:
                 style.theme_use("vista")
             style.configure(".", font=("Segoe UI", 16))
             style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937")
-            style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(9, 4))
+            style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
             style.configure("TEntry", font=("Segoe UI", 14), padding=4)
             style.configure("Channel.TEntry", font=("Segoe UI", 14), padding=3)
-            style.configure("Channel.TButton", font=("Segoe UI", 13, "bold"), padding=(8, 2))
+            style.configure("Channel.TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
             style.configure(
                 "TNotebook.Tab", font=("Segoe UI", 14, "bold"),
                 padding=(18, 10), background="#e5e7eb", foreground="#475569",
@@ -191,11 +191,11 @@ class CyanDealApp:
         manager_buttons = ttk.Frame(manager)
         manager_buttons.grid(row=1, column=0, columnspan=4, sticky="w", padx=4, pady=4)
         ttk.Button(
-            manager_buttons, text="Bật / Tắt kênh chọn",
+            manager_buttons, text="Bật / Tắt kênh chọn", width=22,
             command=self.toggle_selected_channel
         ).pack(side="left", padx=(0, 8))
         ttk.Button(
-            manager_buttons, text="Xóa kênh chọn",
+            manager_buttons, text="Xóa kênh chọn", width=22,
             command=self.delete_selected_channel
         ).pack(side="left")
 
@@ -212,12 +212,12 @@ class CyanDealApp:
         )
         self.channel_test_button = ttk.Button(
             manager, text="Kiểm tra kênh", command=self.check_one_channel,
-            style="Channel.TButton"
+            style="Channel.TButton", width=17
         )
         self.channel_test_button.grid(row=4, column=1, padx=4, pady=4)
         self.channel_add_button = ttk.Button(
             manager, text="Thêm kênh", command=self.add_checked_channel,
-            state="disabled", style="Channel.TButton"
+            state="disabled", style="Channel.TButton", width=17
         )
         self.channel_add_button.grid(row=4, column=2, padx=4, pady=4)
         self.channel_test_result = tk.StringVar(
@@ -240,10 +240,10 @@ class CyanDealApp:
         self._field(connection, "Chat ID nhóm lỗi giá (tùy chọn)", self.error_chat, 2)
         buttons = ttk.Frame(connection)
         buttons.grid(row=3, column=1, sticky="e", pady=6)
-        ttk.Button(buttons, text="Lưu cấu hình", command=self._save).pack(
+        ttk.Button(buttons, text="Lưu cấu hình", width=19, command=self._save).pack(
             side="left", padx=4
         )
-        ttk.Button(buttons, text="Lưu & gửi tin thử", command=self.test_telegram).pack(
+        ttk.Button(buttons, text="Lưu & gửi tin thử", width=19, command=self.test_telegram).pack(
             side="left", padx=4
         )
         ttk.Label(
