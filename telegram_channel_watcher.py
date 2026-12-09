@@ -693,7 +693,7 @@ class TelegramChannelWatcher:
                     break
                 except urllib.error.HTTPError as exc:
                     detail = exc.read().decode("utf-8", errors="replace")
-                    if exc.code == 429 and attempt < 2:
+                    if exc.code == 429:
                         retry_after = 0
                         try:
                             body = json.loads(detail)
@@ -707,13 +707,15 @@ class TelegramChannelWatcher:
                             except (TypeError, ValueError):
                                 retry_after = 0
                         if not retry_after:
-                            match = re.search(r"retry\s+after\s+(\d+)", detail, re.IGNORECASE)
+                            match = re.search(r"retry\\s+after\\s+(\\d+)", detail, re.IGNORECASE)
                             retry_after = int(match.group(1)) if match else 10
                         _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + max(1, retry_after) + 1
                         last_error = RuntimeError(
-                            f"Telegram giới hạn truy cập kênh (HTTP 429); sẽ thử lại sau {retry_after}s."
+                            f"Telegram giới hạn truy cập kênh (HTTP 429); chờ {retry_after}s trước lượt kế tiếp."
                         )
-                        continue
+                        if attempt < 2:
+                            continue
+                        break
                     last_error = RuntimeError(f"Telegram HTTP Error {exc.code}: {detail}")
                     break
                 except Exception as exc:
