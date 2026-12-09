@@ -1121,13 +1121,13 @@ class TelegramChannelWatcher:
         if post.photo_url:
             send_photo(
                 token, destination_chat_id, post.photo_url,
-                f"{detail}\\n📣 {source_label}",
+                f"{detail}\n📣 {source_label}",
             )
 
         chunks = []
         remaining = full_message
         while len(remaining) > 3900:
-            split_at = remaining.rfind("\\n", 0, 3900)
+            split_at = remaining.rfind("\n", 0, 3900)
             if split_at < 2000:
                 split_at = remaining.rfind(" ", 0, 3900)
             if split_at < 2000:
