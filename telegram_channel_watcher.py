@@ -1175,22 +1175,13 @@ class TelegramChannelWatcher:
                 "text": "🛒 MUA NGAY",
                 "callback_data": f"buy:{expanded_key}",
             }])
-        keyboard.append([{
-            "text": "📖 Xem thêm",
-            "callback_data": f"more:{expanded_key}",
-        }])
-
-        # Rich Messages render the details disclosure inline. Keep the purchase
-        # picker separate and preserve a single button for one product URL.
-        purchase_keyboard = [
-            row for row in keyboard
-            if row and all(not str(button.get("callback_data", "")).startswith("more:")
-                           for button in row)
-        ]
+        # "Xem thêm" is rendered by Telegram's native expandable Rich Message
+        # block, not an inline callback button. Only purchase actions belong
+        # in the keyboard below the alert.
         try:
             send_rich_alert(
                 token, destination_chat_id, compact_message, expanded_text,
-                photo_url=photo_url, keyboard=purchase_keyboard,
+                photo_url=photo_url, keyboard=keyboard,
             )
             if photo_url and diagnostics is not None:
                 diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
