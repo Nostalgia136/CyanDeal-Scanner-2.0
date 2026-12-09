@@ -46,6 +46,7 @@ class TelegramAdminBotTests(unittest.TestCase):
             status_provider=providers.get("status", lambda: {"running": True}),
             channels_provider=providers.get("channels", lambda: []),
             test_provider=providers.get("test", lambda: ["nhóm chính"]),
+            expanded_provider=providers.get("expanded"),
         )
 
     def test_unauthorized_user_is_blocked(self):
@@ -128,6 +129,21 @@ class TelegramAdminBotTests(unittest.TestCase):
                 "text": "/test",
             })
             self.assertIn("chưa được cấp quyền /test", bot._send.call_args.args[1])
+
+    def test_expand_callback_sends_full_notification_detail(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            bot = self._bot(store, expanded=lambda key: f"Full deal detail {key}")
+            bot._answer_callback = Mock()
+            bot._send = Mock()
+            bot._handle_callback({
+                "id": "callback-1",
+                "from": {"id": 999},
+                "message": {"message_id": 44, "chat": {"id": -100123}},
+                "data": "more:abc123",
+            })
+            bot._answer_callback.assert_called_once_with("callback-1")
+            bot._send.assert_called_once_with("-100123", "Full deal detail abc123")
 
 
 if __name__ == "__main__":
