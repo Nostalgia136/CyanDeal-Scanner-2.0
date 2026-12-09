@@ -181,10 +181,12 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
         send_image.assert_called_once()
-        self.assertIn("Lỗi giá tai nghe Bluetooth", send_text.call_args.args[2])
-        self.assertIn("https://t.me/cuongtruewireless/51047", send_text.call_args.args[2])
-        self.assertNotIn("MUA NGAY", send_text.call_args.args[2])
-        self.assertIsNone(send_text.call_args.kwargs.get("keyboard"))
+        caption = send_image.call_args.args[3]
+        self.assertIn("🚨 Lỗi giá", caption)
+        self.assertIn("Lỗi giá tai nghe Bluetooth", caption)
+        self.assertIn("https://t.me/cuongtruewireless/51047", caption)
+        send_text.assert_not_called()
+        self.assertNotIn("MUA NGAY", caption)
 
     def test_internal_test_alert_does_not_show_fake_original_post_link(self):
         post = ChannelPost(
@@ -381,8 +383,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 1)
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
-            send_text.assert_called_once()
-            self.assertIn("Lỗi giá", send_text.call_args.args[2])
+            send_text.assert_not_called()
+            self.assertIn("Lỗi giá", send_image.call_args.args[3])
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
             state_path = Path(folder) / "state.json"
