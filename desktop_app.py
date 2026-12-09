@@ -72,9 +72,11 @@ class CyanDealApp:
                 style.theme_use("vista")
             style.configure(".", font=("Segoe UI", 16))
             style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937")
-            style.configure("TButton", font=("Segoe UI", 16, "bold"), padding=(18, 13))
-            style.configure("TEntry", font=("Segoe UI", 16), padding=7)
-            style.configure("TNotebook.Tab", font=("Segoe UI", 16, "bold"), padding=(20, 13))
+            style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(9, 4))
+            style.configure("TEntry", font=("Segoe UI", 14), padding=4)
+            style.configure("Channel.TEntry", font=("Segoe UI", 14), padding=3)
+            style.configure("Channel.TButton", font=("Segoe UI", 13, "bold"), padding=(8, 2))
+            style.configure("TNotebook.Tab", font=("Segoe UI", 14, "bold"), padding=(15, 8))
             style.configure("Header.TLabel", font=("Segoe UI", 26, "bold"), foreground="#123b5d")
             style.configure("Subtle.TLabel", font=("Segoe UI", 14), foreground="#4b5563")
             style.configure("Section.TLabelframe.Label", font=("Segoe UI", 16, "bold"), foreground="#1f2937")
@@ -112,15 +114,15 @@ class CyanDealApp:
         action_row.pack(fill="x")
         self.scan_button = tk.Button(
             action_row, text="Khởi động", command=self.toggle_scan,
-            font=("Segoe UI", 16, "bold"), fg="white", bg="#dc4c4c",
+            font=("Segoe UI", 14, "bold"), fg="white", bg="#dc4c4c",
             activeforeground="white", activebackground="#c83d3d",
-            relief="flat", bd=0, width=22, height=2, padx=10, pady=10, cursor="hand2",
+            relief="flat", bd=0, width=13, height=1, padx=8, pady=4, cursor="hand2",
         )
         self.scan_button.pack(side="left", padx=(0, 8))
         self.check_button = ttk.Button(
             action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels
         )
-        self.check_button.configure(width=30)
+        self.check_button.configure(width=25)
         self.check_button.pack(side="left")
         ttk.Label(
             controls,
@@ -164,7 +166,7 @@ class CyanDealApp:
         manager.pack(fill="both", expand=True)
         self.channel_listbox = tk.Listbox(
             manager, height=12, exportselection=False, activestyle="dotbox",
-            font=("Segoe UI", 16), foreground="#202124",
+            font=("Segoe UI", 14), foreground="#202124",
             selectbackground="#cfe5f5", selectforeground="#102a3a",
             highlightthickness=1,
         )
@@ -195,15 +197,17 @@ class CyanDealApp:
         ).grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=(0, 3))
         self.new_channel = tk.StringVar()
         self.new_channel.trace_add("write", self._on_new_channel_changed)
-        ttk.Entry(manager, textvariable=self.new_channel).grid(
+        ttk.Entry(manager, textvariable=self.new_channel, style="Channel.TEntry").grid(
             row=4, column=0, sticky="ew", padx=4, pady=4
         )
         self.channel_test_button = ttk.Button(
-            manager, text="Kiểm tra kênh", command=self.check_one_channel
+            manager, text="Kiểm tra kênh", command=self.check_one_channel,
+            style="Channel.TButton"
         )
         self.channel_test_button.grid(row=4, column=1, padx=4, pady=4)
         self.channel_add_button = ttk.Button(
-            manager, text="Thêm kênh", command=self.add_checked_channel, state="disabled"
+            manager, text="Thêm kênh", command=self.add_checked_channel,
+            state="disabled", style="Channel.TButton"
         )
         self.channel_add_button.grid(row=4, column=2, padx=4, pady=4)
         self.channel_test_result = tk.StringVar(
