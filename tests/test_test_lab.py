@@ -23,7 +23,7 @@ class TestLabPreviewTests(unittest.TestCase):
     def test_long_content_is_not_silently_truncated_in_preview(self):
         data = preview_data("long")
         self.assertGreater(len(data["expanded"]), 300)
-        self.assertTrue(data["expanded"].endswith("mua hàng. " * 0) is False or len(data["expanded"]) > 300)
+        self.assertTrue(data["expanded"].endswith("mua hàng. "))
 
     def test_unknown_scenario_is_rejected(self):
         with self.assertRaises(ValueError):
