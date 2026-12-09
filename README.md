@@ -8,15 +8,17 @@ Chạy công cụ xem trước mà không cần gửi tin Telegram hoặc build 
 python test_lab.py
 ```
 
-Test Lab có các kịch bản Deal thường, Nhóm lỗi giá, bài nhiều sản phẩm và nội dung dài. Anh có thể đổi kịch bản, mở/thu gọn phần Xem thêm và mô phỏng nút MUA NGAY để xem toàn bộ mô tả cùng danh sách link. Công cụ dùng dữ liệu mẫu, không gọi mạng, không dùng Bot Token và không thay đổi trạng thái bot đang chạy.
+Test Lab gọi trực tiếp bộ dựng cảnh báo `TelegramChannelWatcher._relay_post` của CyanDeal. Hàm gửi Telegram được chặn bằng mock trong lúc xem trước; Lab không dùng Bot Token thật, không gọi mạng và không thay đổi trạng thái bot đang chạy.
 
-Chạy kiểm thử tự động cho phần xem trước:
+Các tình huống gồm Deal thường, Nhóm lỗi giá, nhiều sản phẩm, nội dung dài và giảm tiền mặt 500.000đ. Anh có thể xem nội dung rút gọn/mở rộng, số nút MUA NGAY, link sản phẩm, kết quả bộ lọc và danh sách 7 kênh được khai báo trong mã nguồn. Nếu nội dung chạm giới hạn cắt 3.900 ký tự, Lab sẽ hiện cảnh báo thay vì giấu đi.
+
+Chạy kiểm thử tự động cho Lab:
 
 ```bash
 python -m unittest tests.test_test_lab -v
 ```
 
-Lưu ý: Test Lab hiện là bản mô phỏng giao diện/nội dung độc lập; nó chưa render chính xác Telegram Rich Message hoặc xác nhận Telegram API thật. Những phần đó vẫn cần kiểm thử tích hợp và một lượt gửi thử trên Telegram.
+Giới hạn: Lab xác nhận nội dung do bộ dựng cảnh báo tạo ra và luồng dữ liệu giả lập; nó không xác nhận ảnh từ trang bán hàng có tải được ngoài đời, kênh Telegram có truy cập được, Telegram API chấp nhận Rich Message, hay bot chạy liên tục trên Windows. Các mục đó cần kiểm thử tích hợp riêng.
 
 ## Mục tiêu phiên bản
 
