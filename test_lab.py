@@ -97,17 +97,19 @@ def build_preview(scenario: str) -> dict:
     if kind == "none":
         kind = "deal"
 
-    captured = {"chunks": [], "photos": []}
+    captured = {"chunks": [], "photos": [], "compact": ""}
     dry_watcher = _DryRunWatcher()
 
     def capture_photo(_token, _chat_id, photo_url, caption, keyboard=None):
         captured["photos"].append({"photo_url": photo_url, "caption": caption})
         captured["photo_url"] = photo_url
+        captured["compact"] = caption
         return {"ok": True, "dry_run": True}
 
     def capture_text(_token, _chat_id, message, keyboard=None):
         captured["chunks"].append(message)
-        captured["compact"] = message
+        if not captured["compact"]:
+            captured["compact"] = message
         return {"ok": True, "dry_run": True}
 
     with (patch.object(watcher_module, "send_photo", side_effect=capture_photo),
@@ -133,7 +135,9 @@ def build_preview(scenario: str) -> dict:
         "kind": kind,
         "title": post.text.splitlines()[0],
         "compact": captured["compact"],
+        "caption": captured["photos"][0]["caption"] if captured["photos"] else "",
         "full_message": full_message,
+        "original_text": post.text,
         "photo_url": captured.get("photo_url", ""),
         "photos": captured["photos"],
         "keyboard": keyboard,
@@ -261,11 +265,9 @@ class TestLab(tk.Tk):
             return
 
         self.current = data
-        self.title_label.configure(text=data["title"])
-        self.label_label.configure(
-            text="🚨 Nhóm lỗi giá" if data["kind"] == "error" else "🔥 Deal công nghệ"
-        )
-        self.body.configure(text=data["full_message"])
+        self.title_label.configure(text="🚨 LỖI GIÁ" if data["kind"] == "error" else "🔥 DEAL")
+        self.label_label.configure(text="")
+        self.body.configure(text=data["original_text"])
         self.image_slot.configure(
             text="TIN NHẮN VĂN BẢN ĐẦY ĐỦ · Không dùng nút mở rộng"
         )
