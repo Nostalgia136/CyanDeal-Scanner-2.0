@@ -342,7 +342,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertFalse(diagnostic["ok"])
             self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
-    def test_all_seven_channels_accept_normal_deals(self):
+    def test_available_channel_presets_accept_normal_deals(self):
         self.assertEqual(len(CHANNEL_SOURCES), 7)
         self.assertEqual(len({source.username for source in CHANNEL_SOURCES}), 7)
         self.assertTrue(all(not source.error_only for source in CHANNEL_SOURCES))
