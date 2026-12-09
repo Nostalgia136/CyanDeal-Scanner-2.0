@@ -10,7 +10,7 @@ python test_lab.py
 
 Test Lab gọi trực tiếp bộ dựng cảnh báo `TelegramChannelWatcher._relay_post` của CyanDeal. Hàm gửi Telegram được chặn bằng mock trong lúc xem trước; Lab không dùng Bot Token thật, không gọi mạng và không thay đổi trạng thái bot đang chạy.
 
-Các tình huống gồm Deal thường, Nhóm lỗi giá, nhiều sản phẩm, nội dung dài và giảm tiền mặt 500.000đ. Anh có thể xem nội dung rút gọn/mở rộng, số nút MUA NGAY, link sản phẩm, kết quả bộ lọc và danh sách 7 kênh được khai báo trong mã nguồn. Nếu nội dung chạm giới hạn cắt 3.900 ký tự, Lab sẽ hiện cảnh báo thay vì giấu đi.
+Các tình huống gồm Deal thường, Nhóm lỗi giá, nhiều sản phẩm, nội dung dài và giảm tiền mặt 500.000đ. Anh có thể xem nội dung rút gọn/mở rộng, số nút MUA NGAY, link sản phẩm, kết quả bộ lọc và nguyên tắc chỉ quét các kênh đang bật ON trong cấu hình ứng dụng. Nếu nội dung chạm giới hạn cắt 3.900 ký tự, Lab sẽ hiện cảnh báo thay vì giấu đi.
 
 Chạy kiểm thử tự động cho Lab:
 
@@ -22,13 +22,13 @@ Giới hạn: Lab xác nhận nội dung do bộ dựng cảnh báo tạo ra và
 
 ## Mục tiêu phiên bản
 
-CyanDeal hiện tập trung duy nhất vào việc theo dõi deal từ 7 kênh Telegram công khai và chuyển cảnh báo về nhóm Telegram của người dùng.
+CyanDeal theo dõi các kênh Telegram công khai do người dùng thêm vào danh sách và đang bật ON; chỉ các kênh ON mới được đưa vào hàng đợi quét và chuyển cảnh báo về nhóm Telegram của người dùng. Không khóa số lượng kênh cố định.
 
 **Phiên bản Telegram Edition không sử dụng TinyFish, không quét sản phẩm trên sàn, không đọc link sản phẩm riêng, không phân tích voucher và không dùng Telegram bot để nhận link riêng.** Ứng dụng không gọi TinyFish API, không cần API Key/Profile ID và không có chức năng mở khóa TinyFish.
 
 ## Chức năng
 
-- Theo dõi song song 7 kênh công khai:
+- Theo dõi song song tất cả kênh công khai đang bật ON (không khóa cứng số lượng). Các kênh mẫu ban đầu có thể bật/tắt hoặc bổ sung trong tab Quản lý kênh:
   - `@cuongtruewireless`
   - `@ankervn`
   - `@congdongchoisacvn`
@@ -52,7 +52,7 @@ CyanDeal hiện tập trung duy nhất vào việc theo dõi deal từ 7 kênh T
 - Owner có toàn quyền; Admin được cấp riêng từng lệnh: /recent, /status, /channels, /test và /admins.
 - Bot hỗ trợ /start, /help, /status, /channels, /recent, /test, /admins; riêng Owner có /addadmin và /removeadmin.
 - /recent mặc định xem deal đã gửi trong 20 phút gần nhất; có thể dùng /recent 10, /recent 20, /recent 25 hoặc /recent 60. Mỗi trang tối đa 10 deal.
-- Có nút kiểm tra 7 kênh (chỉ đọc, không gửi tin và không thay đổi mốc bài) và nút gửi tin nhắn thử Telegram.
+- Có nút kiểm tra các kênh đang bật ON (chỉ đọc, không gửi tin và không thay đổi mốc bài) và nút gửi tin nhắn thử Telegram.
 
 ## Cấu hình
 
@@ -66,7 +66,7 @@ Bot cần được thêm vào các nhóm và có quyền gửi tin. Token đư�
 
 `%LOCALAPPDATA%\\CyanDealScanner`
 
-Dữ liệu theo dõi 7 kênh được giữ qua các lần cập nhật EXE, vì vậy khi thay EXE không tự gửi lại toàn bộ bài cũ.
+Dữ liệu theo dõi từng kênh được giữ qua các lần cập nhật EXE, vì vậy khi thay EXE không tự gửi lại toàn bộ bài cũ.
 
 ## Giới hạn cần biết
 
