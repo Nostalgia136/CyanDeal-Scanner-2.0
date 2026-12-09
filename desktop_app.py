@@ -1054,7 +1054,7 @@ class CyanDealApp:
         self.scan_button.configure(text="Dừng quét", bg="#159b67", activebackground="#118456")
         self.status.set(f"Đang khởi động theo dõi {len(self._enabled_sources())} kênh Telegram…")
         self._log("----------------------------------------")
-        self._log(f"BẮT ĐẦU THEO DÕI ĐỒNG THỜI {len(self._enabled_sources())} KÊNH TELEGRAM.")
+        self._log(f"BẮT ĐẦU THEO DÕI {len(self._enabled_sources())} KÊNH ĐANG BẬT (ON).")
         self._log("Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
         scan_token = self.token.get().strip()
         scan_chat = self.chat.get().strip()
