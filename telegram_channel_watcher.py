@@ -1377,7 +1377,9 @@ class TelegramChannelWatcher:
                 channels = tuple(self.channels)
             if not channels:
                 raise RuntimeError("Chưa có kênh Telegram nào được bật.")
-            worker_count = max(1, min(len(channels), 2))
+            # Every enabled channel gets its own fetch worker. Disabled channels are
+            # absent from the active list, so there is no fixed seven-channel scan.
+            worker_count = len(channels)
             with ThreadPoolExecutor(max_workers=worker_count) as executor:
                 pending = {
                     executor.submit(self._fetch_page, source.url): source
