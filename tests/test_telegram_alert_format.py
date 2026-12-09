@@ -28,8 +28,8 @@ class TelegramKeyboardTests(unittest.TestCase):
             "ok": True, "result": {"message_id": 10}
         }).encode())
         keyboard = [
-            [{"text": "🛒 MUA NGAY 1", "url": "https://www.lazada.vn/item-one"}],
-            [{"text": "🛒 MUA NGAY 2", "url": "https://shopee.vn/item-two"}],
+            [{"text": "🛒 MUA NGAY", "url": "https://www.lazada.vn/item-one"}],
+            [{"text": "🛒 MUA NGAY", "url": "https://shopee.vn/item-two"}],
             [{"text": "📖 Xem thêm", "callback_data": "more:abc123"}],
         ]
         with patch("telegram_sender.urllib.request.urlopen", return_value=response) as open_url:
