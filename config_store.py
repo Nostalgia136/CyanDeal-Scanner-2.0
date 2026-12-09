@@ -37,6 +37,7 @@ DEFAULTS: dict[str, Any] = {
     "config_ver": CONFIG_VERSION,
     "marketplaces": ["shopee", "lazada"],
     "telegram_channels": DEFAULT_TELEGRAM_CHANNELS,
+    "run_on_startup": True,
 }
 
 
@@ -93,6 +94,8 @@ def save_config(
 
 
 def _validate(c: dict[str, Any]) -> None:
+    if not isinstance(c.get("run_on_startup", True), bool):
+        raise ValueError("run_on_startup phải là true/false")
     for key in (
         "min_price",
         "interval_min",

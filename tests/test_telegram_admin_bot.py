@@ -47,6 +47,7 @@ class TelegramAdminBotTests(unittest.TestCase):
             channels_provider=providers.get("channels", lambda: []),
             test_provider=providers.get("test", lambda: ["nhóm chính"]),
             expanded_provider=providers.get("expanded"),
+            purchase_links_provider=providers.get("purchase_links"),
         )
 
     def test_unauthorized_user_is_blocked(self):
@@ -167,6 +168,65 @@ class TelegramAdminBotTests(unittest.TestCase):
             self.assertEqual(args.args[1]["reply_markup"]["inline_keyboard"], [
                 [{"text": "MUA NGAY", "url": "https://shop.example/item"}]
             ])
+
+
+    def test_expand_long_photo_alert_sends_full_detail_without_caption_truncation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            bot = self._bot(store)
+            bot._api = Mock(return_value={"ok": True})
+            bot._send = Mock(return_value={"ok": True})
+            message = {
+                "message_id": 44, "chat": {"id": -100123},
+                "photo": [{"file_id": "photo"}],
+                "reply_markup": {"inline_keyboard": [
+                    [{"text": "MUA NGAY", "url": "https://shop.example/item"}],
+                    [{"text": "Xem thêm", "callback_data": "more:abc"}],
+                ]},
+            }
+            detail = "Mô tả đầy đủ. " * 120
+            bot._expand_alert_in_place(message, detail)
+            bot._send.assert_called_once_with("-100123", detail)
+            bot._api.assert_called_once_with("editMessageReplyMarkup", {
+                "chat_id": "-100123", "message_id": 44,
+                "reply_markup": {"inline_keyboard": [
+                    [{"text": "MUA NGAY", "url": "https://shop.example/item"}]
+                ]},
+            })
+
+    def test_buy_callback_sends_one_message_with_description_and_all_links(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            links = [
+                "https://www.lazada.vn/products/item-a",
+                "https://shopee.vn/item-b",
+            ]
+            description = "Bàn phím cơ giảm giá.\\nThông tin và điều kiện áp dụng."
+            bot = self._bot(
+                store,
+                purchase_links=lambda key: links,
+                expanded=lambda key: description,
+            )
+            bot._answer_callback = Mock()
+            bot._api = Mock(return_value={"ok": True})
+            message = {"message_id": 44, "chat": {"id": -100123}}
+            bot._handle_callback({
+                "id": "callback-buy",
+                "from": {"id": 999},
+                "message": message,
+                "data": "buy:abc123",
+            })
+            bot._answer_callback.assert_called_once_with(
+                "callback-buy", "Đã gửi mô tả và toàn bộ link sản phẩm."
+            )
+            args = bot._api.call_args
+            self.assertEqual(args.args[0], "sendMessage")
+            self.assertEqual(args.args[1]["chat_id"], "-100123")
+            sent_text = args.args[1]["text"]
+            self.assertIn(description, sent_text)
+            self.assertIn(links[0], sent_text)
+            self.assertIn(links[1], sent_text)
+            self.assertNotIn("inline_keyboard", args.args[1])
 
 
 if __name__ == "__main__":

@@ -175,77 +175,49 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             "https://cdn.example/item.jpg",
         )
 
-    def test_relay_includes_category_product_link_and_purchase_button(self):
-        post = ChannelPost(
-            51047,
-            "Lỗi giá tai nghe Bluetooth",
-            "https://cdn.example/post.jpg",
-            ["https://www.lazada.vn/products/earbuds"],
-        )
-        with patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send_image, \
-             patch("telegram_channel_watcher.send_message") as send_text:
+    def test_relay_sends_source_image_and_original_text_without_buttons(self):
+        post = ChannelPost(51047, "Lỗi giá tai nghe Bluetooth\\nMô tả đầy đủ.", "https://cdn.example/post.jpg", ["https://www.lazada.vn/products/earbuds"])
+        with patch("telegram_channel_watcher.send_photo") as send_image, patch("telegram_channel_watcher.send_message") as send_text:
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
         send_image.assert_called_once()
-        self.assertIn(post.text, send_image.call_args.args[3])
-        self.assertIn("Tai nghe", send_image.call_args.args[3])
-        keyboard = send_image.call_args.kwargs["keyboard"]
-        self.assertEqual(keyboard[0][0]["url"], "https://www.lazada.vn/products/earbuds")
-        self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
+        caption = send_image.call_args.args[3]
+        self.assertIn("🚨", caption)
+        self.assertIn("Lỗi giá tai nghe Bluetooth", caption)
+        self.assertIn("https://t.me/cuongtruewireless/51047", caption)
         send_text.assert_not_called()
+        self.assertNotIn("MUA NGAY", caption)
 
     def test_internal_test_alert_does_not_show_fake_original_post_link(self):
         post = ChannelPost(
-            0,
-            "🧪 KIỂM THỬ NỘI BỘ — Tai nghe Bluetooth giảm 35%",
-            "",
-            [],
-            channel_username="cuongtruewireless",
-            channel_label="KIỂM THỬ NỘI BỘ",
+            0, "🧪 KIỂM THỬ NỘI BỘ — Tai nghe Bluetooth giảm 35%", "", [],
+            channel_username="cuongtruewireless", channel_label="KIỂM THỬ NỘI BỘ",
         )
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(post, "token", "123", kind="deal")
         message = send_text.call_args.args[2]
         self.assertIn("Tin giả lập nội bộ", message)
-        self.assertNotIn("Bài gốc:", message)
-        self.assertNotIn("/0", message)
-        self.assertFalse(any(
-            button.get("url", "").endswith("/0")
-            for row in send_text.call_args.kwargs["keyboard"]
-            for button in row
-        ))
+        self.assertNotIn("https://t.me/cuongtruewireless/0", message)
+        self.assertNotIn("MUA NGAY", message)
+        self.assertIsNone(send_text.call_args.kwargs.get("keyboard"))
 
-    def test_product_page_image_is_used_when_channel_post_has_no_photo(self):
-        post = ChannelPost(
-            51048,
-            "Lỗi giá tai nghe Bluetooth",
-            "",
-            ["https://www.lazada.vn/products/earbuds"],
-        )
-        with patch.object(TelegramChannelWatcher, "_fetch_product_image",
-                          return_value="https://cdn.example/product.jpg") as fetch_image, \
-             patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send_image:
-            result = TelegramChannelWatcher._relay_post(
-                post, "token", "123", watcher=TelegramChannelWatcher("unused.json")
-            )
+    def test_full_text_delivery_does_not_depend_on_product_image_lookup(self):
+        post = ChannelPost(51048, "Deal tai nghe Bluetooth\nGiảm 35%", "", ["https://www.lazada.vn/products/earbuds"])
+        with patch.object(TelegramChannelWatcher, "_fetch_product_image") as fetch_image, patch("telegram_channel_watcher.send_photo") as send_photo, patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send_text:
+            result = TelegramChannelWatcher._relay_post(post, "token", "123", watcher=TelegramChannelWatcher("unused.json"))
         self.assertTrue(result)
-        fetch_image.assert_called_once_with("https://www.lazada.vn/products/earbuds")
-        self.assertEqual(send_image.call_args.args[2], "https://cdn.example/product.jpg")
-
-    def test_text_alert_includes_product_link_and_button_when_no_image(self):
-        post = ChannelPost(
-            51049,
-            "Bug giá điện thoại",
-            "",
-            ["https://www.shopee.vn/product/123"],
-        )
+        fetch_image.assert_not_called()
+        send_photo.assert_not_called()
+        self.assertIn("Deal tai nghe Bluetooth", send_text.call_args.args[2])
+    def test_text_alert_has_no_purchase_or_expand_buttons(self):
+        post = ChannelPost(51049, "Bug giá điện thoại", "", ["https://www.shopee.vn/product/123"])
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(post, "token", "123")
         send_text.assert_called_once()
-        self.assertIn("Điện thoại", send_text.call_args.args[2])
-        keyboard = send_text.call_args.kwargs["keyboard"]
-        self.assertEqual(keyboard[0][0]["url"], "https://www.shopee.vn/product/123")
-        self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
+        self.assertIn("Bug giá điện thoại", send_text.call_args.args[2])
+        self.assertNotIn("MUA NGAY", send_text.call_args.args[2])
+        self.assertNotIn("Xem thêm", send_text.call_args.args[2])
+        self.assertIsNone(send_text.call_args.kwargs.get("keyboard"))
 
     def test_product_preview_image_is_only_fetched_from_supported_marketplaces(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -298,7 +270,6 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             )
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "main-chat")
-        self.assertIn("Deal giảm 35%", send_text.call_args_list[0].args[2])
         self.assertEqual(send_text.call_args_list[1].args[1], "error-chat")
         self.assertIn("Mã giảm giá 50%", send_text.call_args_list[1].args[2])
 
@@ -342,10 +313,32 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertFalse(diagnostic["ok"])
             self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
-    def test_all_seven_channels_accept_normal_deals(self):
-        self.assertEqual(len(CHANNEL_SOURCES), 7)
-        self.assertEqual(len({source.username for source in CHANNEL_SOURCES}), 7)
+    def test_available_channel_presets_accept_normal_deals(self):
+        # Presets are examples only; the live watcher accepts any user-enabled
+        # channel list and is not limited to a fixed number of sources.
+        self.assertGreater(len(CHANNEL_SOURCES), 0)
+        self.assertEqual(
+            len({source.username for source in CHANNEL_SOURCES}),
+            len(CHANNEL_SOURCES),
+        )
         self.assertTrue(all(not source.error_only for source in CHANNEL_SOURCES))
+
+    def test_poll_uses_all_enabled_channels_without_a_fixed_seven_channel_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            channels = tuple(
+                ChannelSource(f"dealchannel{i}", f"Deal channel {i}")
+                for i in range(1, 10)
+            )
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=channels)
+            posts = {
+                source.url: [ChannelPost(1000 + index, "Bài mới", channel_username=source.username)]
+                for index, source in enumerate(channels)
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts[url]) as fetch_page:
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["channels_total"], len(channels))
+            self.assertEqual(result["channels_ok"], len(channels))
+            self.assertEqual(fetch_page.call_count, len(channels))
 
     def test_first_poll_sets_baseline_and_ignores_all_existing_posts(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -380,32 +373,18 @@ class TelegramChannelWatcherTests(unittest.TestCase):
     def test_only_new_matching_posts_are_relayed_and_cursor_advances(self):
         with tempfile.TemporaryDirectory() as folder:
             state_path = Path(folder) / "state.json"
-            state_path.write_text(
-                '{"channels":{"cuongtruewireless":{"last_seen_id":51044}}}',
-                encoding="utf-8",
-            )
+            state_path.write_text('{"channels":{"cuongtruewireless":{"last_seen_id":51044}}}', encoding="utf-8")
             watcher = TelegramChannelWatcher(state_path, channels=(CHANNEL_SOURCES[0],))
-            posts = [
-                ChannelPost(51044, "Lỗi giá cũ"),
-                ChannelPost(
-                    51045,
-                    "⚠️ Lỗi giá tai nghe\nGiá ảo 99.000đ",
-                    "https://cdn.example/photo.jpg",
-                ),
-                ChannelPost(51046, "Sale bình thường"),
-            ]
-            with patch.object(watcher, "_fetch_page", return_value=posts), \
-                 patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send_image, \
-                 patch("telegram_channel_watcher.send_message") as send_text:
+            posts = [ChannelPost(51044, "Lỗi giá cũ"), ChannelPost(51045, "⚠️ Lỗi giá tai nghe\nGiá ảo 99.000đ", "https://cdn.example/photo.jpg"), ChannelPost(51046, "Sale bình thường")]
+            with patch.object(watcher, "_fetch_page", return_value=posts), patch("telegram_channel_watcher.send_photo") as send_image, patch("telegram_channel_watcher.send_message") as send_text:
                 result = watcher.poll("token", "123")
             self.assertEqual(result["new_posts"], 2)
             self.assertEqual(result["matched"], 1)
             self.assertEqual(result["sent"], 1)
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
-            self.assertIn("Lỗi giá", send_image.call_args.args[3])
             send_text.assert_not_called()
-
+            self.assertIn("Lỗi giá", send_image.call_args.args[3])
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
             state_path = Path(folder) / "state.json"
@@ -418,11 +397,14 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 ChannelPost(51044, "Bài cũ"),
                 ChannelPost(51045, "Bug giá tai nghe", "https://cdn.example/photo.jpg"),
             ]
-            with patch.object(watcher, "_fetch_page", return_value=posts), \
-                 patch("telegram_channel_watcher.send_photo", side_effect=RuntimeError("photo failed")), \
-                 patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")):
+            with (
+                patch.object(watcher, "_fetch_page", return_value=posts),
+                patch("telegram_channel_watcher.send_photo", side_effect=RuntimeError("photo failed")) as send_photo,
+                patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")),
+            ):
                 result = watcher.poll("token", "123")
             self.assertEqual(len(result["errors"]), 1)
+            send_photo.assert_called_once()
             self.assertEqual(
                 watcher._load_state()["channels"]["cuongtruewireless"]["last_seen_id"],
                 51044,
@@ -578,6 +560,51 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["duplicates"], 1)
             send_text.assert_called_once()
 
+    def test_concurrent_cross_channel_duplicate_is_forwarded_only_once(self):
+        import threading
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            shared_link = "https://www.lazada.vn/products/anker-q20i"
+            barrier = threading.Barrier(2)
+            posts_by_channel = {
+                sources[0].url: [
+                    ChannelPost(100, "old", channel_username="ankervn"),
+                    ChannelPost(
+                        101, "Anker Soundcore Q20i sale 499.000đ",
+                        links=[shared_link + "?utm_source=ankervn"],
+                        channel_username="ankervn",
+                    ),
+                ],
+                sources[1].url: [
+                    ChannelPost(200, "old", channel_username="congdongchoisacvn"),
+                    ChannelPost(
+                        201, "Deal ngon Soundcore Q20i - giá 499k",
+                        links=[shared_link + "?utm_source=community"],
+                        channel_username="congdongchoisacvn",
+                    ),
+                ],
+            }
+            def fetch(url):
+                barrier.wait(timeout=3)
+                return posts_by_channel[url]
+            sent = []
+            def capture(_token, _chat, message, **_kwargs):
+                sent.append(message)
+                return {"ok": True}
+            with patch.object(watcher, "_fetch_page", side_effect=fetch), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
+                 patch("telegram_channel_watcher.send_message", side_effect=capture):
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["sent"], 1)
+            self.assertEqual(result["duplicates"], 1)
+            self.assertEqual(len(sent), 1)
+
     def test_error_price_repost_is_not_suppressed_after_normal_deal(self):
         import time
         with tempfile.TemporaryDirectory() as folder:
@@ -619,7 +646,6 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 2)
             self.assertEqual(sent[0][0], "main-chat")
             self.assertEqual(sent[1][0], "error-chat")
-            self.assertIn("Nhóm lỗi giá", sent[1][1])
             self.assertIn("Anker Soundcore Q20i - lỗi giá 499k", sent[1][1])
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
@@ -672,10 +698,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             ))
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
-        self.assertIn("Nhóm lỗi giá", send_text.call_args_list[0].args[2])
-        self.assertIn(error_post.text, send_text.call_args_list[0].args[2])
+        error_message = send_text.call_args_list[0].args[2]
+        error_lines = error_message.splitlines()
+        self.assertTrue(error_lines[-1].startswith("🚨 LỖI GIÁ"))
+        self.assertIn(error_post.text, error_message)
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
-        self.assertIn("Deal công nghệ", send_text.call_args_list[1].args[2])
         self.assertIn(deal_post.text, send_text.call_args_list[1].args[2])
 
     def test_error_price_posts_fall_back_to_main_chat_when_separate_chat_unset(self):
@@ -746,6 +773,23 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             watcher.set_channels(())
             with self.assertRaisesRegex(RuntimeError, "Chưa có kênh"):
                 watcher.poll("token", "123")
+
+
+    def test_long_alert_sends_source_image_and_full_text_without_buttons(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],))
+            long_description = "Deal tai nghe Anker. " + ("Mô tả chi tiết và điều kiện áp dụng. " * 20)
+            post = ChannelPost(90001, long_description, "https://cdn.example/product.jpg", ["https://shopee.vn/product-example"], channel_username="cuongtruewireless", channel_label="Cuồng True Wireless")
+            with patch("telegram_channel_watcher.send_photo") as send_photo, patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send_text:
+                result = watcher._relay_post(post, "token", "123", watcher=watcher, kind="deal")
+            self.assertTrue(result)
+            send_photo.assert_called_once()
+            all_sent_text = send_photo.call_args.args[3] + "\n" + "\n".join(call.args[2] for call in send_text.call_args_list)
+            self.assertIn("Deal tai nghe Anker.", all_sent_text)
+            self.assertIn("Mô tả chi tiết và điều kiện áp dụng.", all_sent_text)
+            self.assertNotIn("MUA NGAY", all_sent_text)
+            self.assertNotIn("Xem thêm", all_sent_text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import unicodedata
 
-from telegram_sender import send_message, send_photo
+from telegram_sender import send_message, send_photo, send_rich_alert
 
 
 CHANNEL_USERNAME = "cuongtruewireless"
@@ -46,6 +46,9 @@ CHANNEL_SOURCES = (
 )
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_BACKFILL_PAGES = 25
+_PREVIEW_REQUEST_LOCK = threading.Lock()
+_PREVIEW_NEXT_REQUEST_AT = 0.0
+_PREVIEW_MIN_INTERVAL_SECONDS = 1.1
 PRODUCT_HOSTS = (
     "lazada.vn", "shopee.vn", "tiki.vn", "sendo.vn",
     "tiktok.com", "dienmayxanh.com", "thegioididong.com",
@@ -502,14 +505,14 @@ def _split_message(message: str, limit: int = 3900) -> list[str]:
 
 
 class TelegramChannelWatcher:
-    """Poll a curated set of public Telegram previews with independent cursors."""
+    """Poll only public Telegram sources explicitly enabled by the user."""
 
     def __init__(
         self,
         state_path: str | Path,
         fetch_timeout: int = 20,
         max_backfill_pages: int = MAX_BACKFILL_PAGES,
-        channels: tuple[ChannelSource, ...] = CHANNEL_SOURCES,
+        channels: tuple[ChannelSource, ...] = (),
     ):
         self.state_path = Path(state_path)
         self.fetch_timeout = fetch_timeout
@@ -517,6 +520,9 @@ class TelegramChannelWatcher:
         self.channels = tuple(channels)
         self._poll_lock = threading.Lock()
         self._channels_lock = threading.RLock()
+        # Cross-channel duplicate detection and state persistence must be one
+        # atomic operation while channel fetches run concurrently.
+        self._delivery_lock = threading.RLock()
 
     def set_channels(self, channels):
         """Atomically replace active channels; the next poll uses this list."""
@@ -606,7 +612,7 @@ class TelegramChannelWatcher:
             if not channels:
                 raise RuntimeError("Chưa có kênh Telegram nào được bật.")
             results = []
-            worker_count = max(1, min(len(channels), 20))
+            worker_count = len(channels)
             with ThreadPoolExecutor(max_workers=worker_count) as executor:
                 pending = {
                     executor.submit(self._fetch_page, source.url): source
@@ -670,12 +676,57 @@ class TelegramChannelWatcher:
             },
             method="GET",
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.fetch_timeout) as response:
-                raw = response.read(MAX_PAGE_BYTES + 1)
-                content_type = response.headers.get("Content-Type", "")
-        except Exception as exc:
-            raise RuntimeError(f"Không tải được trang công khai Telegram: {exc}") from exc
+        # Telegram public previews apply flood control to bursts of page requests.
+        # Serialize preview requests, space them out, and honor the server's retry_after.
+        global _PREVIEW_NEXT_REQUEST_AT
+        raw = None
+        content_type = ""
+        last_error = None
+        for attempt in range(3):
+            with _PREVIEW_REQUEST_LOCK:
+                wait = max(0.0, _PREVIEW_NEXT_REQUEST_AT - time.monotonic())
+                if wait:
+                    time.sleep(wait)
+                try:
+                    with urllib.request.urlopen(request, timeout=self.fetch_timeout) as response:
+                        raw = response.read(MAX_PAGE_BYTES + 1)
+                        content_type = response.headers.get("Content-Type", "")
+                    _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + _PREVIEW_MIN_INTERVAL_SECONDS
+                    last_error = None
+                    break
+                except urllib.error.HTTPError as exc:
+                    detail = exc.read().decode("utf-8", errors="replace")
+                    if exc.code == 429:
+                        retry_after = 0
+                        try:
+                            body = json.loads(detail)
+                            retry_after = int((body.get("parameters") or {}).get("retry_after") or 0)
+                        except (ValueError, TypeError, json.JSONDecodeError):
+                            pass
+                        if not retry_after:
+                            header_wait = exc.headers.get("Retry-After", "0") if exc.headers else "0"
+                            try:
+                                retry_after = int(header_wait)
+                            except (TypeError, ValueError):
+                                retry_after = 0
+                        if not retry_after:
+                            match = re.search(r"retry\s+after\s+(\d+)", detail, re.IGNORECASE)
+                            retry_after = int(match.group(1)) if match else 10
+                        _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + max(1, retry_after) + 1
+                        last_error = RuntimeError(
+                            f"Telegram giới hạn truy cập kênh (HTTP 429); chờ {retry_after}s trước lượt kế tiếp."
+                        )
+                        if attempt < 2:
+                            continue
+                        break
+                    last_error = RuntimeError(f"Telegram HTTP Error {exc.code}: {detail}")
+                    break
+                except Exception as exc:
+                    _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + _PREVIEW_MIN_INTERVAL_SECONDS
+                    last_error = exc
+                    break
+        if last_error is not None or raw is None:
+            raise RuntimeError(f"Không tải được trang công khai Telegram: {last_error}") from last_error
         if len(raw) > MAX_PAGE_BYTES:
             raise RuntimeError("Trang Telegram vượt giới hạn dung lượng an toàn.")
         charset = "utf-8"
@@ -905,7 +956,7 @@ class TelegramChannelWatcher:
         state["sent_deal_signatures"] = saved[-500:]
         self._write_state(state)
 
-    def _save_expanded_notification(self, post: ChannelPost, detail: str) -> str:
+    def _save_expanded_notification(self, post: ChannelPost, detail: str, purchase_links=None) -> str:
         """Store the full text behind the public 'Xem thêm' callback."""
         state = self._load_state()
         saved = state.get("expanded_notifications", {})
@@ -919,7 +970,7 @@ class TelegramChannelWatcher:
             and value["timestamp"] >= cutoff
         }
         key = uuid.uuid4().hex[:12]
-        saved[key] = {"timestamp": time.time(), "text": str(detail)[:3900]}
+        saved[key] = {"timestamp": time.time(), "text": str(detail)[:3900], "purchase_links": list(purchase_links or [])[:20]}
         if len(saved) > 300:
             saved = dict(sorted(saved.items(), key=lambda item: item[1]["timestamp"])[-300:])
         state["expanded_notifications"] = saved
@@ -934,6 +985,18 @@ class TelegramChannelWatcher:
         if time.time() - float(item.get("timestamp", 0)) > 7 * 24 * 60 * 60:
             return None
         return str(item.get("text") or "") or None
+
+    def get_purchase_links(self, key: str) -> list[str]:
+        saved = self._load_state().get("expanded_notifications", {})
+        item = saved.get(str(key)) if isinstance(saved, dict) else None
+        if not isinstance(item, dict):
+            return []
+        if time.time() - float(item.get("timestamp", 0)) > 7 * 24 * 60 * 60:
+            return []
+        return [
+            str(url) for url in item.get("purchase_links", [])
+            if isinstance(url, str) and url.startswith(("https://", "http://"))
+        ][:20]
 
     def _save_recent_alert(self, post: ChannelPost, kind: str = "deal"):
         """Keep a bounded audit trail for the Telegram /recent command."""
@@ -1023,99 +1086,49 @@ class TelegramChannelWatcher:
             else chat_id
         )
 
-        product_links = []
-        for link in post.links:
-            if _is_product_url(link) and link not in product_links:
-                product_links.append(link)
-        product_links = product_links[:5]
-        product_url = product_links[0] if product_links else ""
-        category = classify_product(post.text + " " + " ".join(product_links))
-        photo_url = post.photo_url
-        if not photo_url and product_url and watcher is not None:
-            photo_url = watcher._fetch_product_image(product_url)
-
+        category = classify_product(post.text)
         if kind == "error":
-            if error_matches:
-                detail = f"🚨 Nhóm lỗi giá · {', '.join(error_matches)}"
-            elif hype_matches:
-                detail = f"🚨 Nhóm lỗi giá · {', '.join(hype_matches)}"
-            elif post.comment_count is not None and post.comment_count >= 50:
-                detail = f"🚨 Nhóm lỗi giá · bài có {post.comment_count} bình luận"
-            elif voucher_percent is not None and voucher_percent >= 50:
-                detail = f"🚨 Nhóm lỗi giá · mức giảm {voucher_percent:g}%"
-            else:
-                detail = "🚨 Nhóm lỗi giá"
-        elif voucher_percent is not None and voucher_percent >= 35:
-            detail = f"🎟️ Deal giảm {voucher_percent:g}%"
+            detail = "🚨 LỖI GIÁ"
         else:
-            detail = "🔥 Deal công nghệ"
+            detail = "🔥 DEAL"
+        if voucher_percent is not None:
+            detail = f"{detail} {voucher_percent:g}%"
 
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
-        compact_description = " ".join(str(post.text or "").split())
-        was_truncated = len(compact_description) > 300
-        if was_truncated:
-            compact_description = compact_description[:297].rstrip() + "..."
-        compact_lines = [
-            f"{detail} · {category}",
-            compact_description or "(Bài đăng không có mô tả văn bản)",
-        ]
-        # The original-post link is deliberately placed directly below the description.
+        original_text = str(post.text or "(Bài đăng không có mô tả văn bản)")
+        message_lines = [original_text]
         if original_link:
-            compact_lines.append(f"🔗 Bài gốc: {original_link}")
+            message_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
+        elif post.channel_label == "KIỂM THỬ NỘI BỘ":
+            message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
+        message_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
+        # The classification marker is deliberately the final line, after the
+        # untouched source text and source link.
+        message_lines.extend(["", detail])
+        full_message = "\n".join(message_lines).strip()
+
+        # Keep the original post image whenever one exists. Telegram limits a
+        # photo caption to 1,024 characters, so long posts are sent as the
+        # original photo followed by the complete text (not a truncated caption).
+        sent_text_messages = 0
+        if post.photo_url:
+            if len(full_message) <= 1024:
+                send_photo(token, destination_chat_id, post.photo_url, full_message)
+            else:
+                send_photo(token, destination_chat_id, post.photo_url, "")
+                chunks = _split_message(full_message, limit=3900)
+                for chunk in chunks:
+                    send_message(token, destination_chat_id, chunk)
+                    sent_text_messages += 1
         else:
-            compact_lines.append("🧪 Tin giả lập nội bộ — không có bài đăng gốc.")
-        compact_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
-        compact_message = "\n\n".join(compact_lines)
-
-        expanded_lines = [
-            f"{detail} · {category}",
-            str(post.text or "(Bài đăng không có mô tả văn bản)"),
-        ]
-        if original_link:
-            expanded_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
-        expanded_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
-        if product_links:
-            expanded_lines.extend(["", "🛒 Link từng sản phẩm:"])
-            expanded_lines.extend(f"{index}. {link}" for index, link in enumerate(product_links, 1))
-        expanded_text = "\n".join(expanded_lines)[:3900]
-
-        keyboard = []
-        if product_links:
-            for index, link in enumerate(product_links, 1):
-                keyboard.append([{"text": "🛒 MUA NGAY", "url": link}])
-        if watcher is not None:
-            expanded_key = watcher._save_expanded_notification(post, expanded_text)
-            keyboard.append([{
-                "text": "📖 Xem thêm",
-                "callback_data": f"more:{expanded_key}",
-            }])
-        elif original_link:
-            keyboard.append([{"text": "📖 Xem thêm", "url": original_link}])
-
-        if photo_url:
-            try:
-                send_photo(
-                    token, destination_chat_id, photo_url, compact_message,
-                    keyboard=keyboard,
-                )
-                if diagnostics is not None:
-                    diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-                return True
-            except Exception as exc:
-                if diagnostics is not None:
-                    diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
-                    diagnostics.setdefault("image_warnings", []).append(
-                        f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
-                    )
-        else:
-            if diagnostics is not None:
-                diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
-                diagnostics.setdefault("image_warnings", []).append(
-                    f"@{post.channel_username}/{post.post_id}: không tìm thấy URL ảnh công khai"
-                )
-
-        send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
+            chunks = _split_message(full_message, limit=3900)
+            for chunk in chunks:
+                send_message(token, destination_chat_id, chunk)
+                sent_text_messages += 1
+        if diagnostics is not None:
+            diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + sent_text_messages
+            diagnostics["photos_sent"] = diagnostics.get("photos_sent", 0) + int(bool(post.photo_url))
         return True
 
     def _poll_channel(
@@ -1204,23 +1217,30 @@ class TelegramChannelWatcher:
                 matched += 1
                 fingerprint = self._fingerprint(post)
                 kind, _ = match
-                if fingerprint in fingerprints or self._is_duplicate_deal(post, sent_deals, kind):
-                    duplicates += 1
-                else:
-                    self._relay_post(
-                        post, token, chat_id, watcher=self, kind=kind,
-                        error_chat_id=error_chat_id, diagnostics=delivery,
-                    )
-                    sent += 1
-                    self._save_fingerprint(fingerprint)
-                    self._save_deal_signature(post, kind)
-                    self._save_recent_alert(post, kind)
-                    fingerprints[fingerprint] = time.time()
-                    sent_deals.append({
-                        **self._deal_signature(post),
-                        "kind": kind,
-                        "timestamp": time.time(),
-                    })
+                # Fetches remain concurrent, but deduplication + Telegram send
+                # + durable signature writes are serialized across all enabled
+                # channels. This prevents two workers seeing the same unseen
+                # deal and both forwarding it before either saves its marker.
+                with self._delivery_lock:
+                    fingerprints = self._seen_fingerprints()
+                    sent_deals = self._load_sent_deals()
+                    if fingerprint in fingerprints or self._is_duplicate_deal(post, sent_deals, kind):
+                        duplicates += 1
+                    else:
+                        self._relay_post(
+                            post, token, chat_id, watcher=self, kind=kind,
+                            error_chat_id=error_chat_id, diagnostics=delivery,
+                        )
+                        sent += 1
+                        self._save_fingerprint(fingerprint)
+                        self._save_deal_signature(post, kind)
+                        self._save_recent_alert(post, kind)
+                        fingerprints[fingerprint] = time.time()
+                        sent_deals.append({
+                            **self._deal_signature(post),
+                            "kind": kind,
+                            "timestamp": time.time(),
+                        })
             self._save_cursor(post.post_id, source.username)
             cursor = post.post_id
 
@@ -1254,7 +1274,9 @@ class TelegramChannelWatcher:
                 channels = tuple(self.channels)
             if not channels:
                 raise RuntimeError("Chưa có kênh Telegram nào được bật.")
-            worker_count = max(1, min(len(channels), 20))
+            # Every enabled channel gets its own fetch worker. Disabled channels are
+            # absent from the active list, so there is no fixed seven-channel scan.
+            worker_count = len(channels)
             with ThreadPoolExecutor(max_workers=worker_count) as executor:
                 pending = {
                     executor.submit(self._fetch_page, source.url): source
@@ -1309,12 +1331,12 @@ class TelegramChannelWatcher:
             # that explicitly instantiate the watcher with one source.
             single_channel = (
                 results[0]
-                if len(self.channels) == 1 and len(results) == 1 and not errors
+                if len(channels) == 1 and len(results) == 1 and not errors
                 else {}
             )
             return {
                 "baseline": (
-                    len(results) == len(self.channels)
+                    len(results) == len(channels)
                     and not errors
                     and all(item["baseline"] for item in results)
                 ),
@@ -1329,7 +1351,7 @@ class TelegramChannelWatcher:
                 "channels": diagnostic["channels"],
                 "errors": errors,
                 "channels_ok": ok_count,
-                "channels_total": len(self.channels),
+                "channels_total": len(channels),
                 "images_sent": diagnostic["images_sent"],
                 "images_missing": diagnostic["images_missing"],
                 "image_send_failures": diagnostic["image_send_failures"],

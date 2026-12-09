@@ -192,7 +192,7 @@ class TelegramAdminBot:
 
     def __init__(self, token: str, store: AdminUserStore, state_path: str | Path,
                  history_provider, status_provider, channels_provider, test_provider,
-                 expanded_provider=None, log=None):
+                 expanded_provider=None, purchase_links_provider=None, log=None):
         self.token = str(token).strip()
         self.store = store
         self.state_path = Path(state_path)
@@ -201,6 +201,7 @@ class TelegramAdminBot:
         self.channels_provider = channels_provider
         self.test_provider = test_provider
         self.expanded_provider = expanded_provider or (lambda _key: None)
+        self.purchase_links_provider = purchase_links_provider or (lambda _key: [])
         self.log = log or (lambda _message: None)
         self.offset = self._load_offset()
         self._registered_commands = False
@@ -273,12 +274,19 @@ class TelegramAdminBot:
         keyboard = [row for row in keyboard if row]
         payload = {"chat_id": chat_id, "message_id": message_id}
 
+        if message.get("photo") and len(str(detail)) > 1024:
+            # Photo captions are limited to 1,024 characters. Keep the original
+            # photo alert intact and send the complete expanded description only
+            # after the user taps "Xem thêm".
+            self._send(chat_id, str(detail)[:4000])
+            self._api("editMessageReplyMarkup", {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "reply_markup": {"inline_keyboard": keyboard},
+            })
+            return {"ok": True, "description": "Expanded details sent separately"}
         if message.get("photo"):
-            # Telegram limits photo captions to 1,024 characters.
-            expanded = str(detail)
-            if len(expanded) > 1024:
-                expanded = expanded[:1000].rstrip() + "\n… (nội dung bị giới hạn bởi Telegram)"
-            payload["caption"] = expanded
+            payload["caption"] = str(detail)
             method = "editMessageCaption"
         else:
             payload["text"] = str(detail)[:4000]
@@ -287,6 +295,24 @@ class TelegramAdminBot:
 
         payload["reply_markup"] = {"inline_keyboard": keyboard}
         return self._api(method, payload)
+
+
+    def _send_purchase_details(self, message: dict, detail: str, links: list[str]):
+        """Send one readable message with the full deal description and all product URLs."""
+        chat_id = str((message.get("chat") or {}).get("id", "")).strip()
+        if not chat_id:
+            raise ValueError("Thiếu thông tin cuộc trò chuyện để gửi danh sách link.")
+
+        full_text = str(detail or "").strip()
+        missing_links = [url for url in links[:20] if url not in full_text]
+        if missing_links:
+            full_text += "\n\n🛒 Link mua sản phẩm:\n"
+            full_text += "\n".join(
+                f"{index}. {url}" for index, url in enumerate(links[:20], 1)
+            )
+        if not full_text:
+            raise ValueError("Không còn nội dung hoặc link mua hàng.")
+        return self._send(chat_id, full_text[:4000])
 
     def _answer_callback(self, callback_id: str, text: str = ""):
         self._api("answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:180]})
@@ -489,6 +515,20 @@ class TelegramAdminBot:
         chat_id = str((message.get("chat") or {}).get("id", "")).strip()
         message_id = (message.get("message_id") or 0)
         data = str(callback.get("data") or "")
+        if data.startswith("buy:"):
+            key = data.split(":", 1)[1]
+            links = self.purchase_links_provider(key)
+            detail = self.expanded_provider(key)
+            if links:
+                try:
+                    self._send_purchase_details(message, detail or "", links)
+                    self._answer_callback(str(callback.get("id") or ""), "Đã gửi mô tả và toàn bộ link sản phẩm.")
+                except Exception as exc:
+                    self._answer_callback(str(callback.get("id") or ""), "Không thể gửi danh sách link.")
+                    self.log(f"Không thể gửi mô tả và link mua hàng Telegram: {exc}")
+            else:
+                self._answer_callback(str(callback.get("id") or ""), "Danh sách link đã hết hạn.")
+            return
         if data.startswith("more:"):
             key = data.split(":", 1)[1]
             detail = self.expanded_provider(key)
@@ -518,10 +558,11 @@ class TelegramAdminBot:
             self._answer_callback(str(callback.get("id") or ""), "Nút không còn hợp lệ.")
 
     def poll_once(self) -> int:
+        # Long polling gets a wider HTTP timeout than Telegram's server-side wait.
         result = self._api("getUpdates", {
-            "offset": self.offset, "timeout": 3,
+            "offset": self.offset, "timeout": 10,
             "allowed_updates": ["message", "callback_query"],
-        }, timeout=7)
+        }, timeout=20)
         updates = result.get("result") or []
         for update in updates:
             self.offset = max(self.offset, int(update.get("update_id", 0)) + 1)
@@ -537,13 +578,27 @@ class TelegramAdminBot:
         return len(updates)
 
     def run(self, stop_event):
+        backoff = 5
+        was_disconnected = False
         while not stop_event.is_set():
             try:
                 self._set_commands()
                 self.poll_once()
+                if was_disconnected:
+                    self.log("Bot quản trị Telegram đã kết nối lại.")
+                    was_disconnected = False
+                backoff = 5
             except Exception as exc:
-                self.log(f"Bot lệnh quản trị Telegram: {exc}")
-                if "409" in str(exc) or "Conflict" in str(exc):
+                message = str(exc)
+                was_disconnected = True
+                self.log(f"Bot lệnh quản trị Telegram: {message}")
+                if "409" in message or "Conflict" in message:
                     self.log("Bot lệnh bị xung đột getUpdates; kiểm tra xem có tiến trình khác dùng cùng Bot Token không.")
                     return
-                stop_event.wait(5)
+                retry_match = re.search(r"retry\s+after\s+(\d+)", message, re.IGNORECASE)
+                if not retry_match:
+                    retry_match = re.search(r'"retry_after"\s*:\s*(\d+)', message, re.IGNORECASE)
+                wait_seconds = max(backoff, int(retry_match.group(1)) + 1) if retry_match else backoff
+                self.log(f"Bot quản trị sẽ tự kết nối lại sau {wait_seconds} giây.")
+                stop_event.wait(wait_seconds)
+                backoff = min(30, max(5, backoff * 2))

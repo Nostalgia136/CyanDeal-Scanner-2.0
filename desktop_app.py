@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 import threading
 import time
 import tkinter as tk
@@ -12,12 +13,17 @@ from tkinter import messagebox, ttk
 from app_paths import user_data_dir
 from config_store import load_config, save_config
 from secret_store import load_secret, save_secret
-from telegram_channel_watcher import ChannelSource, TelegramChannelWatcher
+from telegram_channel_watcher import ChannelPost, ChannelSource, TelegramChannelWatcher
 from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 
 POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
+
+
+def startup_is_ready(enabled: bool, token: str, chat_id: str, enabled_channels) -> bool:
+    """Return whether automatic monitoring can start with the saved settings."""
+    return bool(enabled and str(token or "").strip() and str(chat_id or "").strip() and enabled_channels)
 
 
 def validate_start_mode(config: dict) -> str:
@@ -31,8 +37,19 @@ class CyanDealApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("CyanDeal Scanner 2.0 — Telegram Edition")
-        root.geometry("1280x900")
-        root.minsize(960, 680)
+        screen_w = max(900, root.winfo_screenwidth())
+        screen_h = max(680, root.winfo_screenheight())
+        initial_w = min(1180, screen_w - 48)
+        initial_h = min(860, screen_h - 80)
+        root.geometry(f"{initial_w}x{initial_h}")
+        root.minsize(min(820, screen_w - 24), min(620, screen_h - 48))
+        # Keep typography readable on smaller laptop displays without forcing
+        # users to sacrifice content or manually change Windows display scaling.
+        self.ui_scale = max(0.82, min(1.0, initial_w / 1180))
+        try:
+            root.tk.call("tk", "scaling", float(root.tk.call("tk", "scaling")) * self.ui_scale)
+        except (tk.TclError, TypeError, ValueError):
+            pass
 
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
@@ -43,6 +60,7 @@ class CyanDealApp:
         self.token = tk.StringVar(value=load_secret(self.token_path) or legacy_token)
         self.chat = tk.StringVar(value=str(self.cfg.get("chat_id", "") or ""))
         self.error_chat = tk.StringVar(value=str(self.cfg.get("error_chat_id", "") or ""))
+        self.autostart_var = tk.BooleanVar(value=bool(self.cfg.get("run_on_startup", True)))
         self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm Khởi động.")
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
         self.channel_details = tk.StringVar(value="Quản lý kênh trực tiếp; chu kỳ quét khoảng 30 giây.")
@@ -67,7 +85,47 @@ class CyanDealApp:
         self._log("CyanDeal Telegram Edition đã khởi động.")
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
         self._ensure_admin_bot()
+        self._apply_windows_startup(self.autostart_var.get())
+        # The preference controls both Windows login startup and automatic
+        # monitoring whenever the user opens the app manually.
+        if self.autostart_var.get():
+            self.root.after(2500, self._auto_start_if_configured)
         self.root.after(3000, self._periodic_refresh_admin_users)
+
+    def _on_workspace_mousewheel(self, event):
+        """Scroll the current workspace vertically with the mouse wheel."""
+        try:
+            if self.page_canvas.winfo_exists():
+                self.page_canvas.yview_scroll(int(-event.delta / 120), "units")
+        except tk.TclError:
+            pass
+
+    def _on_workspace_horizontal_wheel(self, event):
+        """Allow Shift+wheel to move the workspace horizontally."""
+        try:
+            if self.page_canvas.winfo_exists():
+                self.page_canvas.xview_scroll(int(-event.delta / 120), "units")
+        except tk.TclError:
+            pass
+
+    def _auto_start_if_configured(self):
+        """Start monitoring after launch when the saved preference is enabled."""
+        if self.running:
+            return
+        enabled_channels = self._enabled_sources()
+        if not startup_is_ready(
+            self.autostart_var.get(), self.token.get(), self.chat.get(), enabled_channels
+        ):
+            if self.autostart_var.get():
+                if not self.token.get().strip() or not self.chat.get().strip():
+                    self.status.set("Chưa tự theo dõi: cần cấu hình Bot Token và Chat ID.")
+                    self._log("Tự khởi động bị bỏ qua vì chưa đủ cấu hình Telegram.")
+                elif not enabled_channels:
+                    self.status.set("Chưa tự theo dõi: cần bật ít nhất một kênh Telegram.")
+                    self._log("Tự khởi động bị bỏ qua vì chưa có kênh Telegram nào đang bật.")
+            return
+        self._log("Tự bắt đầu theo dõi theo tùy chọn đã lưu.")
+        self.start()
 
     def _periodic_refresh_admin_users(self):
         try:
@@ -145,6 +203,7 @@ class CyanDealApp:
             channels_provider=channel_info,
             test_provider=send_test,
             expanded_provider=self.watcher.get_expanded_notification,
+            purchase_links_provider=self.watcher.get_purchase_links,
             log=lambda message: self._post(self._log, message),
         )
         self.admin_thread = threading.Thread(
@@ -195,8 +254,54 @@ class CyanDealApp:
         app_bg = "#f3f4f6"
         nav = tk.Frame(shell, bg=app_bg, bd=0, highlightthickness=0)
         nav.pack(fill="x", pady=(0, 8))
-        page_host = ttk.Frame(shell)
-        page_host.pack(fill="both", expand=True)
+        # Scrollable workspace: vertical scrolling is always available and
+        # horizontal scrolling appears when the window is narrower than the
+        # readable content width. The page itself still expands with the window.
+        workspace = ttk.Frame(shell)
+        workspace.pack(fill="both", expand=True)
+        self.page_canvas = tk.Canvas(
+            workspace, bg="#f3f4f6", bd=0, highlightthickness=0,
+            xscrollincrement=24, yscrollincrement=24,
+        )
+        vertical_scroll = ttk.Scrollbar(
+            workspace, orient="vertical", command=self.page_canvas.yview
+        )
+        horizontal_scroll = ttk.Scrollbar(
+            workspace, orient="horizontal", command=self.page_canvas.xview
+        )
+        self.page_canvas.configure(
+            yscrollcommand=vertical_scroll.set,
+            xscrollcommand=horizontal_scroll.set,
+        )
+        self.page_canvas.grid(row=0, column=0, sticky="nsew")
+        vertical_scroll.grid(row=0, column=1, sticky="ns")
+        horizontal_scroll.grid(row=1, column=0, sticky="ew")
+        workspace.rowconfigure(0, weight=1)
+        workspace.columnconfigure(0, weight=1)
+        # place()-managed tab pages do not contribute to their parent's
+        # requested geometry. Give the canvas host a real scrollable size;
+        # otherwise its height collapses to ~1 px and every tab looks blank.
+        page_host = ttk.Frame(self.page_canvas, width=1100, height=1100)
+        page_host.configure(width=1100, height=1100)
+        self._page_window = self.page_canvas.create_window(
+            (0, 0), window=page_host, anchor="nw", width=1100, height=1100
+        )
+        page_host.bind(
+            "<Configure>",
+            lambda _event: self.page_canvas.configure(
+                scrollregion=self.page_canvas.bbox("all")
+            ),
+        )
+        self.page_canvas.bind(
+            "<Configure>",
+            lambda event: self.page_canvas.itemconfigure(
+                self._page_window,
+                width=max(event.width, 1100),
+                height=1100,
+            ),
+        )
+        self.page_canvas.bind_all("<MouseWheel>", self._on_workspace_mousewheel)
+        self.page_canvas.bind_all("<Shift-MouseWheel>", self._on_workspace_horizontal_wheel)
 
         self._tab_frames = {}
         self._tab_buttons = {}
@@ -260,6 +365,23 @@ class CyanDealApp:
             text="Quét toàn bộ các kênh đang bật (ON) trong danh sách.",
             style="Subtle.TLabel",
         ).pack(anchor="w", pady=(9, 0))
+        # Use the same flat button language as Start/Stop; no separate color card.
+        self.autostart_button = tk.Button(
+            controls,
+            command=self._toggle_autostart,
+            font=("Segoe UI", 13, "bold"),
+            fg="#ffffff", relief="flat", bd=0,
+            width=36, padx=12, pady=8, cursor="hand2",
+            activeforeground="#ffffff",
+        )
+        self.autostart_button.pack(anchor="w", pady=(10, 0))
+        ttk.Label(
+            controls,
+            text="Bật: mở CyanDeal bằng tay hoặc cùng Windows đều tự bắt đầu theo dõi.",
+            style="Subtle.TLabel",
+            wraplength=1000, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
+        self._refresh_autostart_button()
         ttk.Label(
             controls, textvariable=self.status, foreground="#174a75",
             wraplength=1050, justify="left"
@@ -520,13 +642,17 @@ class CyanDealApp:
         log_frame.pack(fill="both", expand=True)
         self.log = tk.Text(
             log_frame, height=20, wrap="word", state="disabled",
-            font=("Consolas", 15), foreground="#202124",
+            font=("Consolas", 12), foreground="#202124",
             background="#ffffff", insertbackground="#202124",
         )
-        log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log.yview)
-        self.log.configure(yscrollcommand=log_scroll.set)
-        self.log.pack(side="left", fill="both", expand=True)
-        log_scroll.pack(side="right", fill="y")
+        log_vertical_scroll = ttk.Scrollbar(
+            log_frame, orient="vertical", command=self.log.yview
+        )
+        self.log.configure(yscrollcommand=log_vertical_scroll.set)
+        self.log.grid(row=0, column=0, sticky="nsew")
+        log_vertical_scroll.grid(row=0, column=1, sticky="ns")
+        log_frame.rowconfigure(0, weight=1)
+        log_frame.columnconfigure(0, weight=1)
 
         ttk.Label(
             log_tab,
@@ -570,6 +696,7 @@ class CyanDealApp:
         self.cfg["bot_token"] = token
         self.cfg["chat_id"] = chat
         self.cfg["error_chat_id"] = error_chat
+        self.cfg["run_on_startup"] = bool(self.autostart_var.get())
         self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
         # Retain only Telegram-related settings in the active configuration.
         for key in ("tinyfish_api_key", "tinyfish_profile_id", "product_chat_ids", "priority_keywords"):
@@ -577,6 +704,7 @@ class CyanDealApp:
         try:
             save_secret(token, self.token_path)
             save_config(self.cfg, self.config_path)
+            self._apply_windows_startup(self.autostart_var.get())
         except Exception as exc:
             messagebox.showerror("Không lưu được cấu hình", str(exc))
             return False
@@ -584,6 +712,57 @@ class CyanDealApp:
         self.status.set("Đã lưu cấu hình Telegram.")
         self._ensure_admin_bot()
         return True
+
+    def _apply_windows_startup(self, enabled: bool):
+        """Register or remove the app from the current Windows user's startup."""
+        if sys.platform != "win32":
+            return
+        try:
+            import winreg
+            run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, run_key, 0, winreg.KEY_SET_VALUE
+            ) as key:
+                if enabled:
+                    if getattr(sys, "frozen", False):
+                        command = f'"{sys.executable}" --autostart'
+                    else:
+                        script = str(Path(sys.argv[0]).resolve())
+                        command = f'"{sys.executable}" "{script}" --autostart'
+                    winreg.SetValueEx(key, "CyanDealScanner", 0, winreg.REG_SZ, command)
+                else:
+                    try:
+                        winreg.DeleteValue(key, "CyanDealScanner")
+                    except FileNotFoundError:
+                        pass
+        except Exception as exc:
+            self._log(f"Không cập nhật được tự khởi động Windows: {exc}")
+
+    def _refresh_autostart_button(self):
+        enabled = bool(self.autostart_var.get())
+        if not hasattr(self, "autostart_button"):
+            return
+        self.autostart_button.configure(
+            text=("Tự khởi động cùng Windows: ĐANG BẬT" if enabled
+                  else "Tự khởi động cùng Windows: ĐANG TẮT"),
+            bg=("#159b67" if enabled else "#6b7280"),
+            activebackground=("#118456" if enabled else "#4b5563"),
+        )
+
+    def _toggle_autostart(self):
+        self.autostart_var.set(not bool(self.autostart_var.get()))
+        self._save_startup_preference()
+        self._refresh_autostart_button()
+
+    def _save_startup_preference(self):
+        self.cfg["run_on_startup"] = bool(self.autostart_var.get())
+        try:
+            save_config(self.cfg, self.config_path)
+            self._apply_windows_startup(self.autostart_var.get())
+            state = "đã bật" if self.autostart_var.get() else "đã tắt"
+            self._log(f"Tự khởi động cùng Windows {state}.")
+        except Exception as exc:
+            messagebox.showerror("Không lưu được", f"Không lưu được tùy chọn tự khởi động: {exc}")
 
     def _selected_admin_user(self):
         if not hasattr(self, "user_listbox"):
@@ -750,9 +929,16 @@ class CyanDealApp:
         if not hasattr(self, "channel_listbox"):
             return
         self.channel_listbox.delete(0, "end")
-        for item in self.channel_config:
-            state = "ĐANG BẬT" if item.get("enabled") else "ĐÃ TẮT"
+        for index, item in enumerate(self.channel_config):
+            enabled = bool(item.get("enabled"))
+            state = "ĐANG BẬT" if enabled else "ĐÃ TẮT"
             self.channel_listbox.insert("end", f"{state}  @{item['username']} — {item['label']}")
+            # Show ON/OFF as a clear color state, not just a text marker.
+            self.channel_listbox.itemconfig(
+                index,
+                foreground="#166534" if enabled else "#6b7280",
+                background="#dcfce7" if enabled else "#f3f4f6",
+            )
 
     def _persist_channels(self):
         self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
@@ -896,14 +1082,48 @@ class CyanDealApp:
                 "Anh có thể nhập kênh khác để tiếp tục."
             )
     def test_telegram(self):
+        """Send a realistic sample deal through the exact production alert renderer."""
         if not self._save():
             return
         try:
-            send_message(self.token.get().strip(), self.chat.get().strip(),
-                         "✅ CyanDeal Telegram Edition: kết nối nhóm chính thành công.")
-            messagebox.showinfo("Thành công", "Đã gửi tin nhắn thử vào nhóm chính.")
+            sample_post = ChannelPost(
+                post_id=int(time.time()),
+                text=(
+                    "🎧 Tai nghe Bluetooth chụp tai mẫu CyanDeal Demo\n"
+                    "Giá tham khảo: 499.000đ → 274.000đ\n"
+                    "Giảm 45% · Ví dụ minh họa để kiểm tra giao diện, "
+                    "không phải ưu đãi đang diễn ra.\n"
+                    "Thiết kế chụp tai êm, kết nối Bluetooth ổn định, phù hợp nghe nhạc "
+                    "và làm việc hằng ngày. Phần đệm tai mềm giúp đeo lâu thoải mái; "
+                    "micro tích hợp hỗ trợ đàm thoại và học trực tuyến. Đây là nội dung "
+                    "mô phỏng được cố ý viết dài để anh nhìn thấy rõ phần đầu bị rút gọn "
+                    "và phần còn lại xuất hiện khi mở Xem thêm."
+                ),
+                photo_url=(
+                    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
+                    "?auto=format&fit=crop&w=900&q=85"
+                ),
+                links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                channel_username="kiemthunoibo",
+                channel_label="KIỂM THỬ NỘI BỘ",
+            )
+            sent = self.watcher._relay_post(
+                sample_post,
+                self.token.get().strip(),
+                self.chat.get().strip(),
+                watcher=self.watcher,
+                kind="deal",
+                error_chat_id=self.error_chat.get().strip(),
+            )
+            if not sent:
+                raise RuntimeError("CyanDeal không tạo được tin deal mẫu.")
+            messagebox.showinfo(
+                "Đã gửi deal mẫu",
+                "Đã gửi deal mẫu qua đúng giao diện thông báo thật của CyanDeal.\n"
+                "Ảnh và link trong mẫu chỉ dùng để kiểm tra; link MUA NGAY mở trang tìm kiếm minh họa.",
+            )
         except Exception as exc:
-            messagebox.showerror("Không gửi được", str(exc))
+            messagebox.showerror("Không gửi được deal mẫu", str(exc))
 
     def toggle_scan(self):
         if self.running:
@@ -923,7 +1143,7 @@ class CyanDealApp:
         self.scan_button.configure(text="Dừng quét", bg="#159b67", activebackground="#118456")
         self.status.set(f"Đang khởi động theo dõi {len(self._enabled_sources())} kênh Telegram…")
         self._log("----------------------------------------")
-        self._log(f"BẮT ĐẦU THEO DÕI ĐỒNG THỜI {len(self._enabled_sources())} KÊNH TELEGRAM.")
+        self._log(f"BẮT ĐẦU THEO DÕI {len(self._enabled_sources())} KÊNH ĐANG BẬT (ON).")
         self._log("Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
         scan_token = self.token.get().strip()
         scan_chat = self.chat.get().strip()
@@ -960,7 +1180,7 @@ class CyanDealApp:
                     diagnostic = self.watcher.get_diagnostics()
                     self._post(self._update_diagnostics, diagnostic)
                     if first_poll and result.get("baseline"):
-                        self._post(self._log, "Đã ghi nhận mốc mới nhất của 7 kênh; bài cũ được bỏ qua.")
+                        self._post(self._log, f"Đã ghi nhận mốc mới nhất của {result.get('channels_total', 0)} kênh đang bật; bài cũ được bỏ qua.")
                     first_poll = False
                     if result.get("new_posts") or result.get("sent") or result.get("duplicates"):
                         self._post(
@@ -972,6 +1192,8 @@ class CyanDealApp:
                     errors = tuple((x.get("username"), x.get("error")) for x in result.get("errors", []))
                     if errors and errors != previous_errors:
                         self._post(self._log, "Lỗi kênh: " + " | ".join(f"@{n}: {e}" for n, e in errors))
+                    elif previous_errors and not errors:
+                        self._post(self._log, "Telegram đã kết nối lại; tiếp tục theo dõi các kênh.")
                     previous_errors = errors
                 except Exception as exc:
                     self._post(self._log, f"Theo dõi Telegram gặp lỗi: {exc}")
