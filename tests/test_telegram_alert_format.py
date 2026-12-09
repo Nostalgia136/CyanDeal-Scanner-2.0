@@ -56,7 +56,7 @@ class TelegramKeyboardTests(unittest.TestCase):
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             post = ChannelPost(
                 post_id=123,
-                text="Tai nghe giảm sâu 50%\\nGiá tốt trong hôm nay",
+                text="Tai nghe giảm sâu 50%\nGiá tốt trong hôm nay",
                 photo_url="https://cdn.example/product.jpg",
                 links=[
                     "https://www.lazada.vn/products/headphone-a-i123.html",
@@ -96,7 +96,7 @@ class TelegramKeyboardTests(unittest.TestCase):
             with patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send:
                 watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             caption = send.call_args.args[3]
-            self.assertIn("Mô tả deal ngắn\\n\\n🔗 Bài gốc: https://t.me/dealchannel/456", caption)
+            self.assertIn("Mô tả deal ngắn\n\n🔗 Bài gốc: https://t.me/dealchannel/456", caption)
 
 
 if __name__ == "__main__":
