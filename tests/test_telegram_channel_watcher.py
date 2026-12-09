@@ -188,7 +188,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertTrue(result)
         send_image.assert_called_once()
         self.assertIn(post.text, send_image.call_args.args[3])
-        self.assertIn("Tai nghe", send_image.call_args.args[3])
+        self.assertIn("Lỗi giá tai nghe Bluetooth", send_image.call_args.args[3])
+        self.assertIn("Nhóm lỗi giá", send_image.call_args.args[3])
         keyboard = send_image.call_args.kwargs["keyboard"]
         self.assertEqual(keyboard[0][0]["url"], "https://www.lazada.vn/products/earbuds")
         self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
@@ -242,7 +243,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(post, "token", "123")
         send_text.assert_called_once()
-        self.assertIn("Điện thoại", send_text.call_args.args[2])
+        self.assertIn("Bug giá điện thoại", send_text.call_args.args[2])
+        self.assertIn("Nhóm lỗi giá", send_text.call_args.args[2])
         keyboard = send_text.call_args.kwargs["keyboard"]
         self.assertEqual(keyboard[0][0]["url"], "https://www.shopee.vn/product/123")
         self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
@@ -819,7 +821,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             send_photo.assert_called_once()
             send_text.assert_called_once()
             sent_description = send_text.call_args.args[2]
-            self.assertIn(long_description, sent_description)
+            self.assertIn(long_description.strip(), sent_description)
             self.assertIn("Link từng sản phẩm", sent_description)
             self.assertIn(post.url, sent_description)
 
