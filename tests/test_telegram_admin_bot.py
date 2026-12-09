@@ -170,6 +170,30 @@ class TelegramAdminBotTests(unittest.TestCase):
             ])
 
 
+    def test_expand_long_photo_alert_sends_full_detail_without_caption_truncation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            bot = self._bot(store)
+            bot._api = Mock(return_value={"ok": True})
+            bot._send = Mock(return_value={"ok": True})
+            message = {
+                "message_id": 44, "chat": {"id": -100123},
+                "photo": [{"file_id": "photo"}],
+                "reply_markup": {"inline_keyboard": [
+                    [{"text": "MUA NGAY", "url": "https://shop.example/item"}],
+                    [{"text": "Xem thêm", "callback_data": "more:abc"}],
+                ]},
+            }
+            detail = "Mô tả đầy đủ. " * 120
+            bot._expand_alert_in_place(message, detail)
+            bot._send.assert_called_once_with("-100123", detail)
+            bot._api.assert_called_once_with("editMessageReplyMarkup", {
+                "chat_id": "-100123", "message_id": 44,
+                "reply_markup": {"inline_keyboard": [
+                    [{"text": "MUA NGAY", "url": "https://shop.example/item"}]
+                ]},
+            })
+
     def test_buy_callback_sends_one_message_with_description_and_all_links(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
