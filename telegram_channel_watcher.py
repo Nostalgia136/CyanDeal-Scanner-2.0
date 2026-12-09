@@ -1198,15 +1198,16 @@ class TelegramChannelWatcher:
             )
             if not explicit_rejection:
                 raise
+            photo_sent = False
             if photo_url:
                 try:
                     send_photo(
                         token, destination_chat_id, photo_url, compact_message,
                         keyboard=keyboard,
                     )
+                    photo_sent = True
                     if diagnostics is not None:
                         diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-                    return True
                 except Exception as exc:
                     if diagnostics is not None:
                         diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
@@ -1219,7 +1220,15 @@ class TelegramChannelWatcher:
                     diagnostics.setdefault("image_warnings", []).append(
                         f"@{post.channel_username}/{post.post_id}: không tìm thấy URL ảnh công khai"
                     )
-            send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
+
+            # A normal photo caption is limited and cannot show the Rich Message
+            # expandable block. Always deliver the full source description as a
+            # separate text message when Rich Messages are rejected, so no deal
+            # details disappear behind a shortened caption.
+            if photo_sent:
+                send_message(token, destination_chat_id, expanded_text)
+            else:
+                send_message(token, destination_chat_id, expanded_text, keyboard=keyboard)
             return True
 
     def _poll_channel(
