@@ -520,6 +520,9 @@ class TelegramChannelWatcher:
         self.channels = tuple(channels)
         self._poll_lock = threading.Lock()
         self._channels_lock = threading.RLock()
+        # Cross-channel duplicate detection and state persistence must be one
+        # atomic operation while channel fetches run concurrently.
+        self._delivery_lock = threading.RLock()
 
     def set_channels(self, channels):
         """Atomically replace active channels; the next poll uses this list."""
@@ -1311,23 +1314,30 @@ class TelegramChannelWatcher:
                 matched += 1
                 fingerprint = self._fingerprint(post)
                 kind, _ = match
-                if fingerprint in fingerprints or self._is_duplicate_deal(post, sent_deals, kind):
-                    duplicates += 1
-                else:
-                    self._relay_post(
-                        post, token, chat_id, watcher=self, kind=kind,
-                        error_chat_id=error_chat_id, diagnostics=delivery,
-                    )
-                    sent += 1
-                    self._save_fingerprint(fingerprint)
-                    self._save_deal_signature(post, kind)
-                    self._save_recent_alert(post, kind)
-                    fingerprints[fingerprint] = time.time()
-                    sent_deals.append({
-                        **self._deal_signature(post),
-                        "kind": kind,
-                        "timestamp": time.time(),
-                    })
+                # Fetches remain concurrent, but deduplication + Telegram send
+                # + durable signature writes are serialized across all enabled
+                # channels. This prevents two workers seeing the same unseen
+                # deal and both forwarding it before either saves its marker.
+                with self._delivery_lock:
+                    fingerprints = self._seen_fingerprints()
+                    sent_deals = self._load_sent_deals()
+                    if fingerprint in fingerprints or self._is_duplicate_deal(post, sent_deals, kind):
+                        duplicates += 1
+                    else:
+                        self._relay_post(
+                            post, token, chat_id, watcher=self, kind=kind,
+                            error_chat_id=error_chat_id, diagnostics=delivery,
+                        )
+                        sent += 1
+                        self._save_fingerprint(fingerprint)
+                        self._save_deal_signature(post, kind)
+                        self._save_recent_alert(post, kind)
+                        fingerprints[fingerprint] = time.time()
+                        sent_deals.append({
+                            **self._deal_signature(post),
+                            "kind": kind,
+                            "timestamp": time.time(),
+                        })
             self._save_cursor(post.post_id, source.username)
             cursor = post.post_id
 
