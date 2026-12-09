@@ -37,8 +37,19 @@ class CyanDealApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("CyanDeal Scanner 2.0 — Telegram Edition")
-        root.geometry("1280x900")
-        root.minsize(960, 680)
+        screen_w = max(900, root.winfo_screenwidth())
+        screen_h = max(680, root.winfo_screenheight())
+        initial_w = min(1180, screen_w - 48)
+        initial_h = min(860, screen_h - 80)
+        root.geometry(f"{initial_w}x{initial_h}")
+        root.minsize(min(820, screen_w - 24), min(620, screen_h - 48))
+        # Keep typography readable on smaller laptop displays without forcing
+        # users to sacrifice content or manually change Windows display scaling.
+        self.ui_scale = max(0.82, min(1.0, initial_w / 1180))
+        try:
+            root.tk.call("tk", "scaling", float(root.tk.call("tk", "scaling")) * self.ui_scale)
+        except (tk.TclError, TypeError, ValueError):
+            pass
 
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
@@ -80,6 +91,22 @@ class CyanDealApp:
         if self.autostart_var.get():
             self.root.after(2500, self._auto_start_if_configured)
         self.root.after(3000, self._periodic_refresh_admin_users)
+
+    def _on_workspace_mousewheel(self, event):
+        """Scroll the current workspace vertically with the mouse wheel."""
+        try:
+            if self.page_canvas.winfo_exists():
+                self.page_canvas.yview_scroll(int(-event.delta / 120), "units")
+        except tk.TclError:
+            pass
+
+    def _on_workspace_horizontal_wheel(self, event):
+        """Allow Shift+wheel to move the workspace horizontally."""
+        try:
+            if self.page_canvas.winfo_exists():
+                self.page_canvas.xview_scroll(int(-event.delta / 120), "units")
+        except tk.TclError:
+            pass
 
     def _auto_start_if_configured(self):
         """Start monitoring after launch when the saved preference is enabled."""
@@ -227,8 +254,48 @@ class CyanDealApp:
         app_bg = "#f3f4f6"
         nav = tk.Frame(shell, bg=app_bg, bd=0, highlightthickness=0)
         nav.pack(fill="x", pady=(0, 8))
-        page_host = ttk.Frame(shell)
-        page_host.pack(fill="both", expand=True)
+        # Scrollable workspace: vertical scrolling is always available and
+        # horizontal scrolling appears when the window is narrower than the
+        # readable content width. The page itself still expands with the window.
+        workspace = ttk.Frame(shell)
+        workspace.pack(fill="both", expand=True)
+        self.page_canvas = tk.Canvas(
+            workspace, bg="#f3f4f6", bd=0, highlightthickness=0,
+            xscrollincrement=24, yscrollincrement=24,
+        )
+        vertical_scroll = ttk.Scrollbar(
+            workspace, orient="vertical", command=self.page_canvas.yview
+        )
+        horizontal_scroll = ttk.Scrollbar(
+            workspace, orient="horizontal", command=self.page_canvas.xview
+        )
+        self.page_canvas.configure(
+            yscrollcommand=vertical_scroll.set,
+            xscrollcommand=horizontal_scroll.set,
+        )
+        self.page_canvas.grid(row=0, column=0, sticky="nsew")
+        vertical_scroll.grid(row=0, column=1, sticky="ns")
+        horizontal_scroll.grid(row=1, column=0, sticky="ew")
+        workspace.rowconfigure(0, weight=1)
+        workspace.columnconfigure(0, weight=1)
+        page_host = ttk.Frame(self.page_canvas)
+        self._page_window = self.page_canvas.create_window(
+            (0, 0), window=page_host, anchor="nw"
+        )
+        page_host.bind(
+            "<Configure>",
+            lambda _event: self.page_canvas.configure(
+                scrollregion=self.page_canvas.bbox("all")
+            ),
+        )
+        self.page_canvas.bind(
+            "<Configure>",
+            lambda event: self.page_canvas.itemconfigure(
+                self._page_window, width=max(event.width, 900)
+            ),
+        )
+        self.page_canvas.bind_all("<MouseWheel>", self._on_workspace_mousewheel)
+        self.page_canvas.bind_all("<Shift-MouseWheel>", self._on_workspace_horizontal_wheel)
 
         self._tab_frames = {}
         self._tab_buttons = {}
@@ -295,9 +362,9 @@ class CyanDealApp:
         # A dedicated, flat settings surface keeps this important option
         # visually consistent and removes the native dotted focus rectangle.
         startup_card = tk.Frame(
-            controls, bg="#ffffff", bd=0, relief="flat",
-            highlightthickness=1, highlightbackground="#d1d5db",
-            highlightcolor="#d1d5db",
+            controls, bg="#e8f7f1", bd=0, relief="flat",
+            highlightthickness=1, highlightbackground="#b7e4d2",
+            highlightcolor="#159b67",
         )
         startup_card.pack(fill="x", pady=(10, 0))
         startup_check = tk.Checkbutton(
@@ -306,9 +373,9 @@ class CyanDealApp:
             variable=self.autostart_var,
             command=self._save_startup_preference,
             font=("Segoe UI", 14, "bold"),
-            fg="#1f2937", bg="#ffffff",
-            activeforeground="#123b5d", activebackground="#ffffff",
-            selectcolor="#ffffff",
+            fg="#174a3a", bg="#e8f7f1",
+            activeforeground="#0f7655", activebackground="#e8f7f1",
+            selectcolor="#d2f0e3",
             relief="flat", bd=0, highlightthickness=0,
             padx=12, pady=9, cursor="hand2",
             anchor="w",
@@ -317,7 +384,7 @@ class CyanDealApp:
         tk.Label(
             startup_card,
             text="Khi tùy chọn này bật, mở CyanDeal bằng tay hay cùng Windows đều tự bắt đầu theo dõi.",
-            font=("Segoe UI", 11), fg="#64748b", bg="#ffffff",
+            font=("Segoe UI", 11), fg="#527466", bg="#e8f7f1",
             anchor="w", justify="left", wraplength=1000,
         ).pack(fill="x", padx=(42, 12), pady=(0, 10))
         ttk.Label(
