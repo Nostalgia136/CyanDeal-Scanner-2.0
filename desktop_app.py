@@ -620,6 +620,7 @@ class CyanDealApp:
         try:
             user_id = item["user_id"]
             self.admin_store.set_admin_permissions(user_id, self._selected_permissions())
+            self._refresh_admin_users()
             self._log(f"Đã cập nhật quyền lệnh cho Telegram User ID {user_id}.")
         except Exception as exc:
             messagebox.showerror("Không lưu được quyền", str(exc))
