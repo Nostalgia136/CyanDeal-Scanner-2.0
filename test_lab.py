@@ -126,6 +126,9 @@ def build_preview(scenario: str) -> dict:
     if not sent or not captured:
         raise RuntimeError("Không dựng được thông báo bằng bộ xử lý CyanDeal.")
     captured["full_message"] = "\n".join(captured["chunks"])
+    if captured["photos"] and not captured["full_message"]:
+        caption_lines = captured["photos"][0]["caption"].split("\n", 1)
+        captured["full_message"] = caption_lines[1] if len(caption_lines) > 1 else ""
 
     keyboard = []
     buy_buttons = []
