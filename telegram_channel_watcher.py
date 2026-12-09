@@ -1088,20 +1088,11 @@ class TelegramChannelWatcher:
 
         category = classify_product(post.text)
         if kind == "error":
-            if error_matches:
-                detail = "🚨 LỖI GIÁ"
-            elif hype_matches:
-                detail = "🚨 LỖI GIÁ"
-            elif post.comment_count is not None and post.comment_count >= 50:
-                detail = "🚨 LỖI GIÁ"
-            elif voucher_percent is not None and voucher_percent >= 50:
-                detail = "🚨 LỖI GIÁ"
-            else:
-                detail = "🚨 LỖI GIÁ"
-        elif voucher_percent is not None and voucher_percent >= 35:
-            detail = "🔥 DEAL"
+            detail = "🚨 LỖI GIÁ"
         else:
             detail = "🔥 DEAL"
+        if voucher_percent is not None:
+            detail = f"{detail} {voucher_percent:g}%"
 
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
@@ -1112,49 +1103,26 @@ class TelegramChannelWatcher:
         elif post.channel_label == "KIỂM THỬ NỘI BỘ":
             message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
         message_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
+        # The classification marker is deliberately the final line, after the
+        # untouched source text and source link.
+        message_lines.extend(["", detail])
         full_message = "\n".join(message_lines).strip()
 
-        # Only add the classification heading. Preserve the source text exactly;
-        # never invent a product description or rewrite the deal.
-        # Photo first, classification immediately below. Keep the original text
-        # in the same photo caption whenever Telegram's 1,024-char limit allows.
-        heading = detail
+        # Keep the original post image whenever one exists. Telegram limits a
+        # photo caption to 1,024 characters, so long posts are sent as the
+        # original photo followed by the complete text (not a truncated caption).
         sent_text_messages = 0
         if post.photo_url:
-            caption = heading
-            if len(heading) + 1 + len(full_message) <= 1024:
-                caption = f"{heading}\n{full_message}"
-            send_photo(token, destination_chat_id, post.photo_url, caption)
-            if caption == heading:
-                chunks = []
-                remaining = full_message
-                while len(remaining) > 3900:
-                    split_at = remaining.rfind("\n", 0, 3900)
-                    if split_at < 2000:
-                        split_at = remaining.rfind(" ", 0, 3900)
-                    if split_at < 2000:
-                        split_at = 3900
-                    chunks.append(remaining[:split_at].rstrip())
-                    remaining = remaining[split_at:].lstrip()
-                if remaining:
-                    chunks.append(remaining)
+            if len(full_message) <= 1024:
+                send_photo(token, destination_chat_id, post.photo_url, full_message)
+            else:
+                send_photo(token, destination_chat_id, post.photo_url, "")
+                chunks = _split_message(full_message, limit=3900)
                 for chunk in chunks:
                     send_message(token, destination_chat_id, chunk)
                     sent_text_messages += 1
         else:
-            text_message = f"{heading}\n{full_message}"
-            chunks = []
-            remaining = text_message
-            while len(remaining) > 3900:
-                split_at = remaining.rfind("\n", 0, 3900)
-                if split_at < 2000:
-                    split_at = remaining.rfind(" ", 0, 3900)
-                if split_at < 2000:
-                    split_at = 3900
-                chunks.append(remaining[:split_at].rstrip())
-                remaining = remaining[split_at:].lstrip()
-            if remaining:
-                chunks.append(remaining)
+            chunks = _split_message(full_message, limit=3900)
             for chunk in chunks:
                 send_message(token, destination_chat_id, chunk)
                 sent_text_messages += 1
