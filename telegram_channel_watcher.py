@@ -1093,10 +1093,6 @@ class TelegramChannelWatcher:
         product_links = product_links[:5]
         product_url = product_links[0] if product_links else ""
         category = classify_product(post.text + " " + " ".join(product_links))
-        photo_url = post.photo_url
-        if not photo_url and product_url and watcher is not None:
-            photo_url = watcher._fetch_product_image(product_url)
-
         if kind == "error":
             if error_matches:
                 detail = f"🚨 Nhóm lỗi giá · {', '.join(error_matches)}"
@@ -1134,6 +1130,8 @@ class TelegramChannelWatcher:
         message_lines = [display_description]
         if original_link:
             message_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
+        elif post.channel_label == "KIỂM THỬ NỘI BỘ":
+            message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
         message_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
         keyboard = []
         for index, link in enumerate(product_links, 1):
