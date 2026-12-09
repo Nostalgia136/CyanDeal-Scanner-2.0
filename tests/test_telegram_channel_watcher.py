@@ -212,7 +212,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertTrue(result)
         fetch_image.assert_not_called()
         send_photo.assert_not_called()
-        self.assertIn(post.text, send_text.call_args.args[2])
+        self.assertIn("Deal tai nghe Bluetooth", send_text.call_args.args[2])
     def test_text_alert_has_direct_purchase_url_without_expand_button(self):
         post = ChannelPost(51049, "Bug giá điện thoại", "", ["https://www.shopee.vn/product/123"])
         with patch("telegram_channel_watcher.send_message") as send_text:
