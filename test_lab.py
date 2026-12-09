@@ -79,7 +79,11 @@ class _DryRunWatcher:
     def _fetch_product_image(self, _url: str) -> str:
         return ""
 
-    def _save_expanded_notification(self, _post, _text, purchase_links=None):
+    def __init__(self):
+        self.expanded_text = ""
+
+    def _save_expanded_notification(self, _post, text, purchase_links=None):
+        self.expanded_text = text
         return "test-lab-purchase-key"
 
 
@@ -94,32 +98,38 @@ def build_preview(scenario: str) -> dict:
         kind = "deal"
 
     captured = {}
+    dry_watcher = _DryRunWatcher()
 
-    def capture(_token, _chat_id, compact, expanded, **kwargs):
+    def capture_photo(_token, _chat_id, photo_url, caption, keyboard=None):
         captured.update({
-            "compact": compact,
-            "expanded": expanded,
-            "photo_url": kwargs.get("photo_url", ""),
-            "keyboard": kwargs.get("keyboard") or [],
+            "compact": caption,
+            "photo_url": photo_url,
+            "keyboard": keyboard or [],
         })
         return {"ok": True, "dry_run": True}
 
-    with (patch.object(watcher_module, "send_rich_alert", side_effect=capture),
-          patch.object(watcher_module, "send_photo") as photo_sender,
-          patch.object(watcher_module, "send_message") as text_sender):
+    def capture_text(_token, _chat_id, message, keyboard=None):
+        captured.update({
+            "compact": message,
+            "photo_url": "",
+            "keyboard": keyboard or [],
+        })
+        return {"ok": True, "dry_run": True}
+
+    with (patch.object(watcher_module, "send_photo", side_effect=capture_photo),
+          patch.object(watcher_module, "send_message", side_effect=capture_text)):
         sent = TelegramChannelWatcher._relay_post(
             post,
             "TEST_LAB_TOKEN",
             "TEST_LAB_CHAT",
-            watcher=_DryRunWatcher(),
+            watcher=dry_watcher,
             kind=kind,
             error_chat_id="TEST_LAB_ERROR_CHAT",
         )
 
-    if photo_sender.called or text_sender.called:
-        raise AssertionError("Test Lab đã chạm vào hàm gửi Telegram ngoài dự kiến.")
     if not sent or not captured:
         raise RuntimeError("Không dựng được thông báo bằng bộ xử lý CyanDeal.")
+    captured["expanded"] = dry_watcher.expanded_text
 
     keyboard = captured["keyboard"]
     buy_buttons = [
