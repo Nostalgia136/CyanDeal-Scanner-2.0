@@ -53,7 +53,7 @@ class TelegramKeyboardTests(unittest.TestCase):
         with patch("telegram_sender.urllib.request.urlopen", return_value=response) as open_url:
             result = send_rich_alert(
                 "TOKEN", "-100123", "Deal ngắn",
-                "Mô tả đầy đủ\\n🔗 Bài gốc: https://t.me/deal/123",
+                "Mô tả đầy đủ\n🔗 Bài gốc: https://t.me/deal/123",
                 photo_url="https://cdn.example/product.jpg",
                 keyboard=[[{"text": "🛒 MUA NGAY", "url": "https://shop.example/item"}]],
             )
@@ -81,7 +81,7 @@ class TelegramKeyboardTests(unittest.TestCase):
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             post = ChannelPost(
                 post_id=123,
-                text="Tai nghe giảm sâu 50%\\nGiá tốt trong hôm nay",
+                text="Tai nghe giảm sâu 50%\nGiá tốt trong hôm nay",
                 photo_url="https://cdn.example/product.jpg",
                 links=[
                     "https://www.lazada.vn/products/headphone-a-i123.html",
