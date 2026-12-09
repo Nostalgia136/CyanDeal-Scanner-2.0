@@ -188,7 +188,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertTrue(result)
         send_image.assert_called_once()
         self.assertIn(post.text, send_image.call_args.args[3])
-        self.assertIn("Tai nghe", send_image.call_args.args[3])
+        self.assertIn("Lỗi giá tai nghe Bluetooth", send_image.call_args.args[3])
+        self.assertIn("Nhóm lỗi giá", send_image.call_args.args[3])
         keyboard = send_image.call_args.kwargs["keyboard"]
         self.assertEqual(keyboard[0][0]["url"], "https://www.lazada.vn/products/earbuds")
         self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
@@ -242,7 +243,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(post, "token", "123")
         send_text.assert_called_once()
-        self.assertIn("Điện thoại", send_text.call_args.args[2])
+        self.assertIn("Bug giá điện thoại", send_text.call_args.args[2])
+        self.assertIn("Nhóm lỗi giá", send_text.call_args.args[2])
         keyboard = send_text.call_args.kwargs["keyboard"]
         self.assertEqual(keyboard[0][0]["url"], "https://www.shopee.vn/product/123")
         self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
@@ -343,9 +345,31 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
     def test_available_channel_presets_accept_normal_deals(self):
-        self.assertEqual(len(CHANNEL_SOURCES), 7)
-        self.assertEqual(len({source.username for source in CHANNEL_SOURCES}), 7)
+        # Presets are examples only; the live watcher accepts any user-enabled
+        # channel list and is not limited to a fixed number of sources.
+        self.assertGreater(len(CHANNEL_SOURCES), 0)
+        self.assertEqual(
+            len({source.username for source in CHANNEL_SOURCES}),
+            len(CHANNEL_SOURCES),
+        )
         self.assertTrue(all(not source.error_only for source in CHANNEL_SOURCES))
+
+    def test_poll_uses_all_enabled_channels_without_a_fixed_seven_channel_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            channels = tuple(
+                ChannelSource(f"dealchannel{i}", f"Deal channel {i}")
+                for i in range(1, 10)
+            )
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=channels)
+            posts = {
+                source.url: [ChannelPost(1000 + index, "Bài mới", channel_username=source.username)]
+                for index, source in enumerate(channels)
+            }
+            with patch.object(watcher, "_fetch_page", side_effect=lambda url: posts[url]) as fetch_page:
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["channels_total"], len(channels))
+            self.assertEqual(result["channels_ok"], len(channels))
+            self.assertEqual(fetch_page.call_count, len(channels))
 
     def test_first_poll_sets_baseline_and_ignores_all_existing_posts(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -785,7 +809,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             send_photo.assert_called_once()
             send_text.assert_called_once()
             sent_description = send_text.call_args.args[2]
-            self.assertIn(long_description, sent_description)
+            self.assertIn(long_description.strip(), sent_description)
             self.assertIn("Link từng sản phẩm", sent_description)
             self.assertIn(post.url, sent_description)
 
