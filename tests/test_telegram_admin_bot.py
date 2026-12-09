@@ -47,6 +47,7 @@ class TelegramAdminBotTests(unittest.TestCase):
             channels_provider=providers.get("channels", lambda: []),
             test_provider=providers.get("test", lambda: ["nhóm chính"]),
             expanded_provider=providers.get("expanded"),
+            purchase_links_provider=providers.get("purchase_links"),
         )
 
     def test_unauthorized_user_is_blocked(self):
@@ -167,6 +168,35 @@ class TelegramAdminBotTests(unittest.TestCase):
             self.assertEqual(args.args[1]["reply_markup"]["inline_keyboard"], [
                 [{"text": "MUA NGAY", "url": "https://shop.example/item"}]
             ])
+
+
+    def test_buy_callback_replaces_single_button_with_labeled_link_choices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            links = [
+                "https://www.lazada.vn/products/item-a",
+                "https://shopee.vn/item-b",
+            ]
+            bot = self._bot(store, purchase_links=lambda key: links)
+            bot._answer_callback = Mock()
+            bot._api = Mock(return_value={"ok": True})
+            message = {"message_id": 44, "chat": {"id": -100123}}
+            bot._handle_callback({
+                "id": "callback-buy",
+                "from": {"id": 999},
+                "message": message,
+                "data": "buy:abc123",
+            })
+            bot._answer_callback.assert_called_once_with(
+                "callback-buy", "Chọn link sản phẩm muốn mở."
+            )
+            args = bot._api.call_args
+            self.assertEqual(args.args[0], "editMessageReplyMarkup")
+            keyboard = args.args[1]["reply_markup"]["inline_keyboard"]
+            self.assertEqual(len(keyboard), 2)
+            self.assertIn("lazada.vn", keyboard[0][0]["text"])
+            self.assertEqual(keyboard[0][0]["url"], links[0])
+            self.assertEqual(keyboard[1][0]["url"], links[1])
 
 
 if __name__ == "__main__":
