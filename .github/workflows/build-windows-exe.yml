@@ -21,6 +21,7 @@ on:
 permissions:
   contents: read
 
+# PR builds include the full UI, Telegram command and alert-format regression suite.
 jobs:
   build:
     runs-on: windows-latest
