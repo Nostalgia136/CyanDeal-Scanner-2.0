@@ -497,12 +497,15 @@ class CyanDealApp:
         selected_user = self._selected_admin_user()
         selected_id = selected_user.get("user_id") if selected_user else None
         snapshot = self.admin_store.snapshot()
+        previous_signature = getattr(self, "_admin_users_signature", None)
         signature = (
             snapshot["owner_id"], tuple(snapshot["admin_ids"]),
             tuple((item["user_id"], item.get("first_name"), item.get("last_name"),
-                   item.get("username")) for item in snapshot["users"]),
+                   item.get("username"), tuple(item.get("permissions", [])))
+                  for item in snapshot["users"]),
         )
-        if not force and signature == getattr(self, "_admin_users_signature", None):
+        signature_changed = signature != previous_signature
+        if not force and not signature_changed:
             return
         self._admin_users_signature = signature
         self.user_records = snapshot["users"]
@@ -527,7 +530,7 @@ class CyanDealApp:
             self.user_listbox.selection_clear(0, "end")
             self.user_listbox.selection_set(selected_index)
             self.user_listbox.see(selected_index)
-            if selected_id != self.user_records[selected_index]["user_id"]:
+            if force or signature_changed or selected_id != self.user_records[selected_index]["user_id"]:
                 self._on_admin_user_select()
         else:
             hint = (
