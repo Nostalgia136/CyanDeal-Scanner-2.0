@@ -498,6 +498,7 @@ class CyanDealApp:
         selected_id = selected_user.get("user_id") if selected_user else None
         snapshot = self.admin_store.snapshot()
         previous_signature = getattr(self, "_admin_users_signature", None)
+        previous_snapshot = getattr(self, "_last_admin_snapshot", {"owner_id": "", "admin_ids": []})
         signature = (
             snapshot["owner_id"], tuple(snapshot["admin_ids"]),
             tuple((item["user_id"], item.get("first_name"), item.get("last_name"),
@@ -508,6 +509,7 @@ class CyanDealApp:
         if not force and not signature_changed:
             return
         self._admin_users_signature = signature
+        self._last_admin_snapshot = snapshot
         self.user_records = snapshot["users"]
         self.user_listbox.delete(0, "end")
         if hasattr(self, "set_owner_button"):
@@ -530,7 +532,17 @@ class CyanDealApp:
             self.user_listbox.selection_clear(0, "end")
             self.user_listbox.selection_set(selected_index)
             self.user_listbox.see(selected_index)
-            if force or signature_changed or selected_id != self.user_records[selected_index]["user_id"]:
+            current_item = self.user_records[selected_index]
+            old_permissions = selected_user.get("permissions", []) if selected_user else []
+            old_role = (
+                "owner" if selected_id == previous_snapshot.get("owner_id") else
+                "admin" if selected_id in previous_snapshot.get("admin_ids", []) else "user"
+            )
+            new_role = (
+                "owner" if selected_id == snapshot["owner_id"] else
+                "admin" if selected_id in snapshot["admin_ids"] else "user"
+            )
+            if force or old_permissions != current_item.get("permissions", []) or old_role != new_role:
                 self._on_admin_user_select()
         else:
             hint = (
