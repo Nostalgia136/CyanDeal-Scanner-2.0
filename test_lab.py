@@ -97,7 +97,7 @@ def build_preview(scenario: str) -> dict:
     if kind == "none":
         kind = "deal"
 
-    captured = {}
+    captured = {"chunks": []}
     dry_watcher = _DryRunWatcher()
 
     def capture_photo(_token, _chat_id, photo_url, caption, keyboard=None):
@@ -109,6 +109,7 @@ def build_preview(scenario: str) -> dict:
         return {"ok": True, "dry_run": True}
 
     def capture_text(_token, _chat_id, message, keyboard=None):
+        captured["chunks"].append(message)
         captured.update({
             "compact": message,
             "photo_url": "",
@@ -129,7 +130,7 @@ def build_preview(scenario: str) -> dict:
 
     if not sent or not captured:
         raise RuntimeError("Không dựng được thông báo bằng bộ xử lý CyanDeal.")
-    captured["full_message"] = captured["compact"]
+    captured["full_message"] = "\n".join(captured["chunks"])
 
     keyboard = captured["keyboard"]
     buy_buttons = [
@@ -148,7 +149,8 @@ def build_preview(scenario: str) -> dict:
         "buy_button_count": len(buy_buttons),
         "buy_button": buy_buttons[0] if buy_buttons else None,
         "links": list(post.links),
-        "message_truncated": len(full_message) > 4096,
+        "message_truncated": False,
+        "message_parts": len(captured["chunks"]),
     }
 
 
@@ -280,7 +282,8 @@ class TestLab(tk.Tk):
             text="TIN NHẮN VĂN BẢN ĐẦY ĐỦ · Không dùng nút mở rộng"
         )
         status = (
-            f"Đã dựng bằng logic thật · {data['buy_button_count']} nút MUA NGAY · Không gửi Telegram"
+            f"Đã dựng bằng logic thật · {data['buy_button_count']} nút MUA NGAY · "
+            f"{data['message_parts']} phần tin · Không gửi Telegram"
         )
         if data["message_truncated"]:
             status += " · CẢNH BÁO: nội dung vượt giới hạn tin nhắn Telegram"
