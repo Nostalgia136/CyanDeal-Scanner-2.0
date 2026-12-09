@@ -24,7 +24,7 @@ class TelegramAlertFormatTests(unittest.TestCase):
                 sent = watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             self.assertTrue(sent)
             photo.assert_called_once_with(
-                "TOKEN", "-1001", "https://cdn.example/product.jpg", "🎟️ Deal giảm 50%\\n📣 Kênh Deal"
+                "TOKEN", "-1001", "https://cdn.example/product.jpg", "🎟️ Deal giảm 50%\n📣 Kênh Deal"
             )
             message = send.call_args.args[2]
             self.assertIn(original, message)
