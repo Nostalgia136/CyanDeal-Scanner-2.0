@@ -1089,19 +1089,19 @@ class TelegramChannelWatcher:
         category = classify_product(post.text)
         if kind == "error":
             if error_matches:
-                detail = f"🚨 Nhóm lỗi giá · {', '.join(error_matches)}"
+                detail = "🚨 LỖI GIÁ"
             elif hype_matches:
-                detail = f"🚨 Nhóm lỗi giá · {', '.join(hype_matches)}"
+                detail = "🚨 LỖI GIÁ"
             elif post.comment_count is not None and post.comment_count >= 50:
-                detail = f"🚨 Nhóm lỗi giá · bài có {post.comment_count} bình luận"
+                detail = "🚨 LỖI GIÁ"
             elif voucher_percent is not None and voucher_percent >= 50:
-                detail = f"🚨 Nhóm lỗi giá · mức giảm {voucher_percent:g}%"
+                detail = "🚨 LỖI GIÁ"
             else:
-                detail = "🚨 Nhóm lỗi giá"
+                detail = "🚨 LỖI GIÁ"
         elif voucher_percent is not None and voucher_percent >= 35:
-            detail = f"🎟️ Deal giảm {voucher_percent:g}%"
+            detail = "🔥 DEAL"
         else:
-            detail = "🔥 Deal công nghệ"
+            detail = "🔥 DEAL"
 
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
