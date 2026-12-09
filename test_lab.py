@@ -278,22 +278,21 @@ class TestLab(tk.Tk):
         description_lines = data["expanded"].splitlines()
         if len(description_lines) > 1 and description_lines[1] == detail_line:
             description_lines = description_lines[:1] + description_lines[2:]
-        description = "\\n".join(description_lines)
+        description = "\n".join(description_lines)
         if self.expanded:
             self.body.configure(text=description)
         else:
             compact_lines = data["compact"].splitlines()
             # Hide title and classification because both are already displayed above.
             body_lines = compact_lines[2:]
-            self.body.configure(text="\\n".join(body_lines))
+            self.body.configure(text="\n".join(body_lines))
         self.more_button.configure(text="⌃  Thu gọn" if self.expanded else "⌄  📖 Xem thêm")
         self.image_slot.configure(
             text=("ẢNH SẢN PHẨM: " + data["photo_url"]) if data["photo_url"]
             else "Không có ảnh sản phẩm trong bài kiểm thử"
         )
         status = (
-            f"Đã dựng bằng logic thật · {data['source_count']} kênh cấu hình · "
-            f"{data['buy_button_count']} nút MUA NGAY · Không gửi Telegram"
+            f"Đã dựng bằng logic thật · {data['buy_button_count']} nút MUA NGAY · Không gửi Telegram"
         )
         if data["expanded_truncated"]:
             status += " · CẢNH BÁO: nội dung dài đang chạm giới hạn cắt 3.900 ký tự"
@@ -316,14 +315,14 @@ class TestLab(tk.Tk):
             f"{item['actual']} (mong đợi: {item['expected']})"
             for item in results
         )
-        self._write_output("\\n".join(lines))
+        self._write_output("\n".join(lines))
 
     def show_channels(self):
         self._write_output(
-            "NGUYÊN TẮC THEO DÕI KÊNH:\\n"
-            "• Chỉ quét những kênh đang bật ON trong tab Quản lý kênh của ứng dụng.\\n"
-            "• Kênh OFF không được đưa vào hàng đợi quét.\\n"
-            "• Bật/tắt và lưu danh sách sẽ cập nhật nguồn quét cho lượt tiếp theo.\\n"
+            "NGUYÊN TẮC THEO DÕI KÊNH:\n"
+            "• Chỉ quét những kênh đang bật ON trong tab Quản lý kênh của ứng dụng.\n"
+            "• Kênh OFF không được đưa vào hàng đợi quét.\n"
+            "• Bật/tắt và lưu danh sách sẽ cập nhật nguồn quét cho lượt tiếp theo.\n"
             "• Test Lab chỉ xem trước nội dung cảnh báo; không đọc cấu hình kênh thật."
         )
 
