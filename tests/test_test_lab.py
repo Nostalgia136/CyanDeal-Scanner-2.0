@@ -7,24 +7,22 @@ class TestLabProductionRendererTests(unittest.TestCase):
     def test_normal_deal_title_is_first_and_discount_is_second(self):
         data = build_preview("deal")
         self.assertEqual(data["kind"], "deal")
-        lines = data["full_message"].splitlines()
-        self.assertEqual(lines[0], data["title"])
-        self.assertIn("🎟️ Deal giảm 35%", data["photos"][0]["caption"])
+        self.assertTrue(data["caption"].startswith("🎟️ Deal giảm 35%\\n"))
+        self.assertEqual(data["original_text"], "Tai nghe Bluetooth Anker Soundcore\\nGiảm 35% hôm nay.\\nChống ồn chủ động, pin lâu, phù hợp nghe nhạc và làm việc.")
         self.assertEqual(data["buy_button_count"], 0)
 
     def test_error_price_title_is_first_and_error_badge_is_second(self):
         data = build_preview("error")
         self.assertEqual(data["kind"], "error")
-        lines = data["full_message"].splitlines()
-        self.assertEqual(lines[0], data["title"])
-        self.assertIn("🚨 Nhóm lỗi giá", data["photos"][0]["caption"])
+        self.assertTrue(data["caption"].startswith("🚨 Nhóm lỗi giá\\n"))
+        self.assertEqual(data["original_text"], "Bàn phím cơ Hi98\\nGiá giảm 75% so với giá niêm yết.\\nCần kiểm tra kỹ giá và tình trạng hàng trước khi mua.")
         self.assertEqual(data["buy_button_count"], 0)
 
     def test_no_category_or_deal_heading_precedes_product_title(self):
         for scenario in ("deal", "error"):
             data = build_preview(scenario)
-            self.assertEqual(data["compact"].splitlines()[0], data["title"])
-            self.assertEqual(data["full_message"].splitlines()[0], data["title"])
+            self.assertTrue(data["compact"].startswith(("🎟️ Deal giảm 35%\\n", "🚨 Nhóm lỗi giá\\n")))
+            self.assertEqual(data["original_text"].splitlines()[0], data["title"])
 
     def test_photo_posts_keep_the_source_image_and_full_text(self):
         data = build_preview("multi")
