@@ -287,16 +287,16 @@ def send_rich_alert(
     if not token or not chat_id:
         raise ValueError("Telegram Bot Token hoặc Chat ID đang bị trống.")
 
-    summary_text = html.escape(str(summary))
-    detail_text = html.escape(str(details))
-    markdown = (
-        ("![Ảnh sản phẩm](tg://photo?id=deal_photo)\n\n" if photo_url else "")
-        + summary_text
-        + "\n\n<details><summary>📖 Xem thêm</summary>\n\n"
-        + detail_text
-        + "\n\n</details>"
+    summary_html = html.escape(str(summary)).replace("\\n", "<br>")
+    details_html = html.escape(str(details)).replace("\\n", "<br>")
+    html_content = (
+        (f'<img src="tg://photo?id=deal_photo"/>\\n' if photo_url else "")
+        + f"<p>{summary_html}</p>"
+        + "<details><summary>📖 Xem thêm</summary>"
+        + f"<p>{details_html}</p>"
+        + "</details>"
     )
-    rich_message = {"markdown": markdown}
+    rich_message = {"html": html_content}
     if photo_url:
         parsed = urllib.parse.urlparse(str(photo_url).strip())
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
