@@ -550,7 +550,7 @@ class TelegramAdminBot:
                 if "409" in message or "Conflict" in message:
                     self.log("Bot lệnh bị xung đột getUpdates; kiểm tra xem có tiến trình khác dùng cùng Bot Token không.")
                     return
-                retry_match = re.search(r"retry\\s+after\\s+(\\d+)", message, re.IGNORECASE)
+                retry_match = re.search(r"retry\s+after\s+(\d+)", message, re.IGNORECASE)
                 wait_seconds = max(backoff, int(retry_match.group(1)) + 1) if retry_match else backoff
                 self.log(f"Bot quản trị sẽ tự kết nối lại sau {wait_seconds} giây.")
                 stop_event.wait(wait_seconds)
