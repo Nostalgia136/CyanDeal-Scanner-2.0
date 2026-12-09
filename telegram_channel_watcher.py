@@ -1086,13 +1086,7 @@ class TelegramChannelWatcher:
             else chat_id
         )
 
-        product_links = []
-        for link in post.links:
-            if _is_product_url(link) and link not in product_links:
-                product_links.append(link)
-        product_links = product_links[:5]
-        product_url = product_links[0] if product_links else ""
-        category = classify_product(post.text + " " + " ".join(product_links))
+        category = classify_product(post.text)
         if kind == "error":
             if error_matches:
                 detail = f"🚨 Nhóm lỗi giá · {', '.join(error_matches)}"
@@ -1111,41 +1105,29 @@ class TelegramChannelWatcher:
 
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
-        original_description = str(post.text or "(Bài đăng không có mô tả văn bản)")
-        # Both normal deals and error-price alerts use the same reading order:
-        # product title first, classification/discount second, description third.
-        title, separator, remainder = original_description.partition("\n")
-        if title.strip():
-            display_description = (
-                f"{title.strip()}\n{detail}"
-                + (f"\n{remainder.lstrip()}" if separator and remainder.strip() else "")
-            )
-        else:
-            display_description = f"{detail}\n{original_description}"
-
-        # Send the complete source post in the message body. Telegram photo
-        # captions are limited to 1,024 chars and callback-based expansion is
-        # fragile when the admin bot is not running, so this edition uses one
-        # ordinary text alert with direct URL buttons.
-        message_lines = [display_description]
+        original_text = str(post.text or "(Bài đăng không có mô tả văn bản)")
+        message_lines = [original_text]
         if original_link:
-            message_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
+            message_lines.extend(["", f"🔗 Xem bài gốc tại kênh: {original_link}"])
         elif post.channel_label == "KIỂM THỬ NỘI BỘ":
             message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
         message_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
-        keyboard = []
-        for index, link in enumerate(product_links, 1):
-            label = "🛒 MUA NGAY" if len(product_links) == 1 else f"🛒 MUA NGAY {index}"
-            keyboard.append([{"text": label, "url": link}])
+        full_message = "\\n".join(message_lines).strip()
 
-        full_message = "\n".join(message_lines).strip()
-        # Telegram sendMessage accepts up to 4,096 characters. Split unusually
-        # long source posts at paragraph/word boundaries and attach purchase
-        # buttons to the final part so no description is silently discarded.
+        # Preserve the source post's product image. Telegram captions are
+        # limited to 1,024 characters, so send the image separately and put
+        # the complete, unmodified source text plus its source link in a
+        # following text message. No purchase or expansion callbacks.
+        if post.photo_url:
+            send_photo(
+                token, destination_chat_id, post.photo_url,
+                f"{detail}\\n📣 {source_label}",
+            )
+
         chunks = []
         remaining = full_message
         while len(remaining) > 3900:
-            split_at = remaining.rfind("\n", 0, 3900)
+            split_at = remaining.rfind("\\n", 0, 3900)
             if split_at < 2000:
                 split_at = remaining.rfind(" ", 0, 3900)
             if split_at < 2000:
@@ -1156,14 +1138,11 @@ class TelegramChannelWatcher:
             chunks.append(remaining)
         if not chunks:
             chunks = ["(Bài đăng không có mô tả văn bản)"]
-
-        for index, chunk in enumerate(chunks):
-            chunk_keyboard = keyboard if index == len(chunks) - 1 else None
-            send_message(
-                token, destination_chat_id, chunk, keyboard=chunk_keyboard
-            )
+        for chunk in chunks:
+            send_message(token, destination_chat_id, chunk)
         if diagnostics is not None:
             diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + len(chunks)
+            diagnostics["photos_sent"] = diagnostics.get("photos_sent", 0) + int(bool(post.photo_url))
         return True
 
     def _poll_channel(
