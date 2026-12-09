@@ -7,80 +7,59 @@ from telegram_channel_watcher import ChannelPost, TelegramChannelWatcher
 
 
 class TelegramAlertFormatTests(unittest.TestCase):
-    def test_alert_sends_complete_text_without_expansion_callback(self):
+    def test_photo_and_complete_original_text_are_relayed_with_source_link(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
+            original = "Tai nghe giảm sâu 50%\\nGiá tốt trong hôm nay và đủ điều kiện áp dụng."
             post = ChannelPost(
-                post_id=123,
-                text="Tai nghe giảm sâu 50%\nGiá tốt trong hôm nay và đủ điều kiện áp dụng.",
+                post_id=123, text=original,
                 photo_url="https://cdn.example/product.jpg",
                 links=["https://www.lazada.vn/products/headphone-a-i123.html"],
-                channel_username="dealchannel",
-                channel_label="Kênh Deal",
+                channel_username="dealchannel", channel_label="Kênh Deal",
             )
-            with (
-                patch("telegram_channel_watcher.send_photo") as send_photo,
-                patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send,
-            ):
+            with patch("telegram_channel_watcher.send_photo") as photo, \\
+                 patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
                 sent = watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             self.assertTrue(sent)
-            send_photo.assert_not_called()
+            photo.assert_called_once_with(
+                "TOKEN", "-1001", "https://cdn.example/product.jpg", "🎟️ Deal giảm 50%\\n📣 Kênh Deal"
+            )
             message = send.call_args.args[2]
-            self.assertIn("Tai nghe giảm sâu 50%", message)
-            self.assertIn("🎟️ Deal giảm 50%", message)
-            self.assertIn("Giá tốt trong hôm nay", message)
-            keyboard = send.call_args.kwargs["keyboard"]
-            self.assertEqual(keyboard, [[{
-                "text": "🛒 MUA NGAY",
-                "url": "https://www.lazada.vn/products/headphone-a-i123.html",
-            }]])
-            self.assertFalse(any(
-                "callback_data" in button
-                for row in keyboard for button in row
-            ))
+            self.assertIn(original, message)
+            self.assertIn("🔗 Xem bài gốc tại kênh: https://t.me/dealchannel/123", message)
+            self.assertNotIn("MUA NGAY", message)
+            self.assertIsNone(send.call_args.kwargs.get("keyboard"))
 
-    def test_multiple_product_links_each_get_a_direct_purchase_button(self):
+    def test_multiple_product_links_do_not_create_purchase_buttons(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             post = ChannelPost(
-                post_id=124,
-                text="Combo phụ kiện công nghệ\nGiảm 40% cho nhiều lựa chọn.",
-                links=[
-                    "https://www.lazada.vn/products/item-a",
-                    "https://shopee.vn/item-b",
-                    "https://t.me/somechannel/123",
-                ],
-                channel_username="dealchannel",
-                channel_label="Kênh Deal",
+                post_id=124, text="Combo phụ kiện công nghệ\\nGiảm 40%.",
+                photo_url="https://cdn.example/combo.jpg",
+                links=["https://www.lazada.vn/products/item-a", "https://shopee.vn/item-b"],
+                channel_username="dealchannel", channel_label="Kênh Deal",
             )
-            with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
-                watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
-            buttons = [
-                button for row in send.call_args.kwargs["keyboard"] for button in row
-            ]
-            self.assertEqual(len(buttons), 2)
-            self.assertEqual(
-                [button["url"] for button in buttons],
-                ["https://www.lazada.vn/products/item-a", "https://shopee.vn/item-b"],
-            )
-            self.assertEqual([button["text"] for button in buttons], [
-                "🛒 MUA NGAY 1", "🛒 MUA NGAY 2",
-            ])
+            with patch("telegram_channel_watcher.send_photo") as photo, \\
+                 patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
+                watcher._relay_post(post, "TOKEN", "-1001", kind="deal")
+            photo.assert_called_once()
+            self.assertIn("Combo phụ kiện công nghệ", send.call_args.args[2])
+            self.assertIsNone(send.call_args.kwargs.get("keyboard"))
 
-    def test_original_post_link_is_preserved_below_full_description(self):
+    def test_text_only_post_keeps_complete_content_and_original_post_link(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
+            original = "Mô tả deal ngắn\\nGiảm 35%"
             post = ChannelPost(
-                post_id=456, text="Mô tả deal ngắn\nGiảm 35%",
-                links=[], channel_username="dealchannel", channel_label="Kênh Deal",
+                post_id=456, text=original, links=[],
+                channel_username="dealchannel", channel_label="Kênh Deal",
             )
             with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
-                watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
+                watcher._relay_post(post, "TOKEN", "-1001", kind="deal")
             message = send.call_args.args[2]
-            self.assertIn("Mô tả deal ngắn", message)
-            self.assertIn("🎟️ Deal giảm 35%", message)
-            self.assertIn("🔗 Bài gốc: https://t.me/dealchannel/456", message)
-            self.assertLess(message.index("Mô tả deal ngắn"), message.index("🔗 Bài gốc:"))
+            self.assertIn(original, message)
+            self.assertIn("🔗 Xem bài gốc tại kênh: https://t.me/dealchannel/456", message)
+            self.assertIsNone(send.call_args.kwargs.get("keyboard"))
 
 
 if __name__ == "__main__":
