@@ -34,7 +34,8 @@ class AdminUserStoreTests(unittest.TestCase):
             second = AdminUserStore(path)
             self.assertEqual(second.snapshot()["owner_id"], "111")
             self.assertEqual(second.snapshot()["admin_ids"], ["222"])
-            self.assertEqual(second.snapshot()["users"][1]["permissions"], ["recent", "status"])
+            admin = next(user for user in second.snapshot()["users"] if user["user_id"] == "222")
+            self.assertEqual(admin["permissions"], ["recent", "status"])
 
 
 class TelegramAdminBotTests(unittest.TestCase):
@@ -117,7 +118,8 @@ class TelegramAdminBotTests(unittest.TestCase):
                 "chat": {"id": 200}, "from": {"id": 200, "first_name": "New", "username": "new_user"},
                 "text": "/start",
             })
-            self.assertEqual(store.snapshot()["users"][1]["username"], "new_user")
+            discovered = next(user for user in store.snapshot()["users"] if user["user_id"] == "200")
+            self.assertEqual(discovered["username"], "new_user")
             store.add_admin("200", ["recent"])
             self.assertTrue(store.is_allowed("200", "recent"))
             self.assertFalse(store.is_allowed("200", "test"))
