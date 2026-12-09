@@ -13,7 +13,7 @@ from tkinter import messagebox, ttk
 from app_paths import user_data_dir
 from config_store import load_config, save_config
 from secret_store import load_secret, save_secret
-from telegram_channel_watcher import ChannelSource, TelegramChannelWatcher
+from telegram_channel_watcher import ChannelPost, ChannelSource, TelegramChannelWatcher
 from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 
@@ -946,14 +946,45 @@ class CyanDealApp:
                 "Anh có thể nhập kênh khác để tiếp tục."
             )
     def test_telegram(self):
+        """Send a realistic sample deal through the exact production alert renderer."""
         if not self._save():
             return
         try:
-            send_message(self.token.get().strip(), self.chat.get().strip(),
-                         "✅ CyanDeal Telegram Edition: kết nối nhóm chính thành công.")
-            messagebox.showinfo("Thành công", "Đã gửi tin nhắn thử vào nhóm chính.")
+            sample_post = ChannelPost(
+                post_id=int(time.time()),
+                text=(
+                    "🎧 Tai nghe Bluetooth chụp tai mẫu CyanDeal Demo\\n"
+                    "Giá tham khảo: 499.000đ → 274.000đ\\n"
+                    "Giảm 45% · Ví dụ minh họa để kiểm tra giao diện, "
+                    "không phải ưu đãi đang diễn ra.\\n"
+                    "Thiết kế chụp tai êm, kết nối Bluetooth, phù hợp nghe nhạc "
+                    "và làm việc hằng ngày."
+                ),
+                photo_url=(
+                    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
+                    "?auto=format&fit=crop&w=900&q=85"
+                ),
+                links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                channel_username="kiemthunoibo",
+                channel_label="KIỂM THỬ NỘI BỘ",
+            )
+            sent = self.watcher._relay_post(
+                sample_post,
+                self.token.get().strip(),
+                self.chat.get().strip(),
+                watcher=self.watcher,
+                kind="deal",
+                error_chat_id=self.error_chat.get().strip(),
+            )
+            if not sent:
+                raise RuntimeError("CyanDeal không tạo được tin deal mẫu.")
+            messagebox.showinfo(
+                "Đã gửi deal mẫu",
+                "Đã gửi deal mẫu qua đúng giao diện thông báo thật của CyanDeal.\\n"
+                "Ảnh và link trong mẫu chỉ dùng để kiểm tra; link MUA NGAY mở trang tìm kiếm minh họa.",
+            )
         except Exception as exc:
-            messagebox.showerror("Không gửi được", str(exc))
+            messagebox.showerror("Không gửi được deal mẫu", str(exc))
 
     def toggle_scan(self):
         if self.running:
