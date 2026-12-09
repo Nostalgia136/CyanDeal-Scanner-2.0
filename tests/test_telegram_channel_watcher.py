@@ -404,6 +404,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                  patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")):
                 result = watcher.poll("token", "123")
             self.assertEqual(len(result["errors"]), 1)
+            send_photo.assert_not_called()
             self.assertEqual(
                 watcher._load_state()["channels"]["cuongtruewireless"]["last_seen_id"],
                 51044,
