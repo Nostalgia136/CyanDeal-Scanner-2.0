@@ -17,8 +17,10 @@ class TelegramAlertFormatTests(unittest.TestCase):
                 links=["https://www.lazada.vn/products/headphone-a-i123.html"],
                 channel_username="dealchannel", channel_label="Kênh Deal",
             )
-            with patch("telegram_channel_watcher.send_photo") as photo, \\
-                 patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
+            with (
+                patch("telegram_channel_watcher.send_photo") as photo,
+                patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send,
+            ):
                 sent = watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             self.assertTrue(sent)
             photo.assert_called_once_with(
@@ -39,8 +41,10 @@ class TelegramAlertFormatTests(unittest.TestCase):
                 links=["https://www.lazada.vn/products/item-a", "https://shopee.vn/item-b"],
                 channel_username="dealchannel", channel_label="Kênh Deal",
             )
-            with patch("telegram_channel_watcher.send_photo") as photo, \\
-                 patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
+            with (
+                patch("telegram_channel_watcher.send_photo") as photo,
+                patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send,
+            ):
                 watcher._relay_post(post, "TOKEN", "-1001", kind="deal")
             photo.assert_called_once()
             self.assertIn("Combo phụ kiện công nghệ", send.call_args.args[2])
