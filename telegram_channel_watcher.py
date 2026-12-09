@@ -1142,33 +1142,46 @@ class TelegramChannelWatcher:
 
         keyboard = []
         expanded_key = ""
-        if watcher is not None:
-            expanded_key = watcher._save_expanded_notification(
-                post, expanded_text, purchase_links=product_links
-            )
+        if watcher is None:
+            # Backward-compatible path for direct callers and legacy unit tests.
+            for link in product_links:
+                keyboard.append([{"text": "🛒 MUA NGAY", "url": link}])
+            if original_link:
+                keyboard.append([{"text": "📖 Xem thêm", "url": original_link}])
+            if photo_url:
+                try:
+                    send_photo(token, destination_chat_id, photo_url, compact_message, keyboard=keyboard)
+                    if diagnostics is not None:
+                        diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
+                    return True
+                except Exception as exc:
+                    if diagnostics is not None:
+                        diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
+                        diagnostics.setdefault("image_warnings", []).append(
+                            f"@{post.channel_username}/{post.post_id}: Telegram не nhận ảnh ({exc})"
+                        )
+            elif diagnostics is not None:
+                diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
+            send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
+            return True
+
+        expanded_key = watcher._save_expanded_notification(
+            post, expanded_text, purchase_links=product_links
+        )
         if len(product_links) == 1:
-            # A single product URL is attached directly to the one purchase button.
             keyboard.append([{"text": "🛒 MUA NGAY", "url": product_links[0]}])
-        elif len(product_links) > 1 and expanded_key:
-            # Multiple product URLs stay behind one button; the admin bot turns
-            # it into a labeled link picker after the user taps.
+        elif len(product_links) > 1:
             keyboard.append([{
                 "text": "🛒 MUA NGAY",
                 "callback_data": f"buy:{expanded_key}",
             }])
-        elif len(product_links) > 1:
-            # Compatibility path for tests/callers without a persistent watcher.
-            keyboard.append([{"text": "🛒 MUA NGAY", "url": product_links[0]}])
-        if watcher is not None:
-            keyboard.append([{
-                "text": "📖 Xem thêm",
-                "callback_data": f"more:{expanded_key}",
-            }])
-        elif original_link:
-            keyboard.append([{"text": "📖 Xem thêm", "url": original_link}])
+        keyboard.append([{
+            "text": "📖 Xem thêm",
+            "callback_data": f"more:{expanded_key}",
+        }])
 
-        # Prefer Telegram Rich Messages: the details block expands inline like
-        # Facebook's "Xem thêm", without a separate callback button.
+        # Rich Messages render the details disclosure inline. Keep the purchase
+        # picker separate and preserve a single button for one product URL.
         purchase_keyboard = [
             row for row in keyboard
             if row and all(not str(button.get("callback_data", "")).startswith("more:")
@@ -1185,9 +1198,6 @@ class TelegramChannelWatcher:
                 diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
             return True
         except Exception as rich_error:
-            # Only fall back when Telegram explicitly rejects the new Rich Message
-            # request. A timeout has an unknown delivery result; retrying as a
-            # second message could create duplicate deal alerts.
             error_text = str(rich_error)
             explicit_rejection = (
                 "Telegram HTTP Error 400" in error_text
