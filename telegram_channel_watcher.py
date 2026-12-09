@@ -1113,29 +1113,22 @@ class TelegramChannelWatcher:
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
         original_description = str(post.text or "(Bài đăng không có mô tả văn bản)")
-        if kind == "error":
-            # Put the error-price badge on the product post's title line, not
-            # as a detached heading above the deal description.
-            title, separator, remainder = original_description.partition("\n")
-            if title.strip():
-                # Keep the original product title first, then show the error-price
-                # classification immediately underneath it as approved.
-                display_description = (
-                    f"{title.strip()}\n{detail}"
-                    + (f"\n{remainder.lstrip()}" if separator and remainder.strip() else "")
-                )
-            else:
-                display_description = f"{original_description}\n{detail}"
+        # Both normal deals and error-price alerts use the same reading order:
+        # product title first, classification/discount second, description third.
+        title, separator, remainder = original_description.partition("\n")
+        if title.strip():
+            display_description = (
+                f"{title.strip()}\n{detail}"
+                + (f"\n{remainder.lstrip()}" if separator and remainder.strip() else "")
+            )
         else:
-            # Keep the existing Deal group layout unchanged.
-            display_description = original_description
+            display_description = f"{detail}\n{original_description}"
 
         compact_description = " ".join(display_description.split())
         was_truncated = len(compact_description) > 300
         if was_truncated:
             compact_description = compact_description[:297].rstrip() + "..."
         compact_lines = [
-            f"{detail} · {category}" if kind != "error" else f"{category}",
             compact_description or "(Bài đăng không có mô tả văn bản)",
         ]
         # The original-post link is deliberately placed directly below the description.
@@ -1147,7 +1140,6 @@ class TelegramChannelWatcher:
         compact_message = "\n\n".join(compact_lines)
 
         expanded_lines = [
-            f"{detail} · {category}" if kind != "error" else f"{category}",
             display_description,
         ]
         if original_link:
