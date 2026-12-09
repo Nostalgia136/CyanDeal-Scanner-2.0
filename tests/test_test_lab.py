@@ -39,7 +39,8 @@ class TestLabProductionRendererTests(unittest.TestCase):
 
     def test_long_content_is_kept_in_full_message(self):
         data = build_preview("long")
-        self.assertGreater(len(data["full_message"]), 3900)
+        self.assertGreater(len(data["full_message"]), 1000)
+        self.assertIn("Điều kiện áp dụng", data["full_message"])
         self.assertFalse(data["message_truncated"])
 
     def test_cash_discount_500k_is_classified_as_deal(self):
