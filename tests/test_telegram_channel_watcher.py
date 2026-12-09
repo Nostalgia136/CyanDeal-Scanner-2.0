@@ -428,10 +428,12 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
             self.assertIn("Lỗi giá", send_image.call_args.args[3])
-            # Rich Message rejection falls back to a second text message so
-            # the complete description is not lost with the photo caption.
-            send_text.assert_called_once()
-            self.assertIn("Lỗi giá tai nghe", send_text.call_args.args[2])
+            # One compact photo alert is sent. Full details are available
+            # through the real "Xem thêm" callback, not a duplicate text post.
+            send_text.assert_not_called()
+            keyboard = send_image.call_args.kwargs["keyboard"]
+            self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
+            self.assertTrue(keyboard[-1][0]["callback_data"].startswith("more:"))
 
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -777,7 +779,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 watcher.poll("token", "123")
 
 
-    def test_rich_message_fallback_preserves_full_description(self):
+    def test_long_alert_sends_once_with_real_expand_callback(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(
                 Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],)
@@ -794,9 +796,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 channel_label="Cuồng True Wireless",
             )
             with patch(
-                "telegram_channel_watcher.send_rich_alert",
-                side_effect=RuntimeError("Telegram HTTP Error 400: unsupported"),
-            ), patch(
+                "telegram_channel_watcher.send_rich_alert"
+            ) as send_rich, patch(
                 "telegram_channel_watcher.send_photo", return_value={"ok": True}
             ) as send_photo, patch(
                 "telegram_channel_watcher.send_message", return_value={"ok": True}
@@ -807,11 +808,14 @@ class TelegramChannelWatcherTests(unittest.TestCase):
 
             self.assertTrue(result)
             send_photo.assert_called_once()
-            send_text.assert_called_once()
-            sent_description = send_text.call_args.args[2]
-            self.assertIn(long_description.strip(), sent_description)
-            self.assertIn("Link từng sản phẩm", sent_description)
-            self.assertIn(post.url, sent_description)
+            send_text.assert_not_called()
+            send_rich.assert_not_called()
+            keyboard = send_photo.call_args.kwargs["keyboard"]
+            self.assertTrue(keyboard[-1][0]["callback_data"].startswith("more:"))
+            key = keyboard[-1][0]["callback_data"].split(":", 1)[1]
+            self.assertIn(long_description.strip(), watcher.get_expanded_notification(key))
+            self.assertIn("Link từng sản phẩm", watcher.get_expanded_notification(key))
+            self.assertIn(post.url, watcher.get_expanded_notification(key))
 
 if __name__ == "__main__":
     unittest.main()
