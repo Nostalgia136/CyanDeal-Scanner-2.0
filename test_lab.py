@@ -271,12 +271,23 @@ class TestLab(tk.Tk):
 
         self.current = data
         self.title_label.configure(text=data["title"])
-        self.label_label.configure(
-            text=("🚨 Nhóm lỗi giá" if data["kind"] == "error" else
-                  "🎟️ Deal giảm giá" if "35%" in data["compact"] or "40%" in data["compact"]
-                  else "🔥 Deal công nghệ")
+        detail_line = next(
+            (line for line in data["expanded"].splitlines()
+             if line.startswith(("🚨 Nhóm lỗi giá", "🎟️ Deal giảm", "🔥 Deal công nghệ"))),
+            "🔥 Deal công nghệ",
         )
-        self.body.configure(text=data["expanded"] if self.expanded else data["compact"])
+        self.label_label.configure(text=detail_line)
+        description_lines = data["expanded"].splitlines()
+        if len(description_lines) > 1 and description_lines[1] == detail_line:
+            description_lines = description_lines[:1] + description_lines[2:]
+        description = "\\n".join(description_lines)
+        if self.expanded:
+            self.body.configure(text=description)
+        else:
+            compact_lines = data["compact"].splitlines()
+            # Hide title and classification because both are already displayed above.
+            body_lines = compact_lines[1:]
+            self.body.configure(text="\\n".join(body_lines))
         self.more_button.configure(text="⌃  Thu gọn" if self.expanded else "⌄  📖 Xem thêm")
         self.image_slot.configure(
             text=("ẢNH SẢN PHẨM: " + data["photo_url"]) if data["photo_url"]
