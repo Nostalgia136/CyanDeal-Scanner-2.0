@@ -14,6 +14,7 @@ from config_store import load_config, save_config
 from secret_store import load_secret, save_secret
 from telegram_channel_watcher import ChannelSource, TelegramChannelWatcher
 from telegram_sender import send_message
+from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 
 POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
@@ -55,12 +56,17 @@ class CyanDealApp:
             DATA_DIR / "channel_watch_state.json",
             channels=self._enabled_sources(),
         )
+        self.admin_store = AdminUserStore(DATA_DIR / "telegram_admin_users.json")
+        self.admin_stop_event = threading.Event()
+        self.admin_thread = None
+        self.admin_bot = None
 
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self._restore_diagnostics()
         self._log("CyanDeal Telegram Edition đã khởi động.")
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
+        self._ensure_admin_bot()
 
     def _build(self):
         # Compact tabbed layout: keep the dashboard short and move secondary
@@ -111,6 +117,7 @@ class CyanDealApp:
             ("overview", "Tổng quan"),
             ("channels", "Kênh Telegram"),
             ("rules", "Kết nối & quy tắc"),
+            ("users", "Quản lý người dùng"),
             ("log", "Nhật ký"),
         )
         for column, (key, label) in enumerate(tab_specs):
@@ -129,11 +136,13 @@ class CyanDealApp:
         overview = ttk.Frame(page_host, padding=10)
         channels_tab = ttk.Frame(page_host, padding=10)
         rules_tab = ttk.Frame(page_host, padding=10)
+        users_tab = ttk.Frame(page_host, padding=10)
         log_tab = ttk.Frame(page_host, padding=10)
         self._tab_frames = {
             "overview": overview,
             "channels": channels_tab,
             "rules": rules_tab,
+            "users": users_tab,
             "log": log_tab,
         }
         for page in self._tab_frames.values():
@@ -280,6 +289,52 @@ class CyanDealApp:
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
         connection.columnconfigure(1, weight=1)
 
+        # Owner/Admin management. The Owner ID is initialized once and cannot be
+        # changed by bot commands; only the Owner can grant or revoke Admin roles.
+        user_box = ttk.LabelFrame(users_tab, text="Quản lý quyền truy cập Telegram", padding=12)
+        user_box.pack(fill="both", expand=True)
+        snapshot = self.admin_store.snapshot()
+        self.owner_id_var = tk.StringVar(value=snapshot["owner_id"])
+        ttk.Label(user_box, text="Telegram User ID của Owner (anh):").grid(
+            row=0, column=0, sticky="w", padx=4, pady=5
+        )
+        ttk.Entry(user_box, textvariable=self.owner_id_var, width=28).grid(
+            row=0, column=1, sticky="ew", padx=4, pady=5
+        )
+        ttk.Button(user_box, text="Thiết lập Owner", command=self._set_owner_from_ui).grid(
+            row=0, column=2, padx=4, pady=5
+        )
+        ttk.Label(
+            user_box,
+            text="Owner được thiết lập một lần và không thể bị thu hồi quyền qua bot. Nhắn /start với bot để lấy User ID.",
+            style="Subtle.TLabel", wraplength=1000, justify="left",
+        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 10))
+        ttk.Separator(user_box).grid(row=2, column=0, columnspan=3, sticky="ew", pady=8)
+        ttk.Label(user_box, text="Danh sách Admin được phép dùng lệnh:").grid(
+            row=3, column=0, columnspan=3, sticky="w", padx=4, pady=4
+        )
+        self.admin_listbox = tk.Listbox(
+            user_box, height=8, exportselection=False, font=("Segoe UI", 14),
+            foreground="#374151", background="#e5e7eb", selectbackground="#159b67",
+            selectforeground="#ffffff", relief="flat", bd=0,
+        )
+        self.admin_listbox.grid(row=4, column=0, columnspan=3, sticky="nsew", padx=4, pady=4)
+        add_row = ttk.Frame(user_box)
+        add_row.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4, pady=8)
+        self.new_admin_id = tk.StringVar()
+        ttk.Entry(add_row, textvariable=self.new_admin_id, width=28).pack(side="left", padx=(0, 6))
+        ttk.Button(add_row, text="Cấp quyền Admin", command=self._add_admin_from_ui).pack(side="left", padx=4)
+        ttk.Button(add_row, text="Thu hồi Admin đã chọn", command=self._remove_admin_from_ui).pack(side="left", padx=4)
+        ttk.Label(
+            user_box,
+            text="Lệnh Telegram: /status · /channels · /recent · /test · /admins. "
+                 "Chỉ Owner mới dùng được /addadmin và /removeadmin. Người được cấp quyền cần nhắn /start trước.",
+            style="Subtle.TLabel", wraplength=1000, justify="left",
+        ).grid(row=6, column=0, columnspan=3, sticky="w", padx=4, pady=8)
+        user_box.columnconfigure(1, weight=1)
+        user_box.rowconfigure(4, weight=1)
+        self._refresh_admin_users()
+
         rules = ttk.LabelFrame(rules_tab, text="Quy tắc nhận deal hiện tại", padding=10)
         rules.pack(fill="both", expand=True)
         ttk.Label(
@@ -385,7 +440,113 @@ class CyanDealApp:
             return False
         self._log("Đã lưu cấu hình Telegram.")
         self.status.set("Đã lưu cấu hình Telegram.")
+        self._ensure_admin_bot()
         return True
+
+    def _refresh_admin_users(self):
+        if not hasattr(self, "admin_listbox"):
+            return
+        self.admin_listbox.delete(0, "end")
+        snapshot = self.admin_store.snapshot()
+        for user_id in snapshot["admin_ids"]:
+            self.admin_listbox.insert("end", user_id)
+        self.owner_id_var.set(snapshot["owner_id"])
+
+    def _set_owner_from_ui(self):
+        try:
+            self.admin_store.set_owner_once(self.owner_id_var.get())
+            self._refresh_admin_users()
+            self._log(f"Đã thiết lập Owner Telegram User ID {self.admin_store.owner_id}.")
+            self._ensure_admin_bot()
+        except Exception as exc:
+            messagebox.showerror("Không thiết lập được Owner", str(exc))
+
+    def _add_admin_from_ui(self):
+        try:
+            user_id = self.new_admin_id.get().strip()
+            self.admin_store.add_admin(user_id)
+            self.new_admin_id.set("")
+            self._refresh_admin_users()
+            self._log(f"Đã cấp quyền Admin cho Telegram User ID {user_id}.")
+        except Exception as exc:
+            messagebox.showerror("Không cấp được quyền", str(exc))
+
+    def _remove_admin_from_ui(self):
+        selected = self.admin_listbox.curselection()
+        if not selected:
+            messagebox.showinfo("Chọn Admin", "Anh chọn một User ID trong danh sách trước nhé.")
+            return
+        user_id = self.admin_listbox.get(selected[0])
+        if not messagebox.askyesno("Thu hồi quyền", f"Thu hồi quyền Admin của {user_id}?"):
+            return
+        try:
+            self.admin_store.remove_admin(user_id)
+            self._refresh_admin_users()
+            self._log(f"Đã thu hồi quyền Admin của Telegram User ID {user_id}.")
+        except Exception as exc:
+            messagebox.showerror("Không thu hồi được", str(exc))
+
+    def _admin_status_snapshot(self):
+        diagnostic = self.watcher.get_diagnostics() or {}
+        return {
+            "running": self.running,
+            "channels_ok": diagnostic.get("channels_ok", 0),
+            "channels_total": diagnostic.get("channels_total", len(self._enabled_sources())),
+            "new_posts": diagnostic.get("new_posts", 0),
+            "sent": diagnostic.get("sent", 0),
+            "duplicates": diagnostic.get("duplicates", 0),
+            "checked_at": diagnostic.get("checked_at", "chưa có dữ liệu"),
+        }
+
+    def _admin_channels_snapshot(self):
+        diagnostic = self.watcher.get_diagnostics() or {}
+        health = {item.get("username"): item for item in diagnostic.get("channels", [])}
+        result = []
+        for item in list(self.channel_config):
+            current = dict(item)
+            current.update({k: v for k, v in health.get(item["username"], {}).items()
+                            if k in ("ok", "error")})
+            result.append(current)
+        return result
+
+    def _admin_test_destinations(self):
+        token = str(self.cfg.get("bot_token", "") or "")
+        main_chat = str(self.cfg.get("chat_id", "") or "").strip()
+        error_chat = str(self.cfg.get("error_chat_id", "") or "").strip()
+        if not token or not main_chat:
+            raise RuntimeError("Chưa cấu hình Bot Token và Chat ID nhóm chính trong EXE.")
+        sent_to = []
+        send_message(token, main_chat, "🧪 CyanDeal: tin thử kiểm tra kênh thông báo chính.")
+        sent_to.append("nhóm chính")
+        if error_chat and error_chat != main_chat:
+            send_message(token, error_chat, "🧪 CyanDeal: tin thử kiểm tra kênh thông báo lỗi giá.")
+            sent_to.append("nhóm lỗi giá")
+        return sent_to
+
+    def _ensure_admin_bot(self):
+        token = self.token.get().strip()
+        if not token:
+            return
+        if (self.admin_thread and self.admin_thread.is_alive()
+                and self.admin_bot and self.admin_bot.token == token):
+            return
+        self.admin_stop_event.set()
+        self.admin_stop_event = threading.Event()
+        self.admin_bot = TelegramAdminBot(
+            token=token,
+            store=self.admin_store,
+            state_path=DATA_DIR / "telegram_admin_bot_state.json",
+            history_provider=self.watcher.get_recent_alerts,
+            status_provider=self._admin_status_snapshot,
+            channels_provider=self._admin_channels_snapshot,
+            test_provider=self._admin_test_destinations,
+            log=lambda message: self._post(self._log, message),
+        )
+        self.admin_thread = threading.Thread(
+            target=self.admin_bot.run, args=(self.admin_stop_event,), daemon=True
+        )
+        self.admin_thread.start()
+        self._log("Đã bật bộ nhận lệnh Owner/Admin Telegram.")
 
     def _enabled_sources(self):
         return tuple(ChannelSource(x["username"], x["label"]) for x in self.channel_config if x.get("enabled"))
@@ -685,6 +846,7 @@ class CyanDealApp:
     def _on_close(self):
         if self.running:
             self.stop_event.set()
+        self.admin_stop_event.set()
         self.root.destroy()
 
 
