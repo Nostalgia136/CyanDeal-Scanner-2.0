@@ -1116,11 +1116,11 @@ class TelegramChannelWatcher:
         if kind == "error":
             # Put the error-price badge on the product post's title line, not
             # as a detached heading above the deal description.
-            title, separator, remainder = original_description.partition("\\n")
+            title, separator, remainder = original_description.partition("\n")
             if title.strip():
                 display_description = (
                     f"{detail} · {title.strip()}"
-                    + (f"\\n{remainder.lstrip()}" if separator and remainder.strip() else "")
+                    + (f"\n{remainder.lstrip()}" if separator and remainder.strip() else "")
                 )
             else:
                 display_description = f"{detail} · {original_description}"
