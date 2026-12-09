@@ -957,8 +957,11 @@ class CyanDealApp:
                     "Giá tham khảo: 499.000đ → 274.000đ\n"
                     "Giảm 45% · Ví dụ minh họa để kiểm tra giao diện, "
                     "không phải ưu đãi đang diễn ra.\n"
-                    "Thiết kế chụp tai êm, kết nối Bluetooth, phù hợp nghe nhạc "
-                    "và làm việc hằng ngày."
+                    "Thiết kế chụp tai êm, kết nối Bluetooth ổn định, phù hợp nghe nhạc "
+                    "và làm việc hằng ngày. Phần đệm tai mềm giúp đeo lâu thoải mái; "
+                    "micro tích hợp hỗ trợ đàm thoại và học trực tuyến. Đây là nội dung "
+                    "mô phỏng được cố ý viết dài để anh nhìn thấy rõ phần đầu bị rút gọn "
+                    "và phần còn lại xuất hiện khi mở Xem thêm."
                 ),
                 photo_url=(
                     "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
