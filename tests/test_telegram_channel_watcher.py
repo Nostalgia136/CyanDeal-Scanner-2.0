@@ -700,9 +700,9 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
         error_message = send_text.call_args_list[0].args[2]
-        error_title_lines = [line for line in error_message.splitlines() if "Nhóm lỗi giá" in line]
-        self.assertEqual(len(error_title_lines), 1)
-        self.assertIn(error_post.text, error_title_lines[0])
+        error_lines = error_message.splitlines()
+        self.assertIn(error_post.text, error_lines[0])
+        self.assertIn("Nhóm lỗi giá", error_lines[1])
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
         self.assertIn("Deal công nghệ", send_text.call_args_list[1].args[2])
         self.assertIn(deal_post.text, send_text.call_args_list[1].args[2])
