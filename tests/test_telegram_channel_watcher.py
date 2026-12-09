@@ -209,6 +209,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertIn("Tin giả lập nội bộ", message)
         self.assertNotIn("Bài gốc:", message)
         self.assertNotIn("/0", message)
+        self.assertFalse(any(
+            button.get("url", "").endswith("/0")
+            for row in send_text.call_args.kwargs["keyboard"]
+            for button in row
+        ))
 
     def test_product_page_image_is_used_when_channel_post_has_no_photo(self):
         post = ChannelPost(
