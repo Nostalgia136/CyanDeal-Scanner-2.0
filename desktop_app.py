@@ -517,8 +517,6 @@ class CyanDealApp:
             self.user_listbox.insert("end", f"{name} · {username} · ID {user_id} · {role}")
             if user_id == selected_id:
                 selected_index = index
-        if selected_index is None and self.user_records:
-            selected_index = 0
         if selected_index is not None:
             self.user_listbox.selection_clear(0, "end")
             self.user_listbox.selection_set(selected_index)
@@ -526,7 +524,11 @@ class CyanDealApp:
             if selected_id != self.user_records[selected_index]["user_id"]:
                 self._on_admin_user_select()
         else:
-            self.selected_user_label.set("Chưa có người dùng. Hãy nhắn /start với bot rồi bấm Làm mới danh sách.")
+            hint = (
+                "Chưa có người dùng. Hãy nhắn /start với bot rồi bấm Làm mới danh sách."
+                if not self.user_records else "Chọn một người trong danh sách bên trái."
+            )
+            self.selected_user_label.set(hint)
             for var in self.permission_vars.values():
                 var.set(False)
 
