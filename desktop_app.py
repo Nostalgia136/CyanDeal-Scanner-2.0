@@ -76,7 +76,16 @@ class CyanDealApp:
             style.configure("TEntry", font=("Segoe UI", 14), padding=4)
             style.configure("Channel.TEntry", font=("Segoe UI", 14), padding=3)
             style.configure("Channel.TButton", font=("Segoe UI", 13, "bold"), padding=(8, 2))
-            style.configure("TNotebook.Tab", font=("Segoe UI", 14, "bold"), padding=(15, 8))
+            style.configure(
+                "TNotebook.Tab", font=("Segoe UI", 14, "bold"),
+                padding=(18, 10), background="#e5e7eb", foreground="#475569",
+                borderwidth=0,
+            )
+            style.map(
+                "TNotebook.Tab",
+                background=[("selected", "#159b67"), ("active", "#dbeafe")],
+                foreground=[("selected", "#ffffff"), ("active", "#123b5d")],
+            )
             style.configure("Header.TLabel", font=("Segoe UI", 26, "bold"), foreground="#123b5d")
             style.configure("Subtle.TLabel", font=("Segoe UI", 14), foreground="#4b5563")
             style.configure("Section.TLabelframe.Label", font=("Segoe UI", 16, "bold"), foreground="#1f2937")
@@ -95,7 +104,7 @@ class CyanDealApp:
             style="Subtle.TLabel",
         ).pack(side="left", padx=(12, 0), pady=(7, 0))
 
-        self.notebook = ttk.Notebook(shell)
+        self.notebook = ttk.Notebook(shell, takefocus=0)
         self.notebook.pack(fill="both", expand=True)
 
         overview = ttk.Frame(self.notebook, padding=10)
