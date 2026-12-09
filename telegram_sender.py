@@ -287,8 +287,8 @@ def send_rich_alert(
     if not token or not chat_id:
         raise ValueError("Telegram Bot Token hoặc Chat ID đang bị trống.")
 
-    summary_html = html.escape(str(summary)).replace("\\n", "<br>")
-    details_html = html.escape(str(details)).replace("\\n", "<br>")
+    summary_html = html.escape(str(summary)).replace("\n", "<br>")
+    details_html = html.escape(str(details)).replace("\n", "<br>")
     html_content = (
         (f'<img src="tg://photo?id=deal_photo"/>\\n' if photo_url else "")
         + f"<p>{summary_html}</p>"
