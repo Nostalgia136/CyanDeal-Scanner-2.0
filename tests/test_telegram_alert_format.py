@@ -91,14 +91,17 @@ class TelegramKeyboardTests(unittest.TestCase):
                 channel_username="dealchannel",
                 channel_label="Kênh Deal",
             )
-            with patch("telegram_channel_watcher.send_rich_alert", return_value={"ok": True}) as send:
+            with patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send:
                 sent = watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             self.assertTrue(sent)
             keyboard = send.call_args.kwargs["keyboard"]
-            self.assertEqual(len(keyboard), 1)
-            self.assertEqual(keyboard[0][0]["text"], "🛒 MUA NGAY")
-            self.assertTrue(keyboard[0][0]["callback_data"].startswith("buy:"))
-            detail_key = keyboard[0][0]["callback_data"].split(":", 1)[1]
+            buy_buttons = [b for row in keyboard for b in row if b["text"] == "🛒 MUA NGAY"]
+            more_buttons = [b for row in keyboard for b in row if b["text"] == "📖 Xem thêm"]
+            self.assertEqual(len(buy_buttons), 1)
+            self.assertTrue(buy_buttons[0]["callback_data"].startswith("buy:"))
+            self.assertEqual(len(more_buttons), 1)
+            self.assertTrue(more_buttons[0]["callback_data"].startswith("more:"))
+            detail_key = buy_buttons[0]["callback_data"].split(":", 1)[1]
             expanded = watcher.get_expanded_notification(detail_key)
             self.assertIn("Tai nghe giảm sâu 50%", expanded)
             self.assertIn("🔗 Bài gốc: https://t.me/dealchannel/123", expanded)
@@ -121,7 +124,7 @@ class TelegramKeyboardTests(unittest.TestCase):
                 post_id=456, text="Mô tả deal ngắn", photo_url="https://cdn.example/p.jpg",
                 links=[], channel_username="dealchannel", channel_label="Kênh Deal",
             )
-            with patch("telegram_channel_watcher.send_rich_alert", return_value={"ok": True}) as send:
+            with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
                 watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             summary = send.call_args.args[2]
             self.assertIn("Mô tả deal ngắn\n🔥 Deal công nghệ", summary)
