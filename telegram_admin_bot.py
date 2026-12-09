@@ -256,6 +256,38 @@ class TelegramAdminBot:
             payload["reply_markup"] = {"inline_keyboard": []}
         return self._api("editMessageText", payload)
 
+    def _expand_alert_in_place(self, message: dict, detail: str):
+        """Expand an alert by editing the tapped Telegram message, never sending a new one."""
+        chat_id = str((message.get("chat") or {}).get("id", "")).strip()
+        message_id = int(message.get("message_id") or 0)
+        if not chat_id or not message_id:
+            raise ValueError("Thiếu thông tin tin nhắn cần mở rộng.")
+
+        # Keep purchase URL buttons, but remove the now-unneeded Xem thêm callback.
+        markup = message.get("reply_markup") or {}
+        rows = markup.get("inline_keyboard") or []
+        keyboard = [
+            [button for button in row if not button.get("callback_data", "").startswith("more:")]
+            for row in rows
+        ]
+        keyboard = [row for row in keyboard if row]
+        payload = {"chat_id": chat_id, "message_id": message_id}
+
+        if message.get("photo"):
+            # Telegram limits photo captions to 1,024 characters.
+            expanded = str(detail)
+            if len(expanded) > 1024:
+                expanded = expanded[:1000].rstrip() + "\n… (nội dung bị giới hạn bởi Telegram)"
+            payload["caption"] = expanded
+            method = "editMessageCaption"
+        else:
+            payload["text"] = str(detail)[:4000]
+            payload["disable_web_page_preview"] = True
+            method = "editMessageText"
+
+        payload["reply_markup"] = {"inline_keyboard": keyboard}
+        return self._api(method, payload)
+
     def _answer_callback(self, callback_id: str, text: str = ""):
         self._api("answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:180]})
 
@@ -460,11 +492,15 @@ class TelegramAdminBot:
         if data.startswith("more:"):
             key = data.split(":", 1)[1]
             detail = self.expanded_provider(key)
-            self._answer_callback(str(callback.get("id") or ""))
             if detail:
-                self._send(chat_id, detail)
+                try:
+                    self._expand_alert_in_place(message, detail)
+                    self._answer_callback(str(callback.get("id") or ""), "Đã mở rộng nội dung.")
+                except Exception as exc:
+                    self._answer_callback(str(callback.get("id") or ""), "Không thể mở rộng tin nhắn.")
+                    self.log(f"Không thể mở rộng cảnh báo Telegram tại chỗ: {exc}")
             else:
-                self._send(chat_id, "Nội dung chi tiết đã hết hạn hoặc không còn khả dụng.")
+                self._answer_callback(str(callback.get("id") or ""), "Nội dung chi tiết đã hết hạn.")
             return
         if not self.store.is_allowed(user_id, "recent"):
             self._answer_callback(str(callback.get("id") or ""), "Không có quyền xem trang này.")
