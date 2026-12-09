@@ -27,18 +27,20 @@ class TestLabProductionRendererTests(unittest.TestCase):
             self.assertEqual(data["compact"].splitlines()[0], data["title"])
             self.assertEqual(data["full_message"].splitlines()[0], data["title"])
 
-    def test_multiple_products_have_one_purchase_button_and_all_links(self):
+    def test_multiple_products_have_direct_purchase_buttons_for_all_links(self):
         data = build_preview("multi")
-        self.assertEqual(data["buy_button_count"], 1)
+        self.assertEqual(data["buy_button_count"], 3)
         self.assertEqual(len(data["links"]), 3)
-        self.assertTrue(data["buy_button"].get("callback_data", "").startswith("buy:"))
+        buttons = [button for row in data["keyboard"] for button in row]
+        self.assertEqual([button["url"] for button in buttons], data["links"])
+        self.assertTrue(all(button["text"].startswith("🛒 MUA NGAY") for button in buttons))
         for link in data["links"]:
             self.assertIn(link, data["full_message"])
 
-    def test_long_content_reports_production_truncation_instead_of_hiding_it(self):
+    def test_long_content_is_kept_in_full_message(self):
         data = build_preview("long")
-        self.assertTrue(data["expanded_truncated"])
-        self.assertEqual(len(data["full_message"]), 3900)
+        self.assertGreater(len(data["full_message"]), 3900)
+        self.assertFalse(data["message_truncated"])
 
     def test_cash_discount_500k_is_classified_as_deal(self):
         data = build_preview("amount")
