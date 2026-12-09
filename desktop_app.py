@@ -21,6 +21,11 @@ POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
 
 
+def startup_is_ready(enabled: bool, token: str, chat_id: str, enabled_channels) -> bool:
+    """Return whether automatic monitoring can start with the saved settings."""
+    return bool(enabled and str(token or "").strip() and str(chat_id or "").strip() and enabled_channels)
+
+
 def validate_start_mode(config: dict) -> str:
     """The Telegram Edition has one mode and never requires a marketplace feed."""
     if not config.get("bot_token") or not config.get("chat_id"):
@@ -78,17 +83,19 @@ class CyanDealApp:
 
     def _auto_start_if_configured(self):
         """Start monitoring after launch when the saved preference is enabled."""
-        if not self.autostart_var.get():
-            return
         if self.running:
             return
-        if not self.token.get().strip() or not self.chat.get().strip():
-            self.status.set("Chưa tự theo dõi: cần cấu hình Bot Token và Chat ID.")
-            self._log("Tự khởi động bị bỏ qua vì chưa đủ cấu hình Telegram.")
-            return
-        if not self._enabled_sources():
-            self.status.set("Chưa tự theo dõi: cần bật ít nhất một kênh Telegram.")
-            self._log("Tự khởi động bị bỏ qua vì chưa có kênh Telegram nào đang bật.")
+        enabled_channels = self._enabled_sources()
+        if not startup_is_ready(
+            self.autostart_var.get(), self.token.get(), self.chat.get(), enabled_channels
+        ):
+            if self.autostart_var.get():
+                if not self.token.get().strip() or not self.chat.get().strip():
+                    self.status.set("Chưa tự theo dõi: cần cấu hình Bot Token và Chat ID.")
+                    self._log("Tự khởi động bị bỏ qua vì chưa đủ cấu hình Telegram.")
+                elif not enabled_channels:
+                    self.status.set("Chưa tự theo dõi: cần bật ít nhất một kênh Telegram.")
+                    self._log("Tự khởi động bị bỏ qua vì chưa có kênh Telegram nào đang bật.")
             return
         self._log("Tự bắt đầu theo dõi theo tùy chọn đã lưu.")
         self.start()
