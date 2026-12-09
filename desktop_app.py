@@ -847,9 +847,16 @@ class CyanDealApp:
         if not hasattr(self, "channel_listbox"):
             return
         self.channel_listbox.delete(0, "end")
-        for item in self.channel_config:
-            state = "ĐANG BẬT" if item.get("enabled") else "ĐÃ TẮT"
+        for index, item in enumerate(self.channel_config):
+            enabled = bool(item.get("enabled"))
+            state = "ĐANG BẬT" if enabled else "ĐÃ TẮT"
             self.channel_listbox.insert("end", f"{state}  @{item['username']} — {item['label']}")
+            # Show ON/OFF as a clear color state, not just a text marker.
+            self.channel_listbox.itemconfig(
+                index,
+                foreground="#166534" if enabled else "#6b7280",
+                background="#dcfce7" if enabled else "#f3f4f6",
+            )
 
     def _persist_channels(self):
         self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
