@@ -34,8 +34,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
         buttons = [button for row in data["keyboard"] for button in row]
         self.assertEqual([button["url"] for button in buttons], data["links"])
         self.assertTrue(all(button["text"].startswith("🛒 MUA NGAY") for button in buttons))
-        for link in data["links"]:
-            self.assertIn(link, data["full_message"])
+        self.assertFalse(any("callback_data" in button for button in buttons))
 
     def test_long_content_is_kept_in_full_message(self):
         data = build_preview("long")
