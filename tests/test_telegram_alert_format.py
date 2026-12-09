@@ -12,7 +12,7 @@ class TelegramAlertFormatTests(unittest.TestCase):
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             post = ChannelPost(
                 post_id=123,
-                text="Tai nghe giảm sâu 50%\\nGiá tốt trong hôm nay và đủ điều kiện áp dụng.",
+                text="Tai nghe giảm sâu 50%\nGiá tốt trong hôm nay và đủ điều kiện áp dụng.",
                 photo_url="https://cdn.example/product.jpg",
                 links=["https://www.lazada.vn/products/headphone-a-i123.html"],
                 channel_username="dealchannel",
@@ -44,7 +44,7 @@ class TelegramAlertFormatTests(unittest.TestCase):
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             post = ChannelPost(
                 post_id=124,
-                text="Combo phụ kiện công nghệ\\nGiảm 40% cho nhiều lựa chọn.",
+                text="Combo phụ kiện công nghệ\nGiảm 40% cho nhiều lựa chọn.",
                 links=[
                     "https://www.lazada.vn/products/item-a",
                     "https://shopee.vn/item-b",
@@ -71,7 +71,7 @@ class TelegramAlertFormatTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
             post = ChannelPost(
-                post_id=456, text="Mô tả deal ngắn\\nGiảm 35%",
+                post_id=456, text="Mô tả deal ngắn\nGiảm 35%",
                 links=[], channel_username="dealchannel", channel_label="Kênh Deal",
             )
             with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
