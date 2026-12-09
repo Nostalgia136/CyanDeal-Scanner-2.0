@@ -290,31 +290,22 @@ class TelegramAdminBot:
         return self._api(method, payload)
 
 
-    def _show_purchase_links(self, message: dict, links: list[str]):
+    def _send_purchase_details(self, message: dict, detail: str, links: list[str]):
+        """Send one readable message with the full deal description and all product URLs."""
         chat_id = str((message.get("chat") or {}).get("id", "")).strip()
-        message_id = int(message.get("message_id") or 0)
-        if not chat_id or not message_id:
-            raise ValueError("Thiếu thông tin tin nhắn cần mở danh sách link.")
-        rows = []
-        for index, url in enumerate(links[:20], 1):
-            parsed = urllib.parse.urlparse(url)
-            host = (parsed.hostname or "").removeprefix("www.")
-            slug = urllib.parse.unquote((parsed.path or "").rstrip("/").split("/")[-1])
-            slug = re.sub(r"\.[a-z0-9]{1,6}$", "", slug, flags=re.IGNORECASE)
-            slug = re.sub(r"[-_]+", " ", slug)
-            slug = re.sub(r"\bi\d{4,}\b", "", slug, flags=re.IGNORECASE)
-            slug = " ".join(slug.split()).strip()
-            label = f"🔗 {slug[:28]} · {host}" if slug and host else (
-                f"🔗 Link {index} · {host}" if host else f"🔗 Link {index}"
+        if not chat_id:
+            raise ValueError("Thiếu thông tin cuộc trò chuyện để gửi danh sách link.")
+
+        full_text = str(detail or "").strip()
+        missing_links = [url for url in links[:20] if url not in full_text]
+        if missing_links:
+            full_text += "\\n\\n🛒 Link mua sản phẩm:\\n"
+            full_text += "\\n".join(
+                f"{index}. {url}" for index, url in enumerate(links[:20], 1)
             )
-            rows.append([{"text": label[:60], "url": url}])
-        if not rows:
-            raise ValueError("Tin này không còn link mua hàng.")
-        return self._api("editMessageReplyMarkup", {
-            "chat_id": chat_id,
-            "message_id": message_id,
-            "reply_markup": {"inline_keyboard": rows},
-        })
+        if not full_text:
+            raise ValueError("Không còn nội dung hoặc link mua hàng.")
+        return self._send(chat_id, full_text[:4000])
 
     def _answer_callback(self, callback_id: str, text: str = ""):
         self._api("answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:180]})
@@ -520,13 +511,14 @@ class TelegramAdminBot:
         if data.startswith("buy:"):
             key = data.split(":", 1)[1]
             links = self.purchase_links_provider(key)
+            detail = self.expanded_provider(key)
             if links:
                 try:
-                    self._show_purchase_links(message, links)
-                    self._answer_callback(str(callback.get("id") or ""), "Chọn link sản phẩm muốn mở.")
+                    self._send_purchase_details(message, detail or "", links)
+                    self._answer_callback(str(callback.get("id") or ""), "Đã gửi mô tả và toàn bộ link sản phẩm.")
                 except Exception as exc:
-                    self._answer_callback(str(callback.get("id") or ""), "Không thể mở danh sách link.")
-                    self.log(f"Không thể hiển thị link mua hàng Telegram: {exc}")
+                    self._answer_callback(str(callback.get("id") or ""), "Không thể gửi danh sách link.")
+                    self.log(f"Không thể gửi mô tả và link mua hàng Telegram: {exc}")
             else:
                 self._answer_callback(str(callback.get("id") or ""), "Danh sách link đã hết hạn.")
             return
