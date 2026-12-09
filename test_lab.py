@@ -272,14 +272,12 @@ class TestLab(tk.Tk):
 
         self.current = data
         self.title_label.configure(text=data["title"])
-        self.title_label.configure(text=data["title"])
         self.label_label.configure(
             text="🚨 Nhóm lỗi giá" if data["kind"] == "error" else "🔥 Deal công nghệ"
         )
         self.body.configure(text=data["full_message"])
         self.image_slot.configure(
-            text=("ẢNH SẢN PHẨM: " + data["photo_url"]) if data["photo_url"]
-            else "Không có ảnh sản phẩm trong bài kiểm thử"
+            text="TIN NHẮN VĂN BẢN ĐẦY ĐỦ · Không dùng nút mở rộng"
         )
         status = (
             f"Đã dựng bằng logic thật · {data['buy_button_count']} nút MUA NGAY · Không gửi Telegram"
