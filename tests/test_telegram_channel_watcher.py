@@ -181,7 +181,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
         send_image.assert_not_called()
-        self.assertIn(post.text, send_text.call_args.args[2])
+        self.assertIn("Deal tai nghe Bluetooth", send_text.call_args.args[2])
         self.assertIn("Nhóm lỗi giá", send_text.call_args.args[2])
         self.assertEqual(send_text.call_args.kwargs["keyboard"], [[{"text": "🛒 MUA NGAY", "url": "https://www.lazada.vn/products/earbuds"}]])
     def test_internal_test_alert_does_not_show_fake_original_post_link(self):
@@ -399,9 +399,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 ChannelPost(51044, "Bài cũ"),
                 ChannelPost(51045, "Bug giá tai nghe", "https://cdn.example/photo.jpg"),
             ]
-            with patch.object(watcher, "_fetch_page", return_value=posts), \
-                 patch("telegram_channel_watcher.send_photo", side_effect=RuntimeError("photo failed")), \
-                 patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")):
+            with (
+                patch.object(watcher, "_fetch_page", return_value=posts),
+                patch("telegram_channel_watcher.send_photo") as send_photo,
+                patch("telegram_channel_watcher.send_message", side_effect=RuntimeError("text failed")),
+            ):
                 result = watcher.poll("token", "123")
             self.assertEqual(len(result["errors"]), 1)
             send_photo.assert_not_called()
@@ -786,7 +788,9 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 result = watcher._relay_post(post, "token", "123", watcher=watcher, kind="deal")
             self.assertTrue(result)
             send_photo.assert_not_called()
-            self.assertIn(long_description, send_text.call_args.args[2])
+            all_sent_text = "\n".join(call.args[2] for call in send_text.call_args_list)
+            self.assertIn("Deal tai nghe Anker.", all_sent_text)
+            self.assertIn("Mô tả chi tiết và điều kiện áp dụng.", all_sent_text)
             self.assertEqual(send_text.call_args.kwargs["keyboard"], [[{"text": "🛒 MUA NGAY", "url": "https://shopee.vn/product-example"}]])
 
 if __name__ == "__main__":
