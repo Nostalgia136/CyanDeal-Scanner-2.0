@@ -124,7 +124,9 @@ class TelegramKeyboardTests(unittest.TestCase):
             with patch("telegram_channel_watcher.send_rich_alert", return_value={"ok": True}) as send:
                 watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             summary = send.call_args.args[2]
-            self.assertIn("Mô tả deal ngắn\n\n🔗 Bài gốc: https://t.me/dealchannel/456", summary)
+            self.assertIn("Mô tả deal ngắn\n🔥 Deal công nghệ", summary)
+            self.assertIn("🔗 Bài gốc: https://t.me/dealchannel/456", summary)
+            self.assertLess(summary.index("Mô tả deal ngắn"), summary.index("🔗 Bài gốc:"))
 
 
 if __name__ == "__main__":
