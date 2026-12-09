@@ -953,7 +953,7 @@ class TelegramChannelWatcher:
         state["sent_deal_signatures"] = saved[-500:]
         self._write_state(state)
 
-    def _save_expanded_notification(self, post: ChannelPost, detail: str) -> str:
+    def _save_expanded_notification(self, post: ChannelPost, detail: str, purchase_links=None) -> str:
         """Store the full text behind the public 'Xem thêm' callback."""
         state = self._load_state()
         saved = state.get("expanded_notifications", {})
@@ -967,7 +967,7 @@ class TelegramChannelWatcher:
             and value["timestamp"] >= cutoff
         }
         key = uuid.uuid4().hex[:12]
-        saved[key] = {"timestamp": time.time(), "text": str(detail)[:3900]}
+        saved[key] = {"timestamp": time.time(), "text": str(detail)[:3900], "purchase_links": list(purchase_links or [])[:20]}
         if len(saved) > 300:
             saved = dict(sorted(saved.items(), key=lambda item: item[1]["timestamp"])[-300:])
         state["expanded_notifications"] = saved
@@ -982,6 +982,18 @@ class TelegramChannelWatcher:
         if time.time() - float(item.get("timestamp", 0)) > 7 * 24 * 60 * 60:
             return None
         return str(item.get("text") or "") or None
+
+    def get_purchase_links(self, key: str) -> list[str]:
+        saved = self._load_state().get("expanded_notifications", {})
+        item = saved.get(str(key)) if isinstance(saved, dict) else None
+        if not isinstance(item, dict):
+            return []
+        if time.time() - float(item.get("timestamp", 0)) > 7 * 24 * 60 * 60:
+            return []
+        return [
+            str(url) for url in item.get("purchase_links", [])
+            if isinstance(url, str) and url.startswith(("https://", "http://"))
+        ][:20]
 
     def _save_recent_alert(self, post: ChannelPost, kind: str = "deal"):
         """Keep a bounded audit trail for the Telegram /recent command."""
@@ -1129,11 +1141,25 @@ class TelegramChannelWatcher:
         expanded_text = "\n".join(expanded_lines)[:3900]
 
         keyboard = []
-        if product_links:
-            for index, link in enumerate(product_links, 1):
-                keyboard.append([{"text": "🛒 MUA NGAY", "url": link}])
+        expanded_key = ""
         if watcher is not None:
-            expanded_key = watcher._save_expanded_notification(post, expanded_text)
+            expanded_key = watcher._save_expanded_notification(
+                post, expanded_text, purchase_links=product_links
+            )
+        if len(product_links) == 1:
+            # A single product URL is attached directly to the one purchase button.
+            keyboard.append([{"text": "🛒 MUA NGAY", "url": product_links[0]}])
+        elif len(product_links) > 1 and expanded_key:
+            # Multiple product URLs stay behind one button; the admin bot turns
+            # it into a labeled link picker after the user taps.
+            keyboard.append([{
+                "text": "🛒 MUA NGAY",
+                "callback_data": f"buy:{expanded_key}",
+            }])
+        elif len(product_links) > 1:
+            # Compatibility path for tests/callers without a persistent watcher.
+            keyboard.append([{"text": "🛒 MUA NGAY", "url": product_links[0]}])
+        if watcher is not None:
             keyboard.append([{
                 "text": "📖 Xem thêm",
                 "callback_data": f"more:{expanded_key}",
