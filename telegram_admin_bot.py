@@ -297,8 +297,16 @@ class TelegramAdminBot:
             raise ValueError("Thiếu thông tin tin nhắn cần mở danh sách link.")
         rows = []
         for index, url in enumerate(links[:20], 1):
-            host = (urllib.parse.urlparse(url).hostname or "").removeprefix("www.")
-            label = f"🔗 Link {index} · {host}" if host else f"🔗 Link {index}"
+            parsed = urllib.parse.urlparse(url)
+            host = (parsed.hostname or "").removeprefix("www.")
+            slug = urllib.parse.unquote((parsed.path or "").rstrip("/").split("/")[-1])
+            slug = re.sub(r"\\.[a-z0-9]{1,6}$", "", slug, flags=re.IGNORECASE)
+            slug = re.sub(r"[-_]+", " ", slug)
+            slug = re.sub(r"\\bi\\d{4,}\\b", "", slug, flags=re.IGNORECASE)
+            slug = " ".join(slug.split()).strip()
+            label = f"🔗 {slug[:28]} · {host}" if slug and host else (
+                f"🔗 Link {index} · {host}" if host else f"🔗 Link {index}"
+            )
             rows.append([{"text": label[:60], "url": url}])
         if not rows:
             raise ValueError("Tin này không còn link mua hàng.")
