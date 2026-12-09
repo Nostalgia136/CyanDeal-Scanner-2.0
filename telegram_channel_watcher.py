@@ -1108,40 +1108,58 @@ class TelegramChannelWatcher:
         original_text = str(post.text or "(Bài đăng không có mô tả văn bản)")
         message_lines = [original_text]
         if original_link:
-            message_lines.extend(["", f"🔗 Xem bài gốc tại kênh: {original_link}"])
+            message_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
         elif post.channel_label == "KIỂM THỬ NỘI BỘ":
             message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
-        message_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
+        message_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
         full_message = "\\n".join(message_lines).strip()
 
-        # Preserve the source post's product image. Telegram captions are
-        # limited to 1,024 characters, so send the image separately and put
-        # the complete, unmodified source text plus its source link in a
-        # following text message. No purchase or expansion callbacks.
+        # Only add the classification heading. Preserve the source text exactly;
+        # never invent a product description or rewrite the deal.
+        # Photo first, classification immediately below. Keep the original text
+        # in the same photo caption whenever Telegram's 1,024-char limit allows.
+        heading = detail
+        sent_text_messages = 0
         if post.photo_url:
-            send_photo(
-                token, destination_chat_id, post.photo_url,
-                f"{detail}\n📣 {source_label}",
-            )
-
-        chunks = []
-        remaining = full_message
-        while len(remaining) > 3900:
-            split_at = remaining.rfind("\n", 0, 3900)
-            if split_at < 2000:
-                split_at = remaining.rfind(" ", 0, 3900)
-            if split_at < 2000:
-                split_at = 3900
-            chunks.append(remaining[:split_at].rstrip())
-            remaining = remaining[split_at:].lstrip()
-        if remaining:
-            chunks.append(remaining)
-        if not chunks:
-            chunks = ["(Bài đăng không có mô tả văn bản)"]
-        for chunk in chunks:
-            send_message(token, destination_chat_id, chunk)
+            caption = heading
+            if len(heading) + 1 + len(full_message) <= 1024:
+                caption = f"{heading}\\n{full_message}"
+            send_photo(token, destination_chat_id, post.photo_url, caption)
+            if caption == heading:
+                chunks = []
+                remaining = full_message
+                while len(remaining) > 3900:
+                    split_at = remaining.rfind("\\n", 0, 3900)
+                    if split_at < 2000:
+                        split_at = remaining.rfind(" ", 0, 3900)
+                    if split_at < 2000:
+                        split_at = 3900
+                    chunks.append(remaining[:split_at].rstrip())
+                    remaining = remaining[split_at:].lstrip()
+                if remaining:
+                    chunks.append(remaining)
+                for chunk in chunks:
+                    send_message(token, destination_chat_id, chunk)
+                    sent_text_messages += 1
+        else:
+            text_message = f"{heading}\\n{full_message}"
+            chunks = []
+            remaining = text_message
+            while len(remaining) > 3900:
+                split_at = remaining.rfind("\\n", 0, 3900)
+                if split_at < 2000:
+                    split_at = remaining.rfind(" ", 0, 3900)
+                if split_at < 2000:
+                    split_at = 3900
+                chunks.append(remaining[:split_at].rstrip())
+                remaining = remaining[split_at:].lstrip()
+            if remaining:
+                chunks.append(remaining)
+            for chunk in chunks:
+                send_message(token, destination_chat_id, chunk)
+                sent_text_messages += 1
         if diagnostics is not None:
-            diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + len(chunks)
+            diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + sent_text_messages
             diagnostics["photos_sent"] = diagnostics.get("photos_sent", 0) + int(bool(post.photo_url))
         return True
 
