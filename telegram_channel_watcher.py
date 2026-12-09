@@ -1112,12 +1112,28 @@ class TelegramChannelWatcher:
 
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
-        compact_description = " ".join(str(post.text or "").split())
+        original_description = str(post.text or "(Bài đăng không có mô tả văn bản)")
+        if kind == "error":
+            # Put the error-price badge on the product post's title line, not
+            # as a detached heading above the deal description.
+            title, separator, remainder = original_description.partition("\\n")
+            if title.strip():
+                display_description = (
+                    f"{detail} · {title.strip()}"
+                    + (f"\\n{remainder.lstrip()}" if separator and remainder.strip() else "")
+                )
+            else:
+                display_description = f"{detail} · {original_description}"
+        else:
+            # Keep the existing Deal group layout unchanged.
+            display_description = original_description
+
+        compact_description = " ".join(display_description.split())
         was_truncated = len(compact_description) > 300
         if was_truncated:
             compact_description = compact_description[:297].rstrip() + "..."
         compact_lines = [
-            f"{detail} · {category}",
+            f"{detail} · {category}" if kind != "error" else f"{category}",
             compact_description or "(Bài đăng không có mô tả văn bản)",
         ]
         # The original-post link is deliberately placed directly below the description.
@@ -1129,8 +1145,8 @@ class TelegramChannelWatcher:
         compact_message = "\n\n".join(compact_lines)
 
         expanded_lines = [
-            f"{detail} · {category}",
-            str(post.text or "(Bài đăng không có mô tả văn bản)"),
+            f"{detail} · {category}" if kind != "error" else f"{category}",
+            display_description,
         ]
         if original_link:
             expanded_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
