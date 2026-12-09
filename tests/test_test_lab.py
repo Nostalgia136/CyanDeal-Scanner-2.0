@@ -9,17 +9,16 @@ class TestLabProductionRendererTests(unittest.TestCase):
         self.assertEqual(data["kind"], "deal")
         lines = data["full_message"].splitlines()
         self.assertEqual(lines[0], data["title"])
-        self.assertTrue(lines[1].startswith("🎟️ Deal giảm 35%"))
-        self.assertNotIn("Nhóm lỗi giá", data["compact"])
-        self.assertEqual(data["buy_button_count"], 1)
+        self.assertIn("🎟️ Deal giảm 35%", data["photos"][0]["caption"])
+        self.assertEqual(data["buy_button_count"], 0)
 
     def test_error_price_title_is_first_and_error_badge_is_second(self):
         data = build_preview("error")
         self.assertEqual(data["kind"], "error")
         lines = data["full_message"].splitlines()
         self.assertEqual(lines[0], data["title"])
-        self.assertTrue(lines[1].startswith("🚨 Nhóm lỗi giá"))
-        self.assertEqual(data["buy_button_count"], 1)
+        self.assertIn("🚨 Nhóm lỗi giá", data["photos"][0]["caption"])
+        self.assertEqual(data["buy_button_count"], 0)
 
     def test_no_category_or_deal_heading_precedes_product_title(self):
         for scenario in ("deal", "error"):
@@ -27,14 +26,12 @@ class TestLabProductionRendererTests(unittest.TestCase):
             self.assertEqual(data["compact"].splitlines()[0], data["title"])
             self.assertEqual(data["full_message"].splitlines()[0], data["title"])
 
-    def test_multiple_products_have_direct_purchase_buttons_for_all_links(self):
+    def test_photo_posts_keep_the_source_image_and_full_text(self):
         data = build_preview("multi")
-        self.assertEqual(data["buy_button_count"], 3)
-        self.assertEqual(len(data["links"]), 3)
-        buttons = [button for row in data["keyboard"] for button in row]
-        self.assertEqual([button["url"] for button in buttons], data["links"])
-        self.assertTrue(all(button["text"].startswith("🛒 MUA NGAY") for button in buttons))
-        self.assertFalse(any("callback_data" in button for button in buttons))
+        self.assertEqual(len(data["photos"]), 1)
+        self.assertTrue(data["photos"][0]["photo_url"].startswith("https://"))
+        self.assertEqual(data["buy_button_count"], 0)
+        self.assertIn("🔗 Xem bài gốc tại kênh:", data["full_message"])
 
     def test_long_content_is_kept_in_full_message(self):
         data = build_preview("long")
