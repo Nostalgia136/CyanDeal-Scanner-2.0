@@ -18,8 +18,10 @@ class TelegramAlertFormatTests(unittest.TestCase):
                 channel_username="dealchannel",
                 channel_label="Kênh Deal",
             )
-            with patch("telegram_channel_watcher.send_photo") as send_photo, \\
-                 patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
+            with (
+                patch("telegram_channel_watcher.send_photo") as send_photo,
+                patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send,
+            ):
                 sent = watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             self.assertTrue(sent)
             send_photo.assert_not_called()
