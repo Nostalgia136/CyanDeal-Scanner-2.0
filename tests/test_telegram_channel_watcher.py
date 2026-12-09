@@ -224,13 +224,13 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         )
         with patch.object(TelegramChannelWatcher, "_fetch_product_image",
                           return_value="https://cdn.example/product.jpg") as fetch_image, \
-             patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send_image:
+             patch("telegram_channel_watcher.send_rich_alert", return_value={"ok": True}) as send_rich:
             result = TelegramChannelWatcher._relay_post(
                 post, "token", "123", watcher=TelegramChannelWatcher("unused.json")
             )
         self.assertTrue(result)
         fetch_image.assert_called_once_with("https://www.lazada.vn/products/earbuds")
-        self.assertEqual(send_image.call_args.args[2], "https://cdn.example/product.jpg")
+        self.assertEqual(send_rich.call_args.kwargs["photo_url"], "https://cdn.example/product.jpg")
 
     def test_text_alert_includes_product_link_and_button_when_no_image(self):
         post = ChannelPost(
