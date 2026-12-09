@@ -181,7 +181,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
         send_image.assert_not_called()
-        self.assertIn("Deal tai nghe Bluetooth", send_text.call_args.args[2])
+        self.assertIn("Lỗi giá tai nghe Bluetooth", send_text.call_args.args[2])
         self.assertIn("Nhóm lỗi giá", send_text.call_args.args[2])
         self.assertEqual(send_text.call_args.kwargs["keyboard"], [[{"text": "🛒 MUA NGAY", "url": "https://www.lazada.vn/products/earbuds"}]])
     def test_internal_test_alert_does_not_show_fake_original_post_link(self):
