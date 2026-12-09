@@ -105,9 +105,9 @@ def build_preview(scenario: str) -> dict:
         })
         return {"ok": True, "dry_run": True}
 
-    with patch.object(watcher_module, "send_rich_alert", side_effect=capture), \\
-         patch.object(watcher_module, "send_photo") as photo_sender, \\
-         patch.object(watcher_module, "send_message") as text_sender:
+    with (patch.object(watcher_module, "send_rich_alert", side_effect=capture),
+          patch.object(watcher_module, "send_photo") as photo_sender,
+          patch.object(watcher_module, "send_message") as text_sender):
         sent = TelegramChannelWatcher._relay_post(
             post,
             "TEST_LAB_TOKEN",
