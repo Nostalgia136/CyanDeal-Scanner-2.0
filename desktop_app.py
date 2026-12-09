@@ -32,7 +32,7 @@ class CyanDealApp:
         self.root = root
         root.title("CyanDeal Scanner 2.0 — Telegram Edition")
         root.geometry("1280x900")
-        root.minsize(1080, 760)
+        root.minsize(960, 680)
 
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
@@ -190,9 +190,8 @@ class CyanDealApp:
             style="Subtle.TLabel",
         ).pack(side="left", padx=(12, 0), pady=(7, 0))
 
-        # Four custom navigation buttons replace ttk.Notebook tabs entirely.
-        # This avoids Windows focus outlines, vertical text shifts, and theme-dependent
-        # white notebook troughs. The unused strip shares the app background.
+        # Focus-free navigation labels avoid the dotted Windows focus rectangle
+        # entirely. Each tab is a flat clickable surface with explicit selected colors.
         app_bg = "#f3f4f6"
         nav = tk.Frame(shell, bg=app_bg, bd=0, highlightthickness=0)
         nav.pack(fill="x", pady=(0, 8))
@@ -209,14 +208,14 @@ class CyanDealApp:
             ("log", "Nhật ký"),
         )
         for column, (key, label) in enumerate(tab_specs):
-            button = tk.Button(
-                nav, text=label, command=lambda name=key: self._show_tab(name),
-                font=("Segoe UI", 14, "bold"), fg="#475569", bg="#e5e7eb",
-                activeforeground="#ffffff", activebackground="#159b67",
-                relief="flat", overrelief="flat", bd=0, borderwidth=0,
-                highlightthickness=0, takefocus=0, cursor="hand2",
+            button = tk.Label(
+                nav, text=label, font=("Segoe UI", 14, "bold"),
+                fg="#475569", bg="#e5e7eb", cursor="hand2",
                 padx=14, pady=10, height=2, anchor="center",
+                justify="center", wraplength=190, bd=0, relief="flat",
+                highlightthickness=0,
             )
+            button.bind("<Button-1>", lambda _event, name=key: self._show_tab(name))
             button.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 4, 0))
             nav.columnconfigure(column, weight=1, uniform="tabs")
             self._tab_buttons[key] = button
@@ -405,13 +404,40 @@ class CyanDealApp:
         user_scroll.pack(side="right", fill="y")
         self.user_listbox.bind("<<ListboxSelect>>", self._on_admin_user_select)
 
-        access = ttk.LabelFrame(user_content, text="Quyền của người đang chọn", padding=10)
+        access = ttk.LabelFrame(user_content, text="Quyền của người đang chọn", padding=8)
         access.grid(row=0, column=1, sticky="nsew")
+        access.columnconfigure(0, weight=1)
+        access.rowconfigure(0, weight=1)
+
+        # The right-hand permission editor has its own vertical scroll area.
+        # On a compact window the buttons remain fully visible by scrolling rather
+        # than being clipped at the bottom of the tab.
+        access_canvas = tk.Canvas(
+            access, bd=0, highlightthickness=0, background="#f9fafb",
+        )
+        access_scrollbar = ttk.Scrollbar(
+            access, orient="vertical", command=access_canvas.yview,
+        )
+        access_inner = ttk.Frame(access_canvas, padding=(4, 4, 8, 8))
+        access_window = access_canvas.create_window((0, 0), window=access_inner, anchor="nw")
+        access_canvas.configure(yscrollcommand=access_scrollbar.set)
+        access_canvas.grid(row=0, column=0, sticky="nsew")
+        access_scrollbar.grid(row=0, column=1, sticky="ns")
+        access_inner.bind(
+            "<Configure>",
+            lambda _event: access_canvas.configure(scrollregion=access_canvas.bbox("all")),
+        )
+        access_canvas.bind(
+            "<Configure>",
+            lambda event: access_canvas.itemconfigure(access_window, width=event.width),
+        )
+
         self.selected_user_label = tk.StringVar(value="Chưa chọn người dùng")
-        ttk.Label(
-            access, textvariable=self.selected_user_label, wraplength=360,
+        self.selected_user_info = ttk.Label(
+            access_inner, textvariable=self.selected_user_label, wraplength=320,
             justify="left", font=("Segoe UI", 12, "bold"),
-        ).pack(anchor="w", pady=(0, 8))
+        )
+        self.selected_user_info.pack(anchor="w", fill="x", pady=(0, 8))
         self.permission_vars = {}
         self.permission_checkbuttons = {}
         permission_labels = {
@@ -424,34 +450,34 @@ class CyanDealApp:
         for key, label in permission_labels.items():
             var = tk.BooleanVar(value=False)
             self.permission_vars[key] = var
-            check = ttk.Checkbutton(access, text=label, variable=var)
-            check.pack(anchor="w", pady=3)
+            check = ttk.Checkbutton(access_inner, text=label, variable=var)
+            check.pack(anchor="w", fill="x", pady=3)
             self.permission_checkbuttons[key] = check
-        ttk.Separator(access).pack(fill="x", pady=8)
+        ttk.Separator(access_inner).pack(fill="x", pady=8)
         self.set_owner_button = ttk.Button(
-            access, text="Đặt người này làm Owner", command=self._set_owner_from_ui
+            access_inner, text="Đặt người này làm Owner", command=self._set_owner_from_ui
         )
         self.set_owner_button.pack(fill="x", pady=3)
         self.grant_admin_button = ttk.Button(
-            access, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui
+            access_inner, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui
         )
         self.grant_admin_button.pack(fill="x", pady=3)
         self.save_permissions_button = ttk.Button(
-            access, text="Lưu quyền từng lệnh", command=self._save_admin_permissions
+            access_inner, text="Lưu quyền từng lệnh", command=self._save_admin_permissions
         )
         self.save_permissions_button.pack(fill="x", pady=3)
         self.remove_admin_button = ttk.Button(
-            access, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui
+            access_inner, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui
         )
         self.remove_admin_button.pack(fill="x", pady=3)
         ttk.Button(
-            access, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True)
+            access_inner, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True)
         ).pack(fill="x", pady=(8, 3))
         ttk.Label(
-            access,
+            access_inner,
             text="Owner luôn có toàn quyền. Người chưa được cấp quyền không thể chạy lệnh quản trị.",
-            style="Subtle.TLabel", wraplength=360, justify="left",
-        ).pack(anchor="w", pady=(8, 0))
+            style="Subtle.TLabel", wraplength=320, justify="left",
+        ).pack(anchor="w", fill="x", pady=(8, 0))
         self._refresh_admin_users()
 
         rules = ttk.LabelFrame(rules_tab, text="Quy tắc nhận deal hiện tại", padding=10)
@@ -510,16 +536,13 @@ class CyanDealApp:
         ).pack(anchor="w", pady=(8, 0))
 
     def _show_tab(self, selected):
-        """Show one page and render a flat, color-coded navigation button."""
+        """Show one page and update the focus-free flat navigation colors."""
         for name, button in self._tab_buttons.items():
             active = name == selected
             button.configure(
                 bg="#159b67" if active else "#e5e7eb",
                 fg="#ffffff" if active else "#475569",
-                activebackground="#159b67" if active else "#dbeafe",
-                activeforeground="#ffffff" if active else "#123b5d",
-                relief="flat", overrelief="flat", bd=0,
-                highlightthickness=0, takefocus=0,
+                relief="flat", bd=0, highlightthickness=0,
             )
         self._tab_frames[selected].tkraise()
 
