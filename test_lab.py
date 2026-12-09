@@ -195,6 +195,8 @@ class TestLab(tk.Tk):
         self.picker.pack(side="left", padx=8)
         self.picker.bind("<<ComboboxSelected>>", self._select)
         ttk.Button(top, text="Chạy lại kiểm thử", command=self.render).pack(side="left")
+        ttk.Button(top, text="Kiểm tra bộ lọc", command=self.show_rules).pack(side="left", padx=(8, 0))
+        ttk.Button(top, text="Danh sách 7 kênh", command=self.show_channels).pack(side="left", padx=(8, 0))
 
         self.status = ttk.Label(self, text="", font=("Segoe UI", 10, "bold"))
         self.status.pack(anchor="w", pady=(0, 8))
@@ -296,6 +298,25 @@ class TestLab(tk.Tk):
             "\n\nNÚT MUA NGAY: " + str(data["buy_button"]) +
             "\n\nLINK SẢN PHẨM:\n" + "\n".join(data["links"])
         )
+
+    def show_rules(self):
+        results = rule_self_test()
+        lines = ["KIỂM TRA BỘ LỌC BẰNG HÀM PHÂN LOẠI THẬT:"]
+        lines.extend(
+            f"{'PASS' if item['passed'] else 'FAIL'} · {item['label']} → "
+            f"{item['actual']} (mong đợi: {item['expected']})"
+            for item in results
+        )
+        self._write_output("\\n".join(lines))
+
+    def show_channels(self):
+        lines = ["7 KÊNH ĐƯỢC KHAI BÁO TRONG MÃ NGUỒN:"]
+        lines.extend(
+            f"{index}. @{source.username} — {source.label}"
+            for index, source in enumerate(CHANNEL_SOURCES, 1)
+        )
+        lines.append("\\nLưu ý: đây là danh sách cấu hình trong mã nguồn; Lab không đăng nhập hoặc xác nhận kênh đang truy cập được.")
+        self._write_output("\\n".join(lines))
 
     def toggle_expanded(self):
         self.expanded = not self.expanded
