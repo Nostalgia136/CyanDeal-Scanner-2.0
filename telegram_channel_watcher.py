@@ -1118,12 +1118,14 @@ class TelegramChannelWatcher:
             # as a detached heading above the deal description.
             title, separator, remainder = original_description.partition("\n")
             if title.strip():
+                # Keep the original product title first, then show the error-price
+                # classification immediately underneath it as approved.
                 display_description = (
-                    f"{detail} · {title.strip()}"
+                    f"{title.strip()}\n{detail}"
                     + (f"\n{remainder.lstrip()}" if separator and remainder.strip() else "")
                 )
             else:
-                display_description = f"{detail} · {original_description}"
+                display_description = f"{original_description}\n{detail}"
         else:
             # Keep the existing Deal group layout unchanged.
             display_description = original_description
