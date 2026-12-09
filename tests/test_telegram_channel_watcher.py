@@ -608,6 +608,51 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["duplicates"], 1)
             send_text.assert_called_once()
 
+    def test_concurrent_cross_channel_duplicate_is_forwarded_only_once(self):
+        import threading
+        with tempfile.TemporaryDirectory() as folder:
+            sources = (CHANNEL_SOURCES[1], CHANNEL_SOURCES[2])
+            state_path = Path(folder) / "state.json"
+            state_path.write_text(
+                '{"channels":{"ankervn":{"last_seen_id":100},"congdongchoisacvn":{"last_seen_id":200}}}',
+                encoding="utf-8",
+            )
+            watcher = TelegramChannelWatcher(state_path, channels=sources)
+            shared_link = "https://www.lazada.vn/products/anker-q20i"
+            barrier = threading.Barrier(2)
+            posts_by_channel = {
+                sources[0].url: [
+                    ChannelPost(100, "old", channel_username="ankervn"),
+                    ChannelPost(
+                        101, "Anker Soundcore Q20i sale 499.000đ",
+                        links=[shared_link + "?utm_source=ankervn"],
+                        channel_username="ankervn",
+                    ),
+                ],
+                sources[1].url: [
+                    ChannelPost(200, "old", channel_username="congdongchoisacvn"),
+                    ChannelPost(
+                        201, "Deal ngon Soundcore Q20i - giá 499k",
+                        links=[shared_link + "?utm_source=community"],
+                        channel_username="congdongchoisacvn",
+                    ),
+                ],
+            }
+            def fetch(url):
+                barrier.wait(timeout=3)
+                return posts_by_channel[url]
+            sent = []
+            def capture(_token, _chat, message, **_kwargs):
+                sent.append(message)
+                return {"ok": True}
+            with patch.object(watcher, "_fetch_page", side_effect=fetch), \
+                 patch.object(watcher, "_fetch_product_image", return_value=""), \
+                 patch("telegram_channel_watcher.send_message", side_effect=capture):
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["sent"], 1)
+            self.assertEqual(result["duplicates"], 1)
+            self.assertEqual(len(sent), 1)
+
     def test_error_price_repost_is_not_suppressed_after_normal_deal(self):
         import time
         with tempfile.TemporaryDirectory() as folder:
