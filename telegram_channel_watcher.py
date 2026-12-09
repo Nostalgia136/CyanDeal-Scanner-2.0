@@ -6,6 +6,7 @@ import json
 import re
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 import urllib.parse
@@ -904,6 +905,36 @@ class TelegramChannelWatcher:
         state["sent_deal_signatures"] = saved[-500:]
         self._write_state(state)
 
+    def _save_expanded_notification(self, post: ChannelPost, detail: str) -> str:
+        """Store the full text behind the public 'Xem thêm' callback."""
+        state = self._load_state()
+        saved = state.get("expanded_notifications", {})
+        if not isinstance(saved, dict):
+            saved = {}
+        cutoff = time.time() - 7 * 24 * 60 * 60
+        saved = {
+            key: value for key, value in saved.items()
+            if isinstance(value, dict)
+            and isinstance(value.get("timestamp"), (int, float))
+            and value["timestamp"] >= cutoff
+        }
+        key = uuid.uuid4().hex[:12]
+        saved[key] = {"timestamp": time.time(), "text": str(detail)[:3900]}
+        if len(saved) > 300:
+            saved = dict(sorted(saved.items(), key=lambda item: item[1]["timestamp"])[-300:])
+        state["expanded_notifications"] = saved
+        self._write_state(state)
+        return key
+
+    def get_expanded_notification(self, key: str) -> str | None:
+        saved = self._load_state().get("expanded_notifications", {})
+        item = saved.get(str(key)) if isinstance(saved, dict) else None
+        if not isinstance(item, dict):
+            return None
+        if time.time() - float(item.get("timestamp", 0)) > 7 * 24 * 60 * 60:
+            return None
+        return str(item.get("text") or "") or None
+
     def _save_recent_alert(self, post: ChannelPost, kind: str = "deal"):
         """Keep a bounded audit trail for the Telegram /recent command."""
         state = self._load_state()
@@ -996,18 +1027,12 @@ class TelegramChannelWatcher:
         for link in post.links:
             if _is_product_url(link) and link not in product_links:
                 product_links.append(link)
+        product_links = product_links[:5]
         product_url = product_links[0] if product_links else ""
         category = classify_product(post.text + " " + " ".join(product_links))
         photo_url = post.photo_url
         if not photo_url and product_url and watcher is not None:
             photo_url = watcher._fetch_product_image(product_url)
-
-        link_lines = []
-        if product_links:
-            link_lines.append("🔗 Link sản phẩm:")
-            link_lines.extend(f"• {link}" for link in product_links[:3])
-        else:
-            link_lines.append("🔗 Link sản phẩm: Không thấy trong bài đăng")
 
         if kind == "error":
             if error_matches:
@@ -1024,41 +1049,64 @@ class TelegramChannelWatcher:
             detail = f"🎟️ Deal giảm {voucher_percent:g}%"
         else:
             detail = "🔥 Deal công nghệ"
+
         source_label = post.channel_label or post.channel_username
-        footer = (
-            f"\n\n{detail}"
-            f"\n📣 Nguồn: {source_label} (@{post.channel_username})"
-            f"\n🏷️ Phân loại: {category}"
-            + ("\n🧪 Tin giả lập nội bộ — không có bài đăng gốc." if post.channel_label == "KIỂM THỬ NỘI BỘ" else f"\n🔗 Bài gốc: {post.url}")
-        )
-        message = (
-            f"{post.text}"
-            + ("\n\n" + "\n".join(link_lines) if link_lines else "")
-            + footer
-        )
+        original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
+        compact_description = " ".join(str(post.text or "").split())
+        was_truncated = len(compact_description) > 300
+        if was_truncated:
+            compact_description = compact_description[:297].rstrip() + "..."
+        compact_lines = [
+            f"{detail} · {category}",
+            compact_description or "(Bài đăng không có mô tả văn bản)",
+        ]
+        # The original-post link is deliberately placed directly below the description.
+        if original_link:
+            compact_lines.append(f"🔗 Bài gốc: {original_link}")
+        compact_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
+        compact_message = "\n\n".join(compact_lines)
+
+        expanded_lines = [
+            f"{detail} · {category}",
+            str(post.text or "(Bài đăng không có mô tả văn bản)"),
+        ]
+        if original_link:
+            expanded_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
+        expanded_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
+        if product_links:
+            expanded_lines.extend(["", "🛒 Link từng sản phẩm:"])
+            expanded_lines.extend(f"{index}. {link}" for index, link in enumerate(product_links, 1))
+        expanded_text = "\n".join(expanded_lines)[:3900]
+
+        keyboard = []
+        if product_links:
+            for index, link in enumerate(product_links, 1):
+                label = "🛒 MUA NGAY" if len(product_links) == 1 else f"🛒 MUA NGAY {index}"
+                keyboard.append([{"text": label, "url": link}])
+        if watcher is not None:
+            expanded_key = watcher._save_expanded_notification(post, expanded_text)
+            keyboard.append([{
+                "text": "📖 Xem thêm",
+                "callback_data": f"more:{expanded_key}",
+            }])
+        else:
+            keyboard.append([{"text": "📖 Xem thêm", "url": original_link or post.url}])
 
         if photo_url:
             try:
-                if len(message) <= 1024:
-                    send_photo(token, destination_chat_id, photo_url, message, url=product_url)
-                    if diagnostics is not None:
-                        diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-                    return True
-                short_caption = (
-                    f"{post.text[:760]}"
-                    f"\n\n{detail}"
-                    f"\n📣 @{post.channel_username}"
+                send_photo(
+                    token, destination_chat_id, photo_url, compact_message,
+                    keyboard=keyboard,
                 )
-                send_photo(token, destination_chat_id, photo_url, short_caption, url=product_url)
                 if diagnostics is not None:
                     diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
+                return True
             except Exception as exc:
                 if diagnostics is not None:
                     diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
                     diagnostics.setdefault("image_warnings", []).append(
                         f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
                     )
-                photo_url = ""
         else:
             if diagnostics is not None:
                 diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
@@ -1066,9 +1114,7 @@ class TelegramChannelWatcher:
                     f"@{post.channel_username}/{post.post_id}: không tìm thấy URL ảnh công khai"
                 )
 
-        chunks = _split_message(message)
-        for index, chunk in enumerate(chunks):
-            send_message(token, destination_chat_id, chunk, url=product_url if index == 0 else "")
+        send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
         return True
 
     def _poll_channel(
