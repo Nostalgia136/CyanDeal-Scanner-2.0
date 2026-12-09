@@ -343,9 +343,43 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertIn("HTTP 503", diagnostic["channels"][0]["error"])
 
     def test_available_channel_presets_accept_normal_deals(self):
-        self.assertEqual(len(CHANNEL_SOURCES), 7)
-        self.assertEqual(len({source.username for source in CHANNEL_SOURCES}), 7)
+        # Presets are examples only; the live watcher accepts any user-enabled
+        # channel list and is not limited to a fixed number of sources.
+        self.assertGreater(len(CHANNEL_SOURCES), 0)
+        self.assertEqual(
+            len({source.username for source in CHANNEL_SOURCES}),
+            len(CHANNEL_SOURCES),
+        )
         self.assertTrue(all(not source.error_only for source in CHANNEL_SOURCES))
+
+    def test_poll_uses_all_enabled_channels_without_a_fixed_seven_channel_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            channels = tuple(
+                ChannelSource(f"dealchannel{i}", f"Deal channel {i}")
+                for i in range(1, 10)
+            )
+            watcher = TelegramChannelWatcher(
+                Path(folder) / "state.json",
+                channels=channels,
+            )
+            posts = {
+                source.url: [
+                    ChannelPost(
+                        1000 + index,
+                        "Bài mới",
+                        channel_username=source.username,
+                        channel_label=source.label,
+                    )
+                ]
+                for index, source in enumerate(channels)
+            }
+            with patch.object(
+                watcher, "_fetch_page", side_effect=lambda url: posts[url]
+            ) as fetch_page:
+                result = watcher.poll("token", "123")
+            self.assertEqual(result["channels_total"], len(channels))
+            self.assertEqual(result["channels_ok"], len(channels))
+            self.assertEqual(fetch_page.call_count, len(channels))
 
     def test_first_poll_sets_baseline_and_ignores_all_existing_posts(self):
         with tempfile.TemporaryDirectory() as folder:
