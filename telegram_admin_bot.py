@@ -260,7 +260,7 @@ class TelegramAdminBot:
         if self._registered_commands:
             return
         self._api("setMyCommands", {"commands": [
-            {"command": "start", "description": "Lấy Telegram User ID và hướng dẫn"},
+            {"command": "start", "description": "Đăng ký người dùng và xem quyền"},
             {"command": "help", "description": "Xem lệnh quản trị"},
             {"command": "status", "description": "Tình trạng CyanDeal"},
             {"command": "channels", "description": "Tình trạng các kênh nguồn"},
@@ -345,7 +345,20 @@ class TelegramAdminBot:
             self._send(chat_id, "🔒 Tài khoản này chưa được Owner cấp quyền quản trị.")
             return
         if command in ("/help", "/commands"):
-            self._send(chat_id, self._help_text(role))
+            if role == "owner":
+                self._send(chat_id, self._help_text(role))
+            else:
+                allowed = [name for name in COMMAND_PERMISSIONS if self.store.is_allowed(user_id, name)]
+                lines = ["🤖 CyanDeal — các lệnh anh/chị được cấp quyền"]
+                descriptions = {
+                    "status": "/status — tình trạng bot",
+                    "channels": "/channels — tình trạng các kênh",
+                    "recent": "/recent — deal đã gửi gần đây",
+                    "test": "/test — gửi tin thử",
+                    "admins": "/admins — danh sách quyền",
+                }
+                lines.extend(descriptions[name] for name in allowed)
+                self._send(chat_id, "\\n".join(lines) if allowed else "Tài khoản chưa được cấp quyền chạy lệnh vận hành.")
         elif command == "/status":
             if not self.store.is_allowed(user_id, "status"):
                 self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /status.")
