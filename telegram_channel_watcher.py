@@ -1063,6 +1063,8 @@ class TelegramChannelWatcher:
         # The original-post link is deliberately placed directly below the description.
         if original_link:
             compact_lines.append(f"🔗 Bài gốc: {original_link}")
+        else:
+            compact_lines.append("🧪 Tin giả lập nội bộ — không có bài đăng gốc.")
         compact_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
         compact_message = "\n\n".join(compact_lines)
 
