@@ -1196,61 +1196,34 @@ class TelegramChannelWatcher:
                 "text": "🛒 MUA NGAY",
                 "callback_data": f"buy:{expanded_key}",
             }])
-        # "Xem thêm" is rendered by Telegram's native expandable Rich Message
-        # block, not an inline callback button. Only purchase actions belong
-        # in the keyboard below the alert.
-        try:
-            send_rich_alert(
-                token, destination_chat_id, compact_message, expanded_text,
-                photo_url=photo_url, keyboard=keyboard,
-            )
-            if photo_url and diagnostics is not None:
-                diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-            elif not photo_url and diagnostics is not None:
-                diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
-            return True
-        except Exception as rich_error:
-            error_text = str(rich_error)
-            explicit_rejection = (
-                "Telegram HTTP Error 400" in error_text
-                or "Telegram HTTP Error 404" in error_text
-                or "Telegram HTTP 400" in error_text
-                or "Telegram HTTP 404" in error_text
-            )
-            if not explicit_rejection:
-                raise
-            photo_sent = False
-            if photo_url:
-                try:
-                    send_photo(
-                        token, destination_chat_id, photo_url, compact_message,
-                        keyboard=keyboard,
-                    )
-                    photo_sent = True
-                    if diagnostics is not None:
-                        diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-                except Exception as exc:
-                    if diagnostics is not None:
-                        diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
-                        diagnostics.setdefault("image_warnings", []).append(
-                            f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
-                        )
-            else:
+        # Use Telegram's standard inline callback button for "Xem thêm".
+        # This works with Bot API sendPhoto/sendMessage and avoids relying on
+        # Rich Message support, whose fallback previously emitted a second,
+        # nearly identical message for every alert.
+        keyboard.append([{
+            "text": "📖 Xem thêm",
+            "callback_data": f"more:{expanded_key}",
+        }])
+        if photo_url:
+            try:
+                send_photo(
+                    token, destination_chat_id, photo_url, compact_message,
+                    keyboard=keyboard,
+                )
                 if diagnostics is not None:
-                    diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
+                    diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
+            except Exception as exc:
+                if diagnostics is not None:
+                    diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
                     diagnostics.setdefault("image_warnings", []).append(
-                        f"@{post.channel_username}/{post.post_id}: không tìm thấy URL ảnh công khai"
+                        f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
                     )
-
-            # A normal photo caption is limited and cannot show the Rich Message
-            # expandable block. Always deliver the full source description as a
-            # separate text message when Rich Messages are rejected, so no deal
-            # details disappear behind a shortened caption.
-            if photo_sent:
-                send_message(token, destination_chat_id, expanded_text)
-            else:
-                send_message(token, destination_chat_id, expanded_text, keyboard=keyboard)
-            return True
+                send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
+        else:
+            if diagnostics is not None:
+                diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
+            send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
+        return True
 
     def _poll_channel(
         self,
