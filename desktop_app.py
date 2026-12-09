@@ -334,6 +334,7 @@ class CyanDealApp:
             justify="left", font=("Segoe UI", 12, "bold"),
         ).pack(anchor="w", pady=(0, 8))
         self.permission_vars = {}
+        self.permission_checkbuttons = {}
         permission_labels = {
             "recent": "Xem deal gần đây (/recent)",
             "status": "Xem trạng thái bot (/status)",
@@ -344,21 +345,26 @@ class CyanDealApp:
         for key, label in permission_labels.items():
             var = tk.BooleanVar(value=False)
             self.permission_vars[key] = var
-            ttk.Checkbutton(access, text=label, variable=var).pack(anchor="w", pady=3)
+            check = ttk.Checkbutton(access, text=label, variable=var)
+            check.pack(anchor="w", pady=3)
+            self.permission_checkbuttons[key] = check
         ttk.Separator(access).pack(fill="x", pady=8)
         self.set_owner_button = ttk.Button(
             access, text="Đặt người này làm Owner", command=self._set_owner_from_ui
         )
         self.set_owner_button.pack(fill="x", pady=3)
-        ttk.Button(
+        self.grant_admin_button = ttk.Button(
             access, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui
-        ).pack(fill="x", pady=3)
-        ttk.Button(
+        )
+        self.grant_admin_button.pack(fill="x", pady=3)
+        self.save_permissions_button = ttk.Button(
             access, text="Lưu quyền từng lệnh", command=self._save_admin_permissions
-        ).pack(fill="x", pady=3)
-        ttk.Button(
+        )
+        self.save_permissions_button.pack(fill="x", pady=3)
+        self.remove_admin_button = ttk.Button(
             access, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui
-        ).pack(fill="x", pady=3)
+        )
+        self.remove_admin_button.pack(fill="x", pady=3)
         ttk.Button(
             access, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True)
         ).pack(fill="x", pady=(8, 3))
@@ -531,6 +537,11 @@ class CyanDealApp:
             self.selected_user_label.set(hint)
             for var in self.permission_vars.values():
                 var.set(False)
+            for widget in self.permission_checkbuttons.values():
+                widget.configure(state="disabled")
+            self.grant_admin_button.configure(state="disabled")
+            self.save_permissions_button.configure(state="disabled")
+            self.remove_admin_button.configure(state="disabled")
 
     def _on_admin_user_select(self, _event=None):
         item = self._selected_admin_user()
@@ -547,6 +558,13 @@ class CyanDealApp:
         permissions = item.get("permissions", [])
         for key, var in self.permission_vars.items():
             var.set(key in permissions)
+            self.permission_checkbuttons[key].configure(
+                state="disabled" if role.startswith("Owner") else "normal"
+            )
+        is_admin = user_id in snapshot["admin_ids"]
+        self.grant_admin_button.configure(state="disabled" if role.startswith("Owner") else "normal")
+        self.save_permissions_button.configure(state="normal" if is_admin else "disabled")
+        self.remove_admin_button.configure(state="normal" if is_admin else "disabled")
 
     def _set_owner_from_ui(self):
         item = self._selected_admin_user()
@@ -587,8 +605,6 @@ class CyanDealApp:
         try:
             user_id = item["user_id"]
             self.admin_store.set_admin_permissions(user_id, self._selected_permissions())
-            self._refresh_admin_users()
-            self._on_admin_user_select()
             self._log(f"Đã cập nhật quyền lệnh cho Telegram User ID {user_id}.")
         except Exception as exc:
             messagebox.showerror("Không lưu được quyền", str(exc))
