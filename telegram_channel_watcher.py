@@ -1164,10 +1164,6 @@ class TelegramChannelWatcher:
             )
         if diagnostics is not None:
             diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + len(chunks)
-            if photo_url:
-                diagnostics["images_skipped_for_full_text"] = (
-                    diagnostics.get("images_skipped_for_full_text", 0) + 1
-                )
         return True
 
     def _poll_channel(
