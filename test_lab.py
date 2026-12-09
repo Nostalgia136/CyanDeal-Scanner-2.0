@@ -139,7 +139,6 @@ def build_preview(scenario: str) -> dict:
         "buy_button": buy_buttons[0] if buy_buttons else None,
         "links": list(post.links),
         "expanded_truncated": len(expanded) >= 3900,
-        "available_source_count": 0,
     }
 
 
