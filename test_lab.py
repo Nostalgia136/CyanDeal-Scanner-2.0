@@ -135,7 +135,7 @@ def build_preview(scenario: str) -> dict:
     keyboard = captured["keyboard"]
     buy_buttons = [
         button for row in keyboard for button in row
-        if button.get("text") == "🛒 MUA NGAY"
+        if button.get("text", "").startswith("🛒 MUA NGAY")
     ]
     full_message = captured["full_message"]
     return {
