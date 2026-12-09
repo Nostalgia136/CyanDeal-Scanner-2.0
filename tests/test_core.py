@@ -12,7 +12,7 @@ class CoreTests(unittest.TestCase):
     def test_config_defaults_and_secret_not_in_example(self):
         with tempfile.TemporaryDirectory() as d:
             c = load_config(Path(d) / "missing.json")
-            self.assertEqual(c["config_ver"], 6)
+            self.assertEqual(c["config_ver"], 7)
             self.assertEqual(c["bot_token"], "")
             self.assertEqual(c["interval_min"], 2)
 

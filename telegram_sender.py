@@ -19,6 +19,7 @@ def send_message(
     message: str,
     timeout: int = 20,
     url: str = "",
+    keyboard: list[list[dict]] | None = None,
 ) -> dict:
     """
     Send a Telegram message.
@@ -48,24 +49,14 @@ def send_message(
     }
 
     url = str(url).strip()
-
-    if url:
+    if keyboard:
+        payload["reply_markup"] = json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False)
+    elif url:
         parsed = urllib.parse.urlparse(url)
-
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError(f"Link sản phẩm không hợp lệ: {url}")
-
         payload["reply_markup"] = json.dumps(
-            {
-                "inline_keyboard": [
-                    [
-                        {
-                            "text": "🛒 MUA NGAY",
-                            "url": url,
-                        }
-                    ]
-                ]
-            },
+            {"inline_keyboard": [[{"text": "🛒 MUA NGAY", "url": url}]]},
             ensure_ascii=False,
         )
 
@@ -134,6 +125,7 @@ def _send_photo_bytes(
     caption: str,
     timeout: int,
     url: str,
+    keyboard: list[list[dict]] | None = None,
 ) -> dict:
     boundary = "----CyanDealScanner" + uuid.uuid4().hex
     fields = {
@@ -141,7 +133,9 @@ def _send_photo_bytes(
         "caption": str(caption)[:1024],
     }
     url = str(url).strip()
-    if url:
+    if keyboard:
+        fields["reply_markup"] = json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False)
+    elif url:
         parsed = urllib.parse.urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError(f"Link sản phẩm không hợp lệ: {url}")
@@ -189,6 +183,7 @@ def send_photo(
     caption: str,
     timeout: int = 20,
     url: str = "",
+    keyboard: list[list[dict]] | None = None,
 ) -> dict:
     """Send a photo by URL, then upload its bytes if Telegram cannot fetch that URL."""
     token = str(token).strip()
@@ -212,7 +207,9 @@ def send_photo(
         "photo": photo_url,
         "caption": str(caption)[:1024],
     }
-    if url:
+    if keyboard:
+        payload["reply_markup"] = json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False)
+    elif url:
         payload["reply_markup"] = json.dumps({
             "inline_keyboard": [[{"text": "🛒 MUA NGAY", "url": url}]]
         }, ensure_ascii=False)
@@ -263,7 +260,7 @@ def send_photo(
                 )
             )
         return _send_photo_bytes(
-            token, chat_id, image_data, content_type, caption, timeout, url
+            token, chat_id, image_data, content_type, caption, timeout, url, keyboard
         )
     except Exception as upload_error:
         raise RuntimeError(
