@@ -1124,10 +1124,21 @@ class TelegramChannelWatcher:
         else:
             display_description = f"{detail}\n{original_description}"
 
-        compact_description = " ".join(display_description.split())
-        was_truncated = len(compact_description) > 300
-        if was_truncated:
-            compact_description = compact_description[:297].rstrip() + "..."
+        # Preserve the product title as its own first line in compact alerts.
+        # Collapse only the body so the short preview remains readable on mobile.
+        display_parts = [line.strip() for line in display_description.splitlines() if line.strip()]
+        first_line = display_parts[0] if display_parts else "(Bài đăng không có mô tả văn bản)"
+        remaining_text = " ".join(display_parts[1:])
+        compact_description = first_line
+        flat_length = len(first_line) + (1 + len(remaining_text) if remaining_text else 0)
+        if flat_length > 300:
+            if len(first_line) >= 297:
+                compact_description = first_line[:297].rstrip() + "..."
+            else:
+                budget = max(0, 297 - len(first_line) - 1)
+                compact_description = first_line + "\n" + remaining_text[:budget].rstrip() + "..."
+        elif remaining_text:
+            compact_description = first_line + "\n" + remaining_text
         compact_lines = [
             compact_description or "(Bài đăng không có mô tả văn bản)",
         ]
