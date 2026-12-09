@@ -31,7 +31,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
         self.assertEqual(len(data["photos"]), 1)
         self.assertTrue(data["photos"][0]["photo_url"].startswith("https://"))
         self.assertEqual(data["buy_button_count"], 0)
-        self.assertIn("🔗 Xem bài gốc tại kênh:", data["full_message"])
+        self.assertIn("🧪 Tin giả lập nội bộ", data["full_message"])
 
     def test_long_content_is_kept_in_full_message(self):
         data = build_preview("long")
