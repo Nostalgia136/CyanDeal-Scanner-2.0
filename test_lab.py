@@ -154,7 +154,7 @@ def rule_self_test() -> list[dict]:
         ("Giảm 75%", "Giảm 75%", "error"),
         ("Tiết kiệm 500.000đ", "Giảm tối đa 500.000đ", "deal"),
         ("Giá sản phẩm 500K không phải mức giảm", "Giá sản phẩm 500K", "none"),
-        ("Phần trăm đã dùng", "Đã sử dụng mã 90%", "none"),
+        ("Phần trăm đã dùng", "Mã đã dùng 90%", "none"),
     ]
     results = []
     for label, sample, expected in cases:
