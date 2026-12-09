@@ -404,7 +404,10 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
             self.assertIn("Lỗi giá", send_image.call_args.args[3])
-            send_text.assert_not_called()
+            # Rich Message rejection falls back to a second text message so
+            # the complete description is not lost with the photo caption.
+            send_text.assert_called_once()
+            self.assertIn("Lỗi giá tai nghe", send_text.call_args.args[2])
 
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
