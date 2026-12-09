@@ -1112,7 +1112,7 @@ class TelegramChannelWatcher:
         elif post.channel_label == "KIỂM THỬ NỘI BỘ":
             message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
         message_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
-        full_message = "\\n".join(message_lines).strip()
+        full_message = "\n".join(message_lines).strip()
 
         # Only add the classification heading. Preserve the source text exactly;
         # never invent a product description or rewrite the deal.
@@ -1123,13 +1123,13 @@ class TelegramChannelWatcher:
         if post.photo_url:
             caption = heading
             if len(heading) + 1 + len(full_message) <= 1024:
-                caption = f"{heading}\\n{full_message}"
+                caption = f"{heading}\n{full_message}"
             send_photo(token, destination_chat_id, post.photo_url, caption)
             if caption == heading:
                 chunks = []
                 remaining = full_message
                 while len(remaining) > 3900:
-                    split_at = remaining.rfind("\\n", 0, 3900)
+                    split_at = remaining.rfind("\n", 0, 3900)
                     if split_at < 2000:
                         split_at = remaining.rfind(" ", 0, 3900)
                     if split_at < 2000:
@@ -1142,11 +1142,11 @@ class TelegramChannelWatcher:
                     send_message(token, destination_chat_id, chunk)
                     sent_text_messages += 1
         else:
-            text_message = f"{heading}\\n{full_message}"
+            text_message = f"{heading}\n{full_message}"
             chunks = []
             remaining = text_message
             while len(remaining) > 3900:
-                split_at = remaining.rfind("\\n", 0, 3900)
+                split_at = remaining.rfind("\n", 0, 3900)
                 if split_at < 2000:
                     split_at = remaining.rfind(" ", 0, 3900)
                 if split_at < 2000:
