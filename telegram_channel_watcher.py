@@ -1127,105 +1127,49 @@ class TelegramChannelWatcher:
         else:
             display_description = f"{detail}\n{original_description}"
 
-        # Preserve the product title as its own first line in compact alerts.
-        # Collapse only the body so the short preview remains readable on mobile.
-        display_parts = [line.strip() for line in display_description.splitlines() if line.strip()]
-        first_line = display_parts[0] if display_parts else "(Bài đăng không có mô tả văn bản)"
-        remaining_text = " ".join(display_parts[1:])
-        compact_description = first_line
-        flat_length = len(first_line) + (1 + len(remaining_text) if remaining_text else 0)
-        if flat_length > 300:
-            if len(first_line) >= 297:
-                compact_description = first_line[:297].rstrip() + "..."
-            else:
-                budget = max(0, 297 - len(first_line) - 1)
-                compact_description = first_line + "\n" + remaining_text[:budget].rstrip() + "..."
-        elif remaining_text:
-            compact_description = first_line + "\n" + remaining_text
-        compact_lines = [
-            compact_description or "(Bài đăng không có mô tả văn bản)",
-        ]
-        # The original-post link is deliberately placed directly below the description.
+        # Send the complete source post in the message body. Telegram photo
+        # captions are limited to 1,024 chars and callback-based expansion is
+        # fragile when the admin bot is not running, so this edition uses one
+        # ordinary text alert with direct URL buttons.
+        message_lines = [display_description]
         if original_link:
-            compact_lines.append(f"🔗 Bài gốc: {original_link}")
-        else:
-            compact_lines.append("🧪 Tin giả lập nội bộ — không có bài đăng gốc.")
-        compact_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
-        compact_message = "\n\n".join(compact_lines)
-
-        expanded_lines = [
-            display_description,
-        ]
-        if original_link:
-            expanded_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
-        expanded_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
-        if product_links:
-            expanded_lines.extend(["", "🛒 Link từng sản phẩm:"])
-            expanded_lines.extend(f"{index}. {link}" for index, link in enumerate(product_links, 1))
-        expanded_text = "\n".join(expanded_lines)[:3900]
-
+            message_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
+        message_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
         keyboard = []
-        expanded_key = ""
-        if watcher is None:
-            # Backward-compatible path for direct callers and legacy unit tests.
-            for link in product_links:
-                keyboard.append([{"text": "🛒 MUA NGAY", "url": link}])
-            if original_link:
-                keyboard.append([{"text": "📖 Xem thêm", "url": original_link}])
-            if photo_url:
-                try:
-                    send_photo(token, destination_chat_id, photo_url, compact_message, keyboard=keyboard)
-                    if diagnostics is not None:
-                        diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-                    return True
-                except Exception as exc:
-                    if diagnostics is not None:
-                        diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
-                        diagnostics.setdefault("image_warnings", []).append(
-                            f"@{post.channel_username}/{post.post_id}: Telegram не nhận ảnh ({exc})"
-                        )
-            elif diagnostics is not None:
-                diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
-            send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
-            return True
+        for index, link in enumerate(product_links, 1):
+            label = "🛒 MUA NGAY" if len(product_links) == 1 else f"🛒 MUA NGAY {index}"
+            keyboard.append([{"text": label, "url": link}])
 
-        expanded_key = watcher._save_expanded_notification(
-            post, expanded_text, purchase_links=product_links
-        )
-        if len(product_links) == 1:
-            keyboard.append([{"text": "🛒 MUA NGAY", "url": product_links[0]}])
-        elif len(product_links) > 1:
-            keyboard.append([{
-                "text": "🛒 MUA NGAY",
-                "callback_data": f"buy:{expanded_key}",
-            }])
-        # Use Telegram's standard inline callback button for "Xem thêm".
-        # This works with Bot API sendPhoto/sendMessage and avoids relying on
-        # Rich Message support, whose fallback previously emitted a second,
-        # nearly identical message for every alert.
-        keyboard.append([{
-            "text": "📖 Xem thêm",
-            "callback_data": f"more:{expanded_key}",
-        }])
-        if photo_url:
-            try:
-                send_photo(
-                    token, destination_chat_id, photo_url, compact_message,
-                    keyboard=keyboard,
+        full_message = "\n".join(message_lines).strip()
+        # Telegram sendMessage accepts up to 4,096 characters. Split unusually
+        # long source posts at paragraph/word boundaries and attach purchase
+        # buttons to the final part so no description is silently discarded.
+        chunks = []
+        remaining = full_message
+        while len(remaining) > 3900:
+            split_at = remaining.rfind("\n", 0, 3900)
+            if split_at < 2000:
+                split_at = remaining.rfind(" ", 0, 3900)
+            if split_at < 2000:
+                split_at = 3900
+            chunks.append(remaining[:split_at].rstrip())
+            remaining = remaining[split_at:].lstrip()
+        if remaining:
+            chunks.append(remaining)
+        if not chunks:
+            chunks = ["(Bài đăng không có mô tả văn bản)"]
+
+        for index, chunk in enumerate(chunks):
+            chunk_keyboard = keyboard if index == len(chunks) - 1 else None
+            send_message(
+                token, destination_chat_id, chunk, keyboard=chunk_keyboard
+            )
+        if diagnostics is not None:
+            diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + len(chunks)
+            if photo_url:
+                diagnostics["images_skipped_for_full_text"] = (
+                    diagnostics.get("images_skipped_for_full_text", 0) + 1
                 )
-                if diagnostics is not None:
-                    diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-            except Exception as exc:
-                if diagnostics is not None:
-                    diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
-                    diagnostics.setdefault("image_warnings", []).append(
-                        f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
-                    )
-                send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
-        else:
-            if diagnostics is not None:
-                diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
-            send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
         return True
 
     def _poll_channel(
