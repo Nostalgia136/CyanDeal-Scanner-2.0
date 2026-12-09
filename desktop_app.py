@@ -365,34 +365,23 @@ class CyanDealApp:
             text="Quét toàn bộ các kênh đang bật (ON) trong danh sách.",
             style="Subtle.TLabel",
         ).pack(anchor="w", pady=(9, 0))
-        # A dedicated, flat settings surface keeps this important option
-        # visually consistent and removes the native dotted focus rectangle.
-        startup_card = tk.Frame(
-            controls, bg="#e8f7f1", bd=0, relief="flat",
-            highlightthickness=1, highlightbackground="#b7e4d2",
-            highlightcolor="#159b67",
+        # Use the same flat button language as Start/Stop; no separate color card.
+        self.autostart_button = tk.Button(
+            controls,
+            command=self._toggle_autostart,
+            font=("Segoe UI", 13, "bold"),
+            fg="#ffffff", relief="flat", bd=0,
+            width=36, padx=12, pady=8, cursor="hand2",
+            activeforeground="#ffffff",
         )
-        startup_card.pack(fill="x", pady=(10, 0))
-        startup_check = tk.Checkbutton(
-            startup_card,
-            text="Tự khởi động CyanDeal cùng Windows",
-            variable=self.autostart_var,
-            command=self._save_startup_preference,
-            font=("Segoe UI", 14, "bold"),
-            fg="#174a3a", bg="#e8f7f1",
-            activeforeground="#0f7655", activebackground="#e8f7f1",
-            selectcolor="#e8f7f1",
-            relief="flat", bd=0, highlightthickness=0,
-            padx=12, pady=9, cursor="hand2",
-            anchor="w",
-        )
-        startup_check.pack(fill="x")
-        tk.Label(
-            startup_card,
-            text="Khi tùy chọn này bật, mở CyanDeal bằng tay hay cùng Windows đều tự bắt đầu theo dõi.",
-            font=("Segoe UI", 11), fg="#527466", bg="#e8f7f1",
-            anchor="w", justify="left", wraplength=1000,
-        ).pack(fill="x", padx=(42, 12), pady=(0, 10))
+        self.autostart_button.pack(anchor="w", pady=(10, 0))
+        ttk.Label(
+            controls,
+            text="Bật: mở CyanDeal bằng tay hoặc cùng Windows đều tự bắt đầu theo dõi.",
+            style="Subtle.TLabel",
+            wraplength=1000, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
+        self._refresh_autostart_button()
         ttk.Label(
             controls, textvariable=self.status, foreground="#174a75",
             wraplength=1050, justify="left"
@@ -748,6 +737,22 @@ class CyanDealApp:
                         pass
         except Exception as exc:
             self._log(f"Không cập nhật được tự khởi động Windows: {exc}")
+
+    def _refresh_autostart_button(self):
+        enabled = bool(self.autostart_var.get())
+        if not hasattr(self, "autostart_button"):
+            return
+        self.autostart_button.configure(
+            text=("Tự khởi động cùng Windows: ĐANG BẬT" if enabled
+                  else "Tự khởi động cùng Windows: ĐANG TẮT"),
+            bg=("#159b67" if enabled else "#6b7280"),
+            activebackground=("#118456" if enabled else "#4b5563"),
+        )
+
+    def _toggle_autostart(self):
+        self.autostart_var.set(not bool(self.autostart_var.get()))
+        self._save_startup_preference()
+        self._refresh_autostart_button()
 
     def _save_startup_preference(self):
         self.cfg["run_on_startup"] = bool(self.autostart_var.get())
