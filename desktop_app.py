@@ -67,6 +67,15 @@ class CyanDealApp:
         self._log("CyanDeal Telegram Edition đã khởi động.")
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
         self._ensure_admin_bot()
+        self.root.after(3000, self._periodic_refresh_admin_users)
+
+    def _periodic_refresh_admin_users(self):
+        try:
+            if self.root.winfo_exists():
+                self._refresh_admin_users()
+                self.root.after(3000, self._periodic_refresh_admin_users)
+        except tk.TclError:
+            return
 
     def _build(self):
         # Compact tabbed layout: keep the dashboard short and move secondary
