@@ -953,10 +953,10 @@ class CyanDealApp:
             sample_post = ChannelPost(
                 post_id=int(time.time()),
                 text=(
-                    "🎧 Tai nghe Bluetooth chụp tai mẫu CyanDeal Demo\\n"
-                    "Giá tham khảo: 499.000đ → 274.000đ\\n"
+                    "🎧 Tai nghe Bluetooth chụp tai mẫu CyanDeal Demo\n"
+                    "Giá tham khảo: 499.000đ → 274.000đ\n"
                     "Giảm 45% · Ví dụ minh họa để kiểm tra giao diện, "
-                    "không phải ưu đãi đang diễn ra.\\n"
+                    "không phải ưu đãi đang diễn ra.\n"
                     "Thiết kế chụp tai êm, kết nối Bluetooth, phù hợp nghe nhạc "
                     "và làm việc hằng ngày."
                 ),
@@ -980,7 +980,7 @@ class CyanDealApp:
                 raise RuntimeError("CyanDeal không tạo được tin deal mẫu.")
             messagebox.showinfo(
                 "Đã gửi deal mẫu",
-                "Đã gửi deal mẫu qua đúng giao diện thông báo thật của CyanDeal.\\n"
+                "Đã gửi deal mẫu qua đúng giao diện thông báo thật của CyanDeal.\n"
                 "Ảnh và link trong mẫu chỉ dùng để kiểm tra; link MUA NGAY mở trang tìm kiếm minh họa.",
             )
         except Exception as exc:
