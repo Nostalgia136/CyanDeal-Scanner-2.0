@@ -4,23 +4,28 @@ from test_lab import build_preview, rule_self_test
 
 
 class TestLabProductionRendererTests(unittest.TestCase):
-    def test_normal_deal_uses_production_renderer_without_error_badge(self):
+    def test_normal_deal_title_is_first_and_discount_is_second(self):
         data = build_preview("deal")
         self.assertEqual(data["kind"], "deal")
-        self.assertIn("Tai nghe Bluetooth Anker Soundcore", data["compact"])
+        lines = data["expanded"].splitlines()
+        self.assertEqual(lines[0], data["title"])
+        self.assertTrue(lines[1].startswith("🎟️ Deal giảm 35%"))
         self.assertNotIn("Nhóm lỗi giá", data["compact"])
         self.assertEqual(data["buy_button_count"], 1)
 
-    def test_error_price_badge_is_immediately_after_product_title(self):
+    def test_error_price_title_is_first_and_error_badge_is_second(self):
         data = build_preview("error")
         self.assertEqual(data["kind"], "error")
-        self.assertLess(
-            data["expanded"].index(data["title"]),
-            data["expanded"].index("🚨 Nhóm lỗi giá"),
-        )
-        title_line, badge_line = data["expanded"].splitlines()[1:3]
-        self.assertEqual(title_line, data["title"])
-        self.assertTrue(badge_line.startswith("🚨 Nhóm lỗi giá"))
+        lines = data["expanded"].splitlines()
+        self.assertEqual(lines[0], data["title"])
+        self.assertTrue(lines[1].startswith("🚨 Nhóm lỗi giá"))
+        self.assertEqual(data["buy_button_count"], 1)
+
+    def test_no_category_or_deal_heading_precedes_product_title(self):
+        for scenario in ("deal", "error"):
+            data = build_preview(scenario)
+            self.assertEqual(data["compact"].splitlines()[0], data["title"])
+            self.assertEqual(data["expanded"].splitlines()[0], data["title"])
 
     def test_multiple_products_have_one_purchase_button_and_all_links(self):
         data = build_preview("multi")
