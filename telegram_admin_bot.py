@@ -410,8 +410,21 @@ class TelegramAdminBot:
                 return
             snapshot = self.store.snapshot()
             lines = ["👥 QUẢN LÝ QUYỀN"]
-            lines.append(f"👑 Owner: {snapshot['owner_id'] or 'chưa thiết lập'}")
-            lines.extend(f"🛡 Admin: {item}" for item in snapshot["admin_ids"])
+            owner_user = next((item for item in snapshot["users"]
+                               if item["user_id"] == snapshot["owner_id"]), None)
+            owner_name = " ".join(x for x in (
+                (owner_user or {}).get("first_name", ""),
+                (owner_user or {}).get("last_name", ""),
+            ) if x).strip()
+            lines.append(
+                f"👑 Owner: {owner_name or 'chưa thiết lập'} · {snapshot['owner_id'] or 'chưa thiết lập'}"
+            )
+            for user_id in snapshot["admin_ids"]:
+                user = next((item for item in snapshot["users"] if item["user_id"] == user_id), {})
+                name = " ".join(x for x in (user.get("first_name", ""), user.get("last_name", "")) if x).strip()
+                username = f" (@{user['username']})" if user.get("username") else ""
+                permissions = ", ".join(user.get("permissions", [])) or "chưa cấp lệnh"
+                lines.append(f"🛡 Admin: {name or user_id}{username} · {user_id} · {permissions}")
             self._send(chat_id, "\n".join(lines))
         elif command == "/addadmin":
             if role != "owner":
