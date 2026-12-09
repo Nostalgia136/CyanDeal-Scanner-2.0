@@ -381,7 +381,7 @@ class CyanDealApp:
             font=("Segoe UI", 14, "bold"),
             fg="#174a3a", bg="#e8f7f1",
             activeforeground="#0f7655", activebackground="#e8f7f1",
-            selectcolor="#d2f0e3",
+            selectcolor="#e8f7f1",
             relief="flat", bd=0, highlightthickness=0,
             padx=12, pady=9, cursor="hand2",
             anchor="w",
@@ -652,23 +652,16 @@ class CyanDealApp:
         log_frame = ttk.Frame(log_box)
         log_frame.pack(fill="both", expand=True)
         self.log = tk.Text(
-            log_frame, height=20, wrap="none", state="disabled",
-            font=("Consolas", 13), foreground="#202124",
+            log_frame, height=20, wrap="word", state="disabled",
+            font=("Consolas", 12), foreground="#202124",
             background="#ffffff", insertbackground="#202124",
         )
         log_vertical_scroll = ttk.Scrollbar(
             log_frame, orient="vertical", command=self.log.yview
         )
-        log_horizontal_scroll = ttk.Scrollbar(
-            log_frame, orient="horizontal", command=self.log.xview
-        )
-        self.log.configure(
-            yscrollcommand=log_vertical_scroll.set,
-            xscrollcommand=log_horizontal_scroll.set,
-        )
+        self.log.configure(yscrollcommand=log_vertical_scroll.set)
         self.log.grid(row=0, column=0, sticky="nsew")
         log_vertical_scroll.grid(row=0, column=1, sticky="ns")
-        log_horizontal_scroll.grid(row=1, column=0, sticky="ew")
         log_frame.rowconfigure(0, weight=1)
         log_frame.columnconfigure(0, weight=1)
 
