@@ -7,7 +7,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
     def test_normal_deal_title_is_first_and_discount_is_second(self):
         data = build_preview("deal")
         self.assertEqual(data["kind"], "deal")
-        lines = data["expanded"].splitlines()
+        lines = data["full_message"].splitlines()
         self.assertEqual(lines[0], data["title"])
         self.assertTrue(lines[1].startswith("🎟️ Deal giảm 35%"))
         self.assertNotIn("Nhóm lỗi giá", data["compact"])
@@ -16,7 +16,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
     def test_error_price_title_is_first_and_error_badge_is_second(self):
         data = build_preview("error")
         self.assertEqual(data["kind"], "error")
-        lines = data["expanded"].splitlines()
+        lines = data["full_message"].splitlines()
         self.assertEqual(lines[0], data["title"])
         self.assertTrue(lines[1].startswith("🚨 Nhóm lỗi giá"))
         self.assertEqual(data["buy_button_count"], 1)
@@ -25,7 +25,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
         for scenario in ("deal", "error"):
             data = build_preview(scenario)
             self.assertEqual(data["compact"].splitlines()[0], data["title"])
-            self.assertEqual(data["expanded"].splitlines()[0], data["title"])
+            self.assertEqual(data["full_message"].splitlines()[0], data["title"])
 
     def test_multiple_products_have_one_purchase_button_and_all_links(self):
         data = build_preview("multi")
@@ -33,17 +33,17 @@ class TestLabProductionRendererTests(unittest.TestCase):
         self.assertEqual(len(data["links"]), 3)
         self.assertTrue(data["buy_button"].get("callback_data", "").startswith("buy:"))
         for link in data["links"]:
-            self.assertIn(link, data["expanded"])
+            self.assertIn(link, data["full_message"])
 
     def test_long_content_reports_production_truncation_instead_of_hiding_it(self):
         data = build_preview("long")
         self.assertTrue(data["expanded_truncated"])
-        self.assertEqual(len(data["expanded"]), 3900)
+        self.assertEqual(len(data["full_message"]), 3900)
 
     def test_cash_discount_500k_is_classified_as_deal(self):
         data = build_preview("amount")
         self.assertEqual(data["kind"], "deal")
-        self.assertIn("500.000đ", data["expanded"])
+        self.assertIn("500.000đ", data["full_message"])
 
     def test_preview_does_not_claim_a_fixed_number_of_active_channels(self):
         data = build_preview("deal")
