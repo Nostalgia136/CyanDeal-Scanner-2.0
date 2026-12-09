@@ -45,6 +45,58 @@ class TelegramKeyboardTests(unittest.TestCase):
         self.assertEqual(len(markup["inline_keyboard"]), 3)
         self.assertEqual(markup["inline_keyboard"][2][0]["callback_data"], "more:abc123")
 
+    def test_alert_has_each_product_button_and_expand_button(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from telegram_channel_watcher import ChannelPost, TelegramChannelWatcher
+
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
+            post = ChannelPost(
+                post_id=123,
+                text="Tai nghe giảm sâu 50%\\nGiá tốt trong hôm nay",
+                photo_url="https://cdn.example/product.jpg",
+                links=[
+                    "https://www.lazada.vn/products/headphone-a-i123.html",
+                    "https://shopee.vn/headphone-b",
+                    "https://t.me/somechannel/123",
+                ],
+                channel_username="dealchannel",
+                channel_label="Kênh Deal",
+            )
+            with patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send:
+                sent = watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
+            self.assertTrue(sent)
+            keyboard = send.call_args.kwargs["keyboard"]
+            self.assertEqual(len(keyboard), 3)
+            self.assertEqual(keyboard[0][0]["text"], "🛒 MUA NGAY 1")
+            self.assertEqual(keyboard[1][0]["text"], "🛒 MUA NGAY 2")
+            self.assertEqual(keyboard[2][0]["text"], "📖 Xem thêm")
+            detail_key = keyboard[2][0]["callback_data"].split(":", 1)[1]
+            expanded = watcher.get_expanded_notification(detail_key)
+            self.assertIn("Tai nghe giảm sâu 50%", expanded)
+            self.assertIn("🔗 Bài gốc: https://t.me/dealchannel/123", expanded)
+            self.assertIn("1. https://www.lazada.vn/products/headphone-a-i123.html", expanded)
+            self.assertIn("2. https://shopee.vn/headphone-b", expanded)
+
+    def test_compact_notification_places_original_link_under_description(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from telegram_channel_watcher import ChannelPost, TelegramChannelWatcher
+
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
+            post = ChannelPost(
+                post_id=456, text="Mô tả deal ngắn", photo_url="https://cdn.example/p.jpg",
+                links=[], channel_username="dealchannel", channel_label="Kênh Deal",
+            )
+            with patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send:
+                watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
+            caption = send.call_args.args[3]
+            self.assertIn("Mô tả deal ngắn\\n\\n🔗 Bài gốc: https://t.me/dealchannel/456", caption)
+
 
 if __name__ == "__main__":
     unittest.main()
