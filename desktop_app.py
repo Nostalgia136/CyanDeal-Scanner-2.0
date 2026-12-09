@@ -289,50 +289,74 @@ class CyanDealApp:
         ).grid(row=4, column=0, columnspan=2, sticky="w", pady=4)
         connection.columnconfigure(1, weight=1)
 
-        # Owner/Admin management. The Owner ID is initialized once and cannot be
-        # changed by bot commands; only the Owner can grant or revoke Admin roles.
-        user_box = ttk.LabelFrame(users_tab, text="Quản lý quyền truy cập Telegram", padding=12)
+        # User discovery and per-command access control.
+        user_box = ttk.LabelFrame(users_tab, text="Người dùng Telegram đã nhắn /start", padding=10)
         user_box.pack(fill="both", expand=True)
-        snapshot = self.admin_store.snapshot()
-        self.owner_id_var = tk.StringVar(value=snapshot["owner_id"])
-        ttk.Label(user_box, text="Telegram User ID của Owner (anh):").grid(
-            row=0, column=0, sticky="w", padx=4, pady=5
-        )
-        ttk.Entry(user_box, textvariable=self.owner_id_var, width=28).grid(
-            row=0, column=1, sticky="ew", padx=4, pady=5
-        )
-        ttk.Button(user_box, text="Thiết lập Owner", command=self._set_owner_from_ui).grid(
-            row=0, column=2, padx=4, pady=5
-        )
         ttk.Label(
             user_box,
-            text="Owner được thiết lập một lần và không thể bị thu hồi quyền qua bot. Nhắn /start với bot để lấy User ID.",
+            text="Bot tự ghi nhận người nhắn /start. Chọn một người trong danh sách để đặt Owner hoặc cấp quyền từng lệnh.",
             style="Subtle.TLabel", wraplength=1000, justify="left",
-        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 10))
-        ttk.Separator(user_box).grid(row=2, column=0, columnspan=3, sticky="ew", pady=8)
-        ttk.Label(user_box, text="Danh sách Admin được phép dùng lệnh:").grid(
-            row=3, column=0, columnspan=3, sticky="w", padx=4, pady=4
+        ).pack(anchor="w", padx=4, pady=(0, 8))
+        user_content = ttk.Frame(user_box)
+        user_content.pack(fill="both", expand=True)
+        user_content.columnconfigure(0, weight=3)
+        user_content.columnconfigure(1, weight=2)
+        user_content.rowconfigure(0, weight=1)
+        user_list_frame = ttk.LabelFrame(user_content, text="Danh sách người dùng", padding=8)
+        user_list_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self.user_listbox = tk.Listbox(
+            user_list_frame, height=13, exportselection=False, activestyle="none",
+            font=("Segoe UI", 12), foreground="#374151", background="#e5e7eb",
+            selectbackground="#159b67", selectforeground="#ffffff",
+            highlightthickness=1, highlightbackground="#d1d5db",
+            relief="flat", bd=0,
         )
-        self.admin_listbox = tk.Listbox(
-            user_box, height=8, exportselection=False, font=("Segoe UI", 14),
-            foreground="#374151", background="#e5e7eb", selectbackground="#159b67",
-            selectforeground="#ffffff", relief="flat", bd=0,
-        )
-        self.admin_listbox.grid(row=4, column=0, columnspan=3, sticky="nsew", padx=4, pady=4)
-        add_row = ttk.Frame(user_box)
-        add_row.grid(row=5, column=0, columnspan=3, sticky="ew", padx=4, pady=8)
-        self.new_admin_id = tk.StringVar()
-        ttk.Entry(add_row, textvariable=self.new_admin_id, width=28).pack(side="left", padx=(0, 6))
-        ttk.Button(add_row, text="Cấp quyền Admin", command=self._add_admin_from_ui).pack(side="left", padx=4)
-        ttk.Button(add_row, text="Thu hồi Admin đã chọn", command=self._remove_admin_from_ui).pack(side="left", padx=4)
+        user_scroll = ttk.Scrollbar(user_list_frame, orient="vertical", command=self.user_listbox.yview)
+        self.user_listbox.configure(yscrollcommand=user_scroll.set)
+        self.user_listbox.pack(side="left", fill="both", expand=True)
+        user_scroll.pack(side="right", fill="y")
+        self.user_listbox.bind("<<ListboxSelect>>", self._on_admin_user_select)
+
+        access = ttk.LabelFrame(user_content, text="Quyền của người đang chọn", padding=10)
+        access.grid(row=0, column=1, sticky="nsew")
+        self.selected_user_label = tk.StringVar(value="Chưa chọn người dùng")
         ttk.Label(
-            user_box,
-            text="Lệnh Telegram: /status · /channels · /recent · /test · /admins. "
-                 "Chỉ Owner mới dùng được /addadmin và /removeadmin. Người được cấp quyền cần nhắn /start trước.",
-            style="Subtle.TLabel", wraplength=1000, justify="left",
-        ).grid(row=6, column=0, columnspan=3, sticky="w", padx=4, pady=8)
-        user_box.columnconfigure(1, weight=1)
-        user_box.rowconfigure(4, weight=1)
+            access, textvariable=self.selected_user_label, wraplength=360,
+            justify="left", font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        self.permission_vars = {}
+        permission_labels = {
+            "recent": "Xem deal gần đây (/recent)",
+            "status": "Xem trạng thái bot (/status)",
+            "channels": "Xem tình trạng kênh (/channels)",
+            "test": "Gửi tin thử (/test)",
+            "admins": "Xem danh sách quyền (/admins)",
+        }
+        for key, label in permission_labels.items():
+            var = tk.BooleanVar(value=False)
+            self.permission_vars[key] = var
+            ttk.Checkbutton(access, text=label, variable=var).pack(anchor="w", pady=3)
+        ttk.Separator(access).pack(fill="x", pady=8)
+        ttk.Button(
+            access, text="Đặt người này làm Owner", command=self._set_owner_from_ui
+        ).pack(fill="x", pady=3)
+        ttk.Button(
+            access, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui
+        ).pack(fill="x", pady=3)
+        ttk.Button(
+            access, text="Lưu quyền từng lệnh", command=self._save_admin_permissions
+        ).pack(fill="x", pady=3)
+        ttk.Button(
+            access, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui
+        ).pack(fill="x", pady=3)
+        ttk.Button(
+            access, text="Làm mới danh sách", command=self._refresh_admin_users
+        ).pack(fill="x", pady=(8, 3))
+        ttk.Label(
+            access,
+            text="Owner luôn có toàn quyền. Người chưa được cấp quyền không thể chạy lệnh quản trị.",
+            style="Subtle.TLabel", wraplength=360, justify="left",
+        ).pack(anchor="w", pady=(8, 0))
         self._refresh_admin_users()
 
         rules = ttk.LabelFrame(rules_tab, text="Quy tắc nhận deal hiện tại", padding=10)
@@ -443,40 +467,110 @@ class CyanDealApp:
         self._ensure_admin_bot()
         return True
 
+    def _selected_admin_user(self):
+        if not hasattr(self, "user_listbox"):
+            return None
+        selected = self.user_listbox.curselection()
+        if not selected or selected[0] >= len(self.user_records):
+            return None
+        return self.user_records[selected[0]]
+
     def _refresh_admin_users(self):
-        if not hasattr(self, "admin_listbox"):
+        if not hasattr(self, "user_listbox"):
             return
-        self.admin_listbox.delete(0, "end")
+        selected_user = self._selected_admin_user()
+        selected_id = selected_user.get("user_id") if selected_user else None
         snapshot = self.admin_store.snapshot()
-        for user_id in snapshot["admin_ids"]:
-            self.admin_listbox.insert("end", user_id)
-        self.owner_id_var.set(snapshot["owner_id"])
+        self.user_records = snapshot["users"]
+        self.user_listbox.delete(0, "end")
+        selected_index = None
+        for index, item in enumerate(self.user_records):
+            user_id = item["user_id"]
+            name = " ".join(x for x in (item.get("first_name", ""), item.get("last_name", "")) if x).strip()
+            name = name or "(Chưa có tên)"
+            username = f"@{item['username']}" if item.get("username") else "(không username)"
+            role = "OWNER" if user_id == snapshot["owner_id"] else (
+                "ADMIN" if user_id in snapshot["admin_ids"] else "Chưa cấp quyền"
+            )
+            self.user_listbox.insert("end", f"{name} · {username}\nID {user_id} · {role}")
+            if user_id == selected_id:
+                selected_index = index
+        if selected_index is None and self.user_records:
+            selected_index = 0
+        if selected_index is not None:
+            self.user_listbox.selection_clear(0, "end")
+            self.user_listbox.selection_set(selected_index)
+            self.user_listbox.see(selected_index)
+            self._on_admin_user_select()
+        else:
+            self.selected_user_label.set("Chưa có người dùng. Hãy nhắn /start với bot rồi bấm Làm mới danh sách.")
+            for var in self.permission_vars.values():
+                var.set(False)
+
+    def _on_admin_user_select(self, _event=None):
+        item = self._selected_admin_user()
+        if not item:
+            return
+        snapshot = self.admin_store.snapshot()
+        user_id = item["user_id"]
+        name = " ".join(x for x in (item.get("first_name", ""), item.get("last_name", "")) if x).strip()
+        username = f"@{item['username']}" if item.get("username") else "không có username"
+        role = "Owner — toàn quyền" if user_id == snapshot["owner_id"] else (
+            "Admin" if user_id in snapshot["admin_ids"] else "Chưa cấp quyền"
+        )
+        self.selected_user_label.set(f"{name or 'Người dùng'}\n{username}\nTelegram ID: {user_id}\n{role}")
+        permissions = item.get("permissions", [])
+        for key, var in self.permission_vars.items():
+            var.set(key in permissions)
 
     def _set_owner_from_ui(self):
+        item = self._selected_admin_user()
+        if not item:
+            messagebox.showinfo("Chọn Owner", "Anh chọn người đã nhắn /start trong danh sách trước nhé.")
+            return
         try:
-            self.admin_store.set_owner_once(self.owner_id_var.get())
+            self.admin_store.set_owner_once(item["user_id"])
             self._refresh_admin_users()
-            self._log(f"Đã thiết lập Owner Telegram User ID {self.admin_store.owner_id}.")
+            self._log(f"Đã thiết lập Owner Telegram User ID {item['user_id']}.")
             self._ensure_admin_bot()
         except Exception as exc:
             messagebox.showerror("Không thiết lập được Owner", str(exc))
 
+    def _selected_permissions(self):
+        return [key for key, var in self.permission_vars.items() if var.get()]
+
     def _add_admin_from_ui(self):
+        item = self._selected_admin_user()
+        if not item:
+            messagebox.showinfo("Chọn người dùng", "Anh chọn một người trong danh sách trước nhé.")
+            return
         try:
-            user_id = self.new_admin_id.get().strip()
-            self.admin_store.add_admin(user_id)
-            self.new_admin_id.set("")
+            user_id = item["user_id"]
+            self.admin_store.add_admin(user_id, self._selected_permissions())
             self._refresh_admin_users()
-            self._log(f"Đã cấp quyền Admin cho Telegram User ID {user_id}.")
+            self._log(f"Đã cấp/cập nhật quyền Admin cho Telegram User ID {user_id}.")
         except Exception as exc:
             messagebox.showerror("Không cấp được quyền", str(exc))
 
-    def _remove_admin_from_ui(self):
-        selected = self.admin_listbox.curselection()
-        if not selected:
-            messagebox.showinfo("Chọn Admin", "Anh chọn một User ID trong danh sách trước nhé.")
+    def _save_admin_permissions(self):
+        item = self._selected_admin_user()
+        if not item:
+            messagebox.showinfo("Chọn Admin", "Anh chọn một Admin trong danh sách trước nhé.")
             return
-        user_id = self.admin_listbox.get(selected[0])
+        try:
+            user_id = item["user_id"]
+            self.admin_store.set_admin_permissions(user_id, self._selected_permissions())
+            self._refresh_admin_users()
+            self._log(f"Đã cập nhật quyền lệnh cho Telegram User ID {user_id}.")
+        except Exception as exc:
+            messagebox.showerror("Không lưu được quyền", str(exc))
+
+    def _remove_admin_from_ui(self):
+        item = self._selected_admin_user()
+        if not item:
+            messagebox.showinfo("Chọn Admin", "Anh chọn một người trong danh sách trước nhé.")
+            return
+        user_id = item["user_id"]
         if not messagebox.askyesno("Thu hồi quyền", f"Thu hồi quyền Admin của {user_id}?"):
             return
         try:
@@ -485,68 +579,6 @@ class CyanDealApp:
             self._log(f"Đã thu hồi quyền Admin của Telegram User ID {user_id}.")
         except Exception as exc:
             messagebox.showerror("Không thu hồi được", str(exc))
-
-    def _admin_status_snapshot(self):
-        diagnostic = self.watcher.get_diagnostics() or {}
-        return {
-            "running": self.running,
-            "channels_ok": diagnostic.get("channels_ok", 0),
-            "channels_total": diagnostic.get("channels_total", len(self._enabled_sources())),
-            "new_posts": diagnostic.get("new_posts", 0),
-            "sent": diagnostic.get("sent", 0),
-            "duplicates": diagnostic.get("duplicates", 0),
-            "checked_at": diagnostic.get("checked_at", "chưa có dữ liệu"),
-        }
-
-    def _admin_channels_snapshot(self):
-        diagnostic = self.watcher.get_diagnostics() or {}
-        health = {item.get("username"): item for item in diagnostic.get("channels", [])}
-        result = []
-        for item in list(self.channel_config):
-            current = dict(item)
-            current.update({k: v for k, v in health.get(item["username"], {}).items()
-                            if k in ("ok", "error")})
-            result.append(current)
-        return result
-
-    def _admin_test_destinations(self):
-        token = str(self.cfg.get("bot_token", "") or "")
-        main_chat = str(self.cfg.get("chat_id", "") or "").strip()
-        error_chat = str(self.cfg.get("error_chat_id", "") or "").strip()
-        if not token or not main_chat:
-            raise RuntimeError("Chưa cấu hình Bot Token và Chat ID nhóm chính trong EXE.")
-        sent_to = []
-        send_message(token, main_chat, "🧪 CyanDeal: tin thử kiểm tra kênh thông báo chính.")
-        sent_to.append("nhóm chính")
-        if error_chat and error_chat != main_chat:
-            send_message(token, error_chat, "🧪 CyanDeal: tin thử kiểm tra kênh thông báo lỗi giá.")
-            sent_to.append("nhóm lỗi giá")
-        return sent_to
-
-    def _ensure_admin_bot(self):
-        token = self.token.get().strip()
-        if not token:
-            return
-        if (self.admin_thread and self.admin_thread.is_alive()
-                and self.admin_bot and self.admin_bot.token == token):
-            return
-        self.admin_stop_event.set()
-        self.admin_stop_event = threading.Event()
-        self.admin_bot = TelegramAdminBot(
-            token=token,
-            store=self.admin_store,
-            state_path=DATA_DIR / "telegram_admin_bot_state.json",
-            history_provider=self.watcher.get_recent_alerts,
-            status_provider=self._admin_status_snapshot,
-            channels_provider=self._admin_channels_snapshot,
-            test_provider=self._admin_test_destinations,
-            log=lambda message: self._post(self._log, message),
-        )
-        self.admin_thread = threading.Thread(
-            target=self.admin_bot.run, args=(self.admin_stop_event,), daemon=True
-        )
-        self.admin_thread.start()
-        self._log("Đã bật bộ nhận lệnh Owner/Admin Telegram.")
 
     def _enabled_sources(self):
         return tuple(ChannelSource(x["username"], x["label"]) for x in self.channel_config if x.get("enabled"))
