@@ -267,3 +267,60 @@ def send_photo(
             "Telegram không tải được ảnh qua URL và CyanDeal cũng không thể "
             f"tải ảnh lên trực tiếp. Lỗi URL: {first_error}. Lỗi tải lên: {upload_error}"
         ) from upload_error
+
+
+
+def send_rich_alert(
+    token: str,
+    chat_id: str | int,
+    summary: str,
+    details: str,
+    photo_url: str = "",
+    keyboard: list[list[dict]] | None = None,
+    timeout: int = 30,
+) -> dict:
+    """Send a Rich Message with an inline expandable details block."""
+    import html
+
+    token = str(token).strip()
+    chat_id = str(chat_id).strip()
+    if not token or not chat_id:
+        raise ValueError("Telegram Bot Token hoặc Chat ID đang bị trống.")
+
+    summary_text = html.escape(str(summary))
+    detail_text = html.escape(str(details))
+    markdown = (
+        ("![Ảnh sản phẩm](tg://photo?id=deal_photo)\n\n" if photo_url else "")
+        + summary_text
+        + "\n\n<details><summary>📖 Xem thêm</summary>\n\n"
+        + detail_text
+        + "\n\n</details>"
+    )
+    rich_message = {"markdown": markdown}
+    if photo_url:
+        parsed = urllib.parse.urlparse(str(photo_url).strip())
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("URL ảnh sản phẩm không hợp lệ.")
+        rich_message["media"] = [{
+            "id": "deal_photo",
+            "media": {"type": "photo", "media": str(photo_url).strip()},
+        }]
+
+    payload = {
+        "chat_id": chat_id,
+        "rich_message": json.dumps(rich_message, ensure_ascii=False),
+    }
+    if keyboard:
+        payload["reply_markup"] = json.dumps(
+            {"inline_keyboard": keyboard}, ensure_ascii=False
+        )
+    request = urllib.request.Request(
+        f"{TELEGRAM_API}/bot{token}/sendRichMessage",
+        data=urllib.parse.urlencode(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "CyanDeal-Scanner/2.0",
+        },
+        method="POST",
+    )
+    return _telegram_api_result(request, timeout)
