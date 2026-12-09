@@ -170,14 +170,19 @@ class TelegramAdminBotTests(unittest.TestCase):
             ])
 
 
-    def test_buy_callback_replaces_single_button_with_labeled_link_choices(self):
+    def test_buy_callback_sends_one_message_with_description_and_all_links(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
             links = [
                 "https://www.lazada.vn/products/item-a",
                 "https://shopee.vn/item-b",
             ]
-            bot = self._bot(store, purchase_links=lambda key: links)
+            description = "Bàn phím cơ giảm giá.\\nThông tin và điều kiện áp dụng."
+            bot = self._bot(
+                store,
+                purchase_links=lambda key: links,
+                expanded=lambda key: description,
+            )
             bot._answer_callback = Mock()
             bot._api = Mock(return_value={"ok": True})
             message = {"message_id": 44, "chat": {"id": -100123}}
@@ -188,15 +193,16 @@ class TelegramAdminBotTests(unittest.TestCase):
                 "data": "buy:abc123",
             })
             bot._answer_callback.assert_called_once_with(
-                "callback-buy", "Chọn link sản phẩm muốn mở."
+                "callback-buy", "Đã gửi mô tả và toàn bộ link sản phẩm."
             )
             args = bot._api.call_args
-            self.assertEqual(args.args[0], "editMessageReplyMarkup")
-            keyboard = args.args[1]["reply_markup"]["inline_keyboard"]
-            self.assertEqual(len(keyboard), 2)
-            self.assertIn("lazada.vn", keyboard[0][0]["text"])
-            self.assertEqual(keyboard[0][0]["url"], links[0])
-            self.assertEqual(keyboard[1][0]["url"], links[1])
+            self.assertEqual(args.args[0], "sendMessage")
+            self.assertEqual(args.args[1]["chat_id"], "-100123")
+            sent_text = args.args[1]["text"]
+            self.assertIn(description, sent_text)
+            self.assertIn(links[0], sent_text)
+            self.assertIn(links[1], sent_text)
+            self.assertNotIn("inline_keyboard", args.args[1])
 
 
 if __name__ == "__main__":
