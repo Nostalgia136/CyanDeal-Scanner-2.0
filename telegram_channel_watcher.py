@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import unicodedata
 
-from telegram_sender import send_message, send_photo
+from telegram_sender import send_message, send_photo, send_rich_alert
 
 
 CHANNEL_USERNAME = "cuongtruewireless"
@@ -46,6 +46,9 @@ CHANNEL_SOURCES = (
 )
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_BACKFILL_PAGES = 25
+_PREVIEW_REQUEST_LOCK = threading.Lock()
+_PREVIEW_NEXT_REQUEST_AT = 0.0
+_PREVIEW_MIN_INTERVAL_SECONDS = 1.1
 PRODUCT_HOSTS = (
     "lazada.vn", "shopee.vn", "tiki.vn", "sendo.vn",
     "tiktok.com", "dienmayxanh.com", "thegioididong.com",
@@ -670,12 +673,55 @@ class TelegramChannelWatcher:
             },
             method="GET",
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.fetch_timeout) as response:
-                raw = response.read(MAX_PAGE_BYTES + 1)
-                content_type = response.headers.get("Content-Type", "")
-        except Exception as exc:
-            raise RuntimeError(f"Không tải được trang công khai Telegram: {exc}") from exc
+        # Telegram public previews apply flood control to bursts of page requests.
+        # Serialize preview requests, space them out, and honor the server's retry_after.
+        global _PREVIEW_NEXT_REQUEST_AT
+        raw = None
+        content_type = ""
+        last_error = None
+        for attempt in range(3):
+            with _PREVIEW_REQUEST_LOCK:
+                wait = max(0.0, _PREVIEW_NEXT_REQUEST_AT - time.monotonic())
+                if wait:
+                    time.sleep(wait)
+                try:
+                    with urllib.request.urlopen(request, timeout=self.fetch_timeout) as response:
+                        raw = response.read(MAX_PAGE_BYTES + 1)
+                        content_type = response.headers.get("Content-Type", "")
+                    _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + _PREVIEW_MIN_INTERVAL_SECONDS
+                    last_error = None
+                    break
+                except urllib.error.HTTPError as exc:
+                    detail = exc.read().decode("utf-8", errors="replace")
+                    if exc.code == 429 and attempt < 2:
+                        retry_after = 0
+                        try:
+                            body = json.loads(detail)
+                            retry_after = int((body.get("parameters") or {}).get("retry_after") or 0)
+                        except (ValueError, TypeError, json.JSONDecodeError):
+                            pass
+                        if not retry_after:
+                            header_wait = exc.headers.get("Retry-After", "0") if exc.headers else "0"
+                            try:
+                                retry_after = int(header_wait)
+                            except (TypeError, ValueError):
+                                retry_after = 0
+                        if not retry_after:
+                            match = re.search(r"retry\\s+after\\s+(\\d+)", detail, re.IGNORECASE)
+                            retry_after = int(match.group(1)) if match else 10
+                        _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + max(1, retry_after) + 1
+                        last_error = RuntimeError(
+                            f"Telegram giới hạn truy cập kênh (HTTP 429); sẽ thử lại sau {retry_after}s."
+                        )
+                        continue
+                    last_error = RuntimeError(f"Telegram HTTP Error {exc.code}: {detail}")
+                    break
+                except Exception as exc:
+                    _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + _PREVIEW_MIN_INTERVAL_SECONDS
+                    last_error = exc
+                    break
+        if last_error is not None or raw is None:
+            raise RuntimeError(f"Không tải được trang công khai Telegram: {last_error}") from last_error
         if len(raw) > MAX_PAGE_BYTES:
             raise RuntimeError("Trang Telegram vượt giới hạn dung lượng an toàn.")
         charset = "utf-8"
@@ -1093,30 +1139,59 @@ class TelegramChannelWatcher:
         elif original_link:
             keyboard.append([{"text": "📖 Xem thêm", "url": original_link}])
 
-        if photo_url:
-            try:
-                send_photo(
-                    token, destination_chat_id, photo_url, compact_message,
-                    keyboard=keyboard,
-                )
-                if diagnostics is not None:
-                    diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
-                return True
-            except Exception as exc:
-                if diagnostics is not None:
-                    diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
-                    diagnostics.setdefault("image_warnings", []).append(
-                        f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
-                    )
-        else:
-            if diagnostics is not None:
+        # Prefer Telegram Rich Messages: the details block expands inline like
+        # Facebook's "Xem thêm", without a separate callback button.
+        purchase_keyboard = [
+            row for row in keyboard
+            if row and all(not str(button.get("callback_data", "")).startswith("more:")
+                           for button in row)
+        ]
+        try:
+            send_rich_alert(
+                token, destination_chat_id, compact_message, expanded_text,
+                photo_url=photo_url, keyboard=purchase_keyboard,
+            )
+            if photo_url and diagnostics is not None:
+                diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
+            elif not photo_url and diagnostics is not None:
                 diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
-                diagnostics.setdefault("image_warnings", []).append(
-                    f"@{post.channel_username}/{post.post_id}: không tìm thấy URL ảnh công khai"
-                )
-
-        send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
-        return True
+            return True
+        except Exception as rich_error:
+            # Only fall back when Telegram explicitly rejects the new Rich Message
+            # request. A timeout has an unknown delivery result; retrying as a
+            # second message could create duplicate deal alerts.
+            error_text = str(rich_error)
+            explicit_rejection = (
+                "Telegram HTTP Error 400" in error_text
+                or "Telegram HTTP Error 404" in error_text
+                or "Telegram HTTP 400" in error_text
+                or "Telegram HTTP 404" in error_text
+            )
+            if not explicit_rejection:
+                raise
+            if photo_url:
+                try:
+                    send_photo(
+                        token, destination_chat_id, photo_url, compact_message,
+                        keyboard=keyboard,
+                    )
+                    if diagnostics is not None:
+                        diagnostics["images_sent"] = diagnostics.get("images_sent", 0) + 1
+                    return True
+                except Exception as exc:
+                    if diagnostics is not None:
+                        diagnostics["image_send_failures"] = diagnostics.get("image_send_failures", 0) + 1
+                        diagnostics.setdefault("image_warnings", []).append(
+                            f"@{post.channel_username}/{post.post_id}: Telegram không nhận ảnh ({exc})"
+                        )
+            else:
+                if diagnostics is not None:
+                    diagnostics["images_missing"] = diagnostics.get("images_missing", 0) + 1
+                    diagnostics.setdefault("image_warnings", []).append(
+                        f"@{post.channel_username}/{post.post_id}: không tìm thấy URL ảnh công khai"
+                    )
+            send_message(token, destination_chat_id, compact_message, keyboard=keyboard)
+            return True
 
     def _poll_channel(
         self,
