@@ -125,7 +125,7 @@ class CyanDealApp:
             action_row, text="Khởi động", command=self.toggle_scan,
             font=("Segoe UI", 14, "bold"), fg="white", bg="#dc4c4c",
             activeforeground="white", activebackground="#c83d3d",
-            relief="flat", bd=0, width=13, height=1, padx=8, pady=4, cursor="hand2",
+            relief="flat", bd=0, width=13, height=1, padx=12, pady=6, cursor="hand2",
         )
         self.scan_button.pack(side="left", padx=(0, 8))
         self.check_button = ttk.Button(
