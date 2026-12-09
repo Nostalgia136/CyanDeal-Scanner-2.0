@@ -290,7 +290,7 @@ def send_rich_alert(
     summary_html = html.escape(str(summary)).replace("\n", "<br>")
     details_html = html.escape(str(details)).replace("\n", "<br>")
     html_content = (
-        (f'<img src="tg://photo?id=deal_photo"/>\\n' if photo_url else "")
+        (f'<img src="tg://photo?id=deal_photo"/>' if photo_url else "")
         + f"<p>{summary_html}</p>"
         + "<details><summary>📖 Xem thêm</summary>"
         + f"<p>{details_html}</p>"
