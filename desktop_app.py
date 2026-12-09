@@ -1091,7 +1091,7 @@ class CyanDealApp:
                     diagnostic = self.watcher.get_diagnostics()
                     self._post(self._update_diagnostics, diagnostic)
                     if first_poll and result.get("baseline"):
-                        self._post(self._log, "Đã ghi nhận mốc mới nhất của 7 kênh; bài cũ được bỏ qua.")
+                        self._post(self._log, f"Đã ghi nhận mốc mới nhất của {result.get('channels_total', 0)} kênh đang bật; bài cũ được bỏ qua.")
                     first_poll = False
                     if result.get("new_posts") or result.get("sent") or result.get("duplicates"):
                         self._post(
