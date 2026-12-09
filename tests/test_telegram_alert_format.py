@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
 from telegram_sender import send_photo
@@ -41,7 +42,7 @@ class TelegramKeyboardTests(unittest.TestCase):
             part.split("=", 1)
             for part in open_url.call_args.args[0].data.decode().split("&")
         )
-        markup = json.loads(__import__("urllib.parse").parse.unquote_plus(payload["reply_markup"]))
+        markup = json.loads(urllib.parse.unquote_plus(payload["reply_markup"]))
         self.assertEqual(len(markup["inline_keyboard"]), 3)
         self.assertEqual(markup["inline_keyboard"][2][0]["callback_data"], "more:abc123")
 
