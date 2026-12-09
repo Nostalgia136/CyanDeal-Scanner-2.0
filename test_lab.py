@@ -129,26 +129,26 @@ def build_preview(scenario: str) -> dict:
 
     if not sent or not captured:
         raise RuntimeError("Không dựng được thông báo bằng bộ xử lý CyanDeal.")
-    captured["expanded"] = dry_watcher.expanded_text
+    captured["full_message"] = captured["compact"]
 
     keyboard = captured["keyboard"]
     buy_buttons = [
         button for row in keyboard for button in row
         if button.get("text") == "🛒 MUA NGAY"
     ]
-    expanded = captured["expanded"]
+    full_message = captured["full_message"]
     return {
         "name": SCENARIO_LABELS[scenario],
         "kind": kind,
         "title": post.text.splitlines()[0],
         "compact": captured["compact"],
-        "expanded": expanded,
+        "full_message": full_message,
         "photo_url": captured["photo_url"],
         "keyboard": keyboard,
         "buy_button_count": len(buy_buttons),
         "buy_button": buy_buttons[0] if buy_buttons else None,
         "links": list(post.links),
-        "expanded_truncated": len(expanded) >= 3900,
+        "message_truncated": len(full_message) > 4096,
     }
 
 
@@ -231,12 +231,6 @@ class TestLab(tk.Tk):
             justify="left", anchor="w", wraplength=900,
         )
         self.body.pack(fill="x", anchor="w")
-        self.more_button = tk.Button(
-            self.card, text="⌄  📖 Xem thêm", command=self.toggle_expanded,
-            bg="#26354e", fg="#dbeafe", activebackground="#334766",
-            activeforeground="white", relief="flat", padx=12, pady=7,
-        )
-        self.more_button.pack(anchor="w", pady=(14, 8))
         self.source_label = tk.Label(
             self.card, text="🧪 Tin kiểm thử nội bộ — không có bài đăng gốc",
             bg="#172033", fg="#93c5fd", font=("Segoe UI", 9), anchor="w",
@@ -261,7 +255,6 @@ class TestLab(tk.Tk):
         return self.scenario.get().split(" — ", 1)[0]
 
     def _select(self, _event=None):
-        self.expanded = False
         self.render()
 
     def _write_output(self, value):
@@ -279,24 +272,11 @@ class TestLab(tk.Tk):
 
         self.current = data
         self.title_label.configure(text=data["title"])
-        detail_line = next(
-            (line for line in data["expanded"].splitlines()
-             if line.startswith(("🚨 Nhóm lỗi giá", "🎟️ Deal giảm", "🔥 Deal công nghệ"))),
-            "🔥 Deal công nghệ",
+        self.title_label.configure(text=data["title"])
+        self.label_label.configure(
+            text="🚨 Nhóm lỗi giá" if data["kind"] == "error" else "🔥 Deal công nghệ"
         )
-        self.label_label.configure(text=detail_line)
-        description_lines = data["expanded"].splitlines()
-        if len(description_lines) > 1 and description_lines[1] == detail_line:
-            description_lines = description_lines[:1] + description_lines[2:]
-        description = "\n".join(description_lines)
-        if self.expanded:
-            self.body.configure(text=description)
-        else:
-            compact_lines = data["compact"].splitlines()
-            # Hide title and classification because both are already displayed above.
-            body_lines = compact_lines[2:]
-            self.body.configure(text="\n".join(body_lines))
-        self.more_button.configure(text="⌃  Thu gọn" if self.expanded else "⌄  📖 Xem thêm")
+        self.body.configure(text=data["full_message"])
         self.image_slot.configure(
             text=("ẢNH SẢN PHẨM: " + data["photo_url"]) if data["photo_url"]
             else "Không có ảnh sản phẩm trong bài kiểm thử"
@@ -304,16 +284,15 @@ class TestLab(tk.Tk):
         status = (
             f"Đã dựng bằng logic thật · {data['buy_button_count']} nút MUA NGAY · Không gửi Telegram"
         )
-        if data["expanded_truncated"]:
-            status += " · CẢNH BÁO: nội dung dài đang chạm giới hạn cắt 3.900 ký tự"
+        if data["message_truncated"]:
+            status += " · CẢNH BÁO: nội dung vượt giới hạn tin nhắn Telegram"
         self.status.configure(
             text=status,
-            foreground="#b45309" if data["expanded_truncated"] else "#15803d",
+            foreground="#b45309" if data["message_truncated"] else "#15803d",
         )
         self._write_output(
-            "TIN RÚT GỌN:\n" + data["compact"] +
-            "\n\nTIN MỞ RỘNG:\n" + data["expanded"] +
-            "\n\nNÚT MUA NGAY: " + str(data["buy_button"]) +
+            "TOÀN BỘ TIN NHẮN:\n" + data["full_message"] +
+            "\n\nCÁC NÚT MUA NGAY (mỗi nút mở trực tiếp một link): " + str(data["keyboard"]) +
             "\n\nLINK SẢN PHẨM:\n" + "\n".join(data["links"])
         )
 
@@ -336,15 +315,11 @@ class TestLab(tk.Tk):
             "• Test Lab chỉ xem trước nội dung cảnh báo; không đọc cấu hình kênh thật."
         )
 
-    def toggle_expanded(self):
-        self.expanded = not self.expanded
-        self.render()
-
     def show_purchase(self):
         data = self.current
         self._write_output(
             "MÔ PHỎNG KHI BẤM MUA NGAY (không gửi Telegram):\n" +
-            data["expanded"] + "\n\n" +
+            data["full_message"] + "\n\n" +
             "\n".join(f"{i}. {url}" for i, url in enumerate(data["links"], 1))
         )
 
