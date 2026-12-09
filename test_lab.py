@@ -97,24 +97,17 @@ def build_preview(scenario: str) -> dict:
     if kind == "none":
         kind = "deal"
 
-    captured = {"chunks": []}
+    captured = {"chunks": [], "photos": []}
     dry_watcher = _DryRunWatcher()
 
     def capture_photo(_token, _chat_id, photo_url, caption, keyboard=None):
-        captured.update({
-            "compact": caption,
-            "photo_url": photo_url,
-            "keyboard": keyboard or [],
-        })
+        captured["photos"].append({"photo_url": photo_url, "caption": caption})
+        captured["photo_url"] = photo_url
         return {"ok": True, "dry_run": True}
 
     def capture_text(_token, _chat_id, message, keyboard=None):
         captured["chunks"].append(message)
-        captured.update({
-            "compact": message,
-            "photo_url": "",
-            "keyboard": keyboard or [],
-        })
+        captured["compact"] = message
         return {"ok": True, "dry_run": True}
 
     with (patch.object(watcher_module, "send_photo", side_effect=capture_photo),
@@ -132,11 +125,8 @@ def build_preview(scenario: str) -> dict:
         raise RuntimeError("Không dựng được thông báo bằng bộ xử lý CyanDeal.")
     captured["full_message"] = "\n".join(captured["chunks"])
 
-    keyboard = captured["keyboard"]
-    buy_buttons = [
-        button for row in keyboard for button in row
-        if button.get("text", "").startswith("🛒 MUA NGAY")
-    ]
+    keyboard = []
+    buy_buttons = []
     full_message = captured["full_message"]
     return {
         "name": SCENARIO_LABELS[scenario],
@@ -144,7 +134,8 @@ def build_preview(scenario: str) -> dict:
         "title": post.text.splitlines()[0],
         "compact": captured["compact"],
         "full_message": full_message,
-        "photo_url": captured["photo_url"],
+        "photo_url": captured.get("photo_url", ""),
+        "photos": captured["photos"],
         "keyboard": keyboard,
         "buy_button_count": len(buy_buttons),
         "buy_button": buy_buttons[0] if buy_buttons else None,
@@ -282,8 +273,8 @@ class TestLab(tk.Tk):
             text="TIN NHẮN VĂN BẢN ĐẦY ĐỦ · Không dùng nút mở rộng"
         )
         status = (
-            f"Đã dựng bằng logic thật · {data['buy_button_count']} nút MUA NGAY · "
-            f"{data['message_parts']} phần tin · Không gửi Telegram"
+            f"Đã dựng bằng logic thật · {len(data['photos'])} ảnh · "
+            f"{data['message_parts']} phần nội dung · Không gửi Telegram"
         )
         if data["message_truncated"]:
             status += " · CẢNH BÁO: nội dung vượt giới hạn tin nhắn Telegram"
@@ -292,8 +283,7 @@ class TestLab(tk.Tk):
             foreground="#b45309" if data["message_truncated"] else "#15803d",
         )
         self._write_output(
-            "TOÀN BỘ TIN NHẮN:\n" + data["full_message"] +
-            "\n\nCÁC NÚT MUA NGAY (mỗi nút mở trực tiếp một link): " + str(data["keyboard"]) +
+            "TOÀN BỘ TIN GỐC + LINK NGUỒN:\n" + data["full_message"] +
             "\n\nLINK SẢN PHẨM:\n" + "\n".join(data["links"])
         )
 
