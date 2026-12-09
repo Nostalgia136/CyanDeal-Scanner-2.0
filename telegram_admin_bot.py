@@ -165,12 +165,15 @@ class AdminUserStore:
                 return "admin"
         return ""
 
-    def is_allowed(self, user_id: str, command: str) -> bool:
+    def permissions_for(self, user_id: str) -> list[str]:
         if self.role(user_id) == "owner":
-            return True
+            return list(COMMAND_PERMISSIONS)
         with self._lock:
-            user = self.users.get(str(user_id).strip(), {})
-            return str(user_id).strip() in self.admin_ids and command in user.get("permissions", [])
+            return list(self.users.get(str(user_id).strip(), {}).get("permissions", []))
+
+    def is_allowed(self, user_id: str, command: str) -> bool:
+        return command in self.permissions_for(user_id)
+
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -273,19 +276,26 @@ class TelegramAdminBot:
         self._registered_commands = True
 
     @staticmethod
-    def _help_text(role: str) -> str:
-        common = (
-            "🤖 CyanDeal — lệnh vận hành\n"
-            "/status — tình trạng theo dõi\n"
-            "/channels — danh sách và tình trạng kênh nguồn\n"
-            "/recent — deal trong 20 phút gần nhất\n"
-            "/recent 10|20|25|60 — chọn khoảng thời gian\n"
-            "/test — gửi tin thử đến nhóm thông báo\n"
-            "/admins — xem Owner/Admin"
-        )
+    def _help_text(role: str, permissions=None) -> str:
+        descriptions = {
+            "status": "/status — tình trạng bot",
+            "channels": "/channels — tình trạng các kênh nguồn",
+            "recent": "/recent — deal đã gửi gần đây; thêm 10, 20, 25 hoặc 60 để chọn khoảng thời gian",
+            "test": "/test — gửi tin thử đến nhóm thông báo",
+            "admins": "/admins — xem Owner/Admin",
+        }
+        allowed = list(COMMAND_PERMISSIONS) if role == "owner" else list(permissions or [])
+        lines = ["🤖 CyanDeal — lệnh anh/chị được cấp quyền"]
+        lines.extend(descriptions[name] for name in COMMAND_PERMISSIONS if name in allowed)
         if role == "owner":
-            common += "\n/addadmin <User ID> — cấp Admin\n/removeadmin <User ID> — thu hồi Admin"
-        return common + "\n\nMỗi trang /recent hiển thị tối đa 10 deal."
+            lines.extend([
+                "/addadmin <Telegram User ID> — cấp quyền Admin",
+                "/removeadmin <Telegram User ID> — thu hồi quyền Admin",
+            ])
+        if not allowed and role != "owner":
+            lines.append("Chưa được cấp quyền chạy lệnh vận hành.")
+        lines.append("Mỗi trang /recent hiển thị tối đa 10 deal.")
+        return "\n".join(lines)
 
     def _recent_page(self, chat_id: str, window: int, page: int, message_id=None):
         records = self.history_provider(window)
@@ -338,27 +348,14 @@ class TelegramAdminBot:
             role_text = {"owner": "Owner — toàn quyền", "admin": "Admin — quyền vận hành"}.get(role, "Chưa được cấp quyền quản trị")
             self._send(chat_id,
                 f"🤖 CyanDeal đã kết nối.\nTelegram User ID: {user_id}\nQuyền hiện tại: {role_text}\n\n"
-                + (self._help_text(role) if role else "Bạn đã được ghi nhận trong danh sách người dùng. Owner sẽ thấy tên, username và Telegram ID của bạn trong tab Quản lý người dùng để cấp quyền."))
+                + (self._help_text(role, self.store.permissions_for(user_id)) if role else "Bạn đã được ghi nhận trong danh sách người dùng. Owner sẽ thấy tên, username và Telegram ID của bạn trong tab Quản lý người dùng để cấp quyền."))
             return
         role = self.store.role(user_id)
         if not role:
             self._send(chat_id, "🔒 Tài khoản này chưa được Owner cấp quyền quản trị.")
             return
         if command in ("/help", "/commands"):
-            if role == "owner":
-                self._send(chat_id, self._help_text(role))
-            else:
-                allowed = [name for name in COMMAND_PERMISSIONS if self.store.is_allowed(user_id, name)]
-                lines = ["🤖 CyanDeal — các lệnh anh/chị được cấp quyền"]
-                descriptions = {
-                    "status": "/status — tình trạng bot",
-                    "channels": "/channels — tình trạng các kênh",
-                    "recent": "/recent — deal đã gửi gần đây",
-                    "test": "/test — gửi tin thử",
-                    "admins": "/admins — danh sách quyền",
-                }
-                lines.extend(descriptions[name] for name in allowed)
-                self._send(chat_id, "\n".join(lines) if allowed else "Tài khoản chưa được cấp quyền chạy lệnh vận hành.")
+            self._send(chat_id, self._help_text(role, self.store.permissions_for(user_id)))
         elif command == "/status":
             if not self.store.is_allowed(user_id, "status"):
                 self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /status.")
