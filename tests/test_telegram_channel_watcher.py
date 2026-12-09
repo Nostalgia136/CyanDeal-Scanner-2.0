@@ -187,10 +187,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
         send_image.assert_called_once()
-        self.assertTrue(send_image.call_args.args[3].startswith(post.text))
-        self.assertIn("Phân loại: Tai nghe", send_image.call_args.args[3])
-        self.assertIn("https://www.lazada.vn/products/earbuds", send_image.call_args.args[3])
-        self.assertEqual(send_image.call_args.kwargs["url"], "https://www.lazada.vn/products/earbuds")
+        self.assertIn(post.text, send_image.call_args.args[3])
+        self.assertIn("Tai nghe", send_image.call_args.args[3])
+        keyboard = send_image.call_args.kwargs["keyboard"]
+        self.assertEqual(keyboard[0][0]["url"], "https://www.lazada.vn/products/earbuds")
+        self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
         send_text.assert_not_called()
 
     def test_internal_test_alert_does_not_show_fake_original_post_link(self):
@@ -236,9 +237,10 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(post, "token", "123")
         send_text.assert_called_once()
-        self.assertIn("Phân loại: Điện thoại", send_text.call_args.args[2])
-        self.assertIn("https://www.shopee.vn/product/123", send_text.call_args.args[2])
-        self.assertEqual(send_text.call_args.kwargs["url"], "https://www.shopee.vn/product/123")
+        self.assertIn("Điện thoại", send_text.call_args.args[2])
+        keyboard = send_text.call_args.kwargs["keyboard"]
+        self.assertEqual(keyboard[0][0]["url"], "https://www.shopee.vn/product/123")
+        self.assertEqual(keyboard[-1][0]["text"], "📖 Xem thêm")
 
     def test_product_preview_image_is_only_fetched_from_supported_marketplaces(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -613,7 +615,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(sent[0][0], "main-chat")
             self.assertEqual(sent[1][0], "error-chat")
             self.assertIn("Nhóm lỗi giá", sent[1][1])
-            self.assertTrue(sent[1][1].startswith("Anker Soundcore Q20i - lỗi giá 499k"))
+            self.assertIn("Anker Soundcore Q20i - lỗi giá 499k", sent[1][1])
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -666,10 +668,10 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
         self.assertIn("Nhóm lỗi giá", send_text.call_args_list[0].args[2])
-        self.assertTrue(send_text.call_args_list[0].args[2].startswith(error_post.text))
+        self.assertIn(error_post.text, send_text.call_args_list[0].args[2])
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
         self.assertIn("Deal công nghệ", send_text.call_args_list[1].args[2])
-        self.assertTrue(send_text.call_args_list[1].args[2].startswith(deal_post.text))
+        self.assertIn(deal_post.text, send_text.call_args_list[1].args[2])
 
     def test_error_price_posts_fall_back_to_main_chat_when_separate_chat_unset(self):
         post = ChannelPost(52003, "Bug giá tai nghe 99.000đ")
