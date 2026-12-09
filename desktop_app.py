@@ -77,6 +77,85 @@ class CyanDealApp:
         except tk.TclError:
             return
 
+    def _ensure_admin_bot(self):
+        """Start the Telegram command bot once a valid bot token is configured."""
+        token = self.token.get().strip()
+        if not token:
+            return
+        if self.admin_thread and self.admin_thread.is_alive():
+            return
+
+        self.admin_stop_event.clear()
+
+        def recent_alerts(window):
+            try:
+                state = self.watcher._load_state()
+                cutoff = time.time() - int(window) * 60
+                records = state.get("recent_alerts", [])
+                return [
+                    item for item in records
+                    if isinstance(item, dict)
+                    and float(item.get("timestamp", 0) or 0) >= cutoff
+                ][-200:]
+            except Exception as exc:
+                self._post(self._log, f"Không đọc được lịch sử deal cho lệnh /recent: {exc}")
+                return []
+
+        def status_info():
+            diagnostic = self.watcher.get_diagnostics() or {}
+            return {
+                "running": self.running,
+                "channels_ok": diagnostic.get("channels_ok", 0),
+                "channels_total": diagnostic.get("channels_total", len(self._enabled_sources())),
+                "new_posts": diagnostic.get("new_posts", 0),
+                "sent": diagnostic.get("sent", 0),
+                "duplicates": diagnostic.get("duplicates", 0),
+                "checked_at": diagnostic.get("checked_at", "chưa có dữ liệu"),
+            }
+
+        def channel_info():
+            diagnostic = self.watcher.get_diagnostics() or {}
+            health = {
+                item.get("username"): item
+                for item in diagnostic.get("channels", [])
+                if isinstance(item, dict)
+            }
+            return [
+                {
+                    **item,
+                    "ok": health.get(item.get("username"), {}).get("ok", False),
+                    "error": health.get(item.get("username"), {}).get("error", ""),
+                }
+                for item in self.channel_config
+            ]
+
+        def send_test():
+            chat_id = self.chat.get().strip()
+            if not chat_id:
+                raise RuntimeError("Chưa cấu hình Chat ID nhóm chính trong ứng dụng.")
+            send_message(token, chat_id, "✅ CyanDeal: lệnh kiểm tra từ bot quản trị hoạt động.")
+            return ["nhóm chính"]
+
+        self.admin_bot = TelegramAdminBot(
+            token=token,
+            store=self.admin_store,
+            state_path=DATA_DIR / "telegram_admin_bot_state.json",
+            history_provider=recent_alerts,
+            status_provider=status_info,
+            channels_provider=channel_info,
+            test_provider=send_test,
+            expanded_provider=self.watcher.get_expanded_notification,
+            log=lambda message: self._post(self._log, message),
+        )
+        self.admin_thread = threading.Thread(
+            target=self.admin_bot.run,
+            args=(self.admin_stop_event,),
+            name="CyanDealTelegramAdminBot",
+            daemon=True,
+        )
+        self.admin_thread.start()
+        self._log("Đã khởi động bot lệnh quản trị Telegram.")
+
     def _build(self):
         # Compact tabbed layout: keep the dashboard short and move secondary
         # configuration and diagnostics out of the main view.
