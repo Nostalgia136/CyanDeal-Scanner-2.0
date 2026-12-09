@@ -747,5 +747,42 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Chưa có kênh"):
                 watcher.poll("token", "123")
 
+
+    def test_rich_message_fallback_preserves_full_description(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(
+                Path(folder) / "state.json", channels=(CHANNEL_SOURCES[0],)
+            )
+            long_description = (
+                "Deal tai nghe Anker. " + ("Mô tả chi tiết và điều kiện áp dụng. " * 20)
+            )
+            post = ChannelPost(
+                90001,
+                long_description,
+                "https://cdn.example/product.jpg",
+                ["https://shopee.vn/product-example"],
+                channel_username="cuongtruewireless",
+                channel_label="Cuồng True Wireless",
+            )
+            with patch(
+                "telegram_channel_watcher.send_rich_alert",
+                side_effect=RuntimeError("Telegram HTTP Error 400: unsupported"),
+            ), patch(
+                "telegram_channel_watcher.send_photo", return_value={"ok": True}
+            ) as send_photo, patch(
+                "telegram_channel_watcher.send_message", return_value={"ok": True}
+            ) as send_text:
+                result = watcher._relay_post(
+                    post, "token", "123", watcher=watcher, kind="deal"
+                )
+
+            self.assertTrue(result)
+            send_photo.assert_called_once()
+            send_text.assert_called_once()
+            sent_description = send_text.call_args.args[2]
+            self.assertIn(long_description, sent_description)
+            self.assertIn("Link từng sản phẩm", sent_description)
+            self.assertIn(post.url, sent_description)
+
 if __name__ == "__main__":
     unittest.main()
