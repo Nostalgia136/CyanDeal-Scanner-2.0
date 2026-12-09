@@ -14,35 +14,61 @@ import urllib.request
 USER_ID_RE = re.compile(r"^[0-9]{1,20}$")
 RECENT_WINDOWS = {10, 20, 25, 60}
 PAGE_SIZE = 10
+COMMAND_PERMISSIONS = ("status", "channels", "recent", "test", "admins")
 
 
 class AdminUserStore:
-    """Persistent, local Owner/Admin registry. The Owner cannot be demoted by bot commands."""
+    """Persistent registry of Telegram users discovered through /start."""
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self._lock = threading.RLock()
         self.owner_id = ""
         self.admin_ids: list[str] = []
+        self.users: dict[str, dict] = {}
         self._load()
 
     def _load(self):
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                owner = str(data.get("owner_id", "")).strip()
-                admins = data.get("admin_ids", [])
-                self.owner_id = owner if USER_ID_RE.fullmatch(owner) else ""
-                if isinstance(admins, list):
-                    self.admin_ids = sorted({
-                        str(x).strip() for x in admins
-                        if USER_ID_RE.fullmatch(str(x).strip()) and str(x).strip() != self.owner_id
-                    })
+            if not isinstance(data, dict):
+                return
+            owner = str(data.get("owner_id", "")).strip()
+            self.owner_id = owner if USER_ID_RE.fullmatch(owner) else ""
+            raw_admins = data.get("admin_ids", [])
+            if isinstance(raw_admins, list):
+                self.admin_ids = sorted({
+                    str(x).strip() for x in raw_admins
+                    if USER_ID_RE.fullmatch(str(x).strip()) and str(x).strip() != self.owner_id
+                })
+            raw_users = data.get("users", {})
+            if isinstance(raw_users, dict):
+                for key, value in raw_users.items():
+                    user_id = str(key).strip()
+                    if USER_ID_RE.fullmatch(user_id) and isinstance(value, dict):
+                        self.users[user_id] = {
+                            "user_id": user_id,
+                            "first_name": str(value.get("first_name", ""))[:100],
+                            "last_name": str(value.get("last_name", ""))[:100],
+                            "username": str(value.get("username", ""))[:100],
+                            "chat_id": str(value.get("chat_id", ""))[:32],
+                            "last_seen": float(value.get("last_seen", 0) or 0),
+                            "permissions": [x for x in value.get("permissions", [])
+                                            if x in COMMAND_PERMISSIONS],
+                        }
+            # Migrate older admin IDs into the discovered-user list.
+            for user_id in self.admin_ids:
+                self.users.setdefault(user_id, {
+                    "user_id": user_id, "first_name": "", "last_name": "",
+                    "username": "", "chat_id": "", "last_seen": 0,
+                    "permissions": list(COMMAND_PERMISSIONS),
+                })
         except FileNotFoundError:
             pass
-        except (OSError, json.JSONDecodeError):
-            # Preserve the corrupt file for manual recovery; do not silently overwrite it.
-            raise RuntimeError("Không đọc được danh sách Owner/Admin. Hãy kiểm tra file telegram_admin_users.json.")
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise RuntimeError(
+                "Không đọc được danh sách Owner/Admin. Hãy kiểm tra file telegram_admin_users.json."
+            ) from exc
 
     def _save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -50,6 +76,7 @@ class AdminUserStore:
         temp.write_text(json.dumps({
             "owner_id": self.owner_id,
             "admin_ids": self.admin_ids,
+            "users": self.users,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         temp.replace(self.path)
 
@@ -57,29 +84,55 @@ class AdminUserStore:
     def validate_user_id(value: str) -> str:
         user_id = str(value).strip()
         if not USER_ID_RE.fullmatch(user_id):
-            raise ValueError("Telegram User ID phải là dãy số hợp lệ. Anh cho người đó nhắn /start để lấy ID.")
+            raise ValueError("Telegram User ID không hợp lệ.")
         return user_id
+
+    def record_user(self, user: dict, chat: dict | None = None):
+        user_id = self.validate_user_id(user.get("id", ""))
+        with self._lock:
+            current = self.users.setdefault(user_id, {
+                "user_id": user_id, "first_name": "", "last_name": "",
+                "username": "", "chat_id": "", "last_seen": 0,
+                "permissions": [],
+            })
+            current.update({
+                "first_name": str(user.get("first_name", current["first_name"]))[:100],
+                "last_name": str(user.get("last_name", current["last_name"]))[:100],
+                "username": str(user.get("username", current["username"]))[:100],
+                "chat_id": str((chat or {}).get("id", current["chat_id"]))[:32],
+                "last_seen": time.time(),
+            })
+            self._save()
+            return dict(current)
 
     def set_owner_once(self, user_id: str):
         user_id = self.validate_user_id(user_id)
         with self._lock:
             if self.owner_id and self.owner_id != user_id:
                 raise ValueError("Owner đã được thiết lập và không thể thay đổi tại đây.")
+            if user_id not in self.users:
+                raise ValueError("Owner phải là người đã nhắn /start với bot và xuất hiện trong danh sách.")
             self.owner_id = user_id
             self.admin_ids = [x for x in self.admin_ids if x != user_id]
             self._save()
 
-    def add_admin(self, user_id: str):
+    def add_admin(self, user_id: str, permissions=None):
         user_id = self.validate_user_id(user_id)
         with self._lock:
             if not self.owner_id:
-                raise ValueError("Cần thiết lập Owner trong tab Quản lý người dùng trước.")
+                raise ValueError("Cần thiết lập Owner từ danh sách người đã nhắn /start.")
             if user_id == self.owner_id:
                 raise ValueError("Tài khoản Owner đã có toàn quyền.")
+            if user_id not in self.users:
+                raise ValueError("Người dùng chưa nhắn /start với bot.")
             if user_id not in self.admin_ids:
                 self.admin_ids.append(user_id)
                 self.admin_ids.sort()
-                self._save()
+            self.users[user_id]["permissions"] = sorted(
+                set(permissions if permissions is not None else COMMAND_PERMISSIONS)
+                & set(COMMAND_PERMISSIONS)
+            )
+            self._save()
 
     def remove_admin(self, user_id: str):
         user_id = self.validate_user_id(user_id)
@@ -89,6 +142,18 @@ class AdminUserStore:
             if user_id not in self.admin_ids:
                 raise ValueError("ID này không nằm trong danh sách Admin.")
             self.admin_ids.remove(user_id)
+            if user_id in self.users:
+                self.users[user_id]["permissions"] = []
+            self._save()
+
+    def set_admin_permissions(self, user_id: str, permissions):
+        user_id = self.validate_user_id(user_id)
+        with self._lock:
+            if user_id not in self.admin_ids:
+                raise ValueError("Chỉ có thể phân quyền cho Admin đã được cấp.")
+            self.users[user_id]["permissions"] = sorted(
+                set(permissions) & set(COMMAND_PERMISSIONS)
+            )
             self._save()
 
     def role(self, user_id: str) -> str:
@@ -100,9 +165,23 @@ class AdminUserStore:
                 return "admin"
         return ""
 
+    def is_allowed(self, user_id: str, command: str) -> bool:
+        if self.role(user_id) == "owner":
+            return True
+        with self._lock:
+            user = self.users.get(str(user_id).strip(), {})
+            return str(user_id).strip() in self.admin_ids and command in user.get("permissions", [])
+
     def snapshot(self) -> dict:
         with self._lock:
-            return {"owner_id": self.owner_id, "admin_ids": list(self.admin_ids)}
+            return {
+                "owner_id": self.owner_id,
+                "admin_ids": list(self.admin_ids),
+                "users": sorted(
+                    [dict(value) for value in self.users.values()],
+                    key=lambda item: (item.get("first_name", "").casefold(), item["user_id"]),
+                ),
+            }
 
 
 class TelegramAdminBot:
@@ -110,7 +189,7 @@ class TelegramAdminBot:
 
     def __init__(self, token: str, store: AdminUserStore, state_path: str | Path,
                  history_provider, status_provider, channels_provider, test_provider,
-                 log=None):
+                 expanded_provider=None, log=None):
         self.token = str(token).strip()
         self.store = store
         self.state_path = Path(state_path)
@@ -118,6 +197,7 @@ class TelegramAdminBot:
         self.status_provider = status_provider
         self.channels_provider = channels_provider
         self.test_provider = test_provider
+        self.expanded_provider = expanded_provider or (lambda _key: None)
         self.log = log or (lambda _message: None)
         self.offset = self._load_offset()
         self._registered_commands = False
@@ -253,6 +333,7 @@ class TelegramAdminBot:
         command = parts[0].split("@", 1)[0].lower()
         args = parts[1:]
         if command in ("/start", "/id"):
+            self.store.record_user(user, chat)
             role = self.store.role(user_id)
             role_text = {"owner": "Owner — toàn quyền", "admin": "Admin — quyền vận hành"}.get(role, "Chưa được cấp quyền quản trị")
             self._send(chat_id,
@@ -266,6 +347,9 @@ class TelegramAdminBot:
         if command in ("/help", "/commands"):
             self._send(chat_id, self._help_text(role))
         elif command == "/status":
+            if not self.store.is_allowed(user_id, "status"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /status.")
+                return
             info = self.status_provider()
             state = "ĐANG THEO DÕI" if info.get("running") else "ĐANG DỪNG"
             self._send(chat_id,
@@ -274,6 +358,9 @@ class TelegramAdminBot:
                 f"Bài mới: {info.get('new_posts', 0)} · Tin gửi: {info.get('sent', 0)} · Trùng bỏ: {info.get('duplicates', 0)}\n"
                 f"Kiểm tra gần nhất: {info.get('checked_at', 'chưa có dữ liệu')}")
         elif command == "/channels":
+            if not self.store.is_allowed(user_id, "channels"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /channels.")
+                return
             channels = self.channels_provider()
             lines = ["📡 DANH SÁCH KÊNH NGUỒN"]
             for item in channels:
@@ -282,6 +369,9 @@ class TelegramAdminBot:
                 lines.append(f"{mark} @{item.get('username')} {health}")
             self._send(chat_id, "\n".join(lines)[:3900] if len(lines) > 1 else "Chưa có kênh nào.")
         elif command == "/recent":
+            if not self.store.is_allowed(user_id, "recent"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /recent.")
+                return
             window = 20
             if args:
                 try:
@@ -293,12 +383,18 @@ class TelegramAdminBot:
                 return
             self._recent_page(chat_id, window, 0)
         elif command == "/test":
+            if not self.store.is_allowed(user_id, "test"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /test.")
+                return
             try:
                 result = self.test_provider()
                 self._send(chat_id, "✅ Đã gửi tin thử đến: " + ", ".join(result))
             except Exception as exc:
                 self._send(chat_id, "❌ Không gửi được tin thử: " + str(exc)[:700])
         elif command == "/admins":
+            if not self.store.is_allowed(user_id, "admins"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /admins.")
+                return
             snapshot = self.store.snapshot()
             lines = ["👥 QUẢN LÝ QUYỀN"]
             lines.append(f"👑 Owner: {snapshot['owner_id'] or 'chưa thiết lập'}")
@@ -338,8 +434,17 @@ class TelegramAdminBot:
         chat_id = str((message.get("chat") or {}).get("id", "")).strip()
         message_id = (message.get("message_id") or 0)
         data = str(callback.get("data") or "")
-        if self.store.role(user_id) not in ("owner", "admin"):
-            self._answer_callback(str(callback.get("id") or ""), "Không có quyền.")
+        if data.startswith("more:"):
+            key = data.split(":", 1)[1]
+            detail = self.expanded_provider(key)
+            self._answer_callback(str(callback.get("id") or ""))
+            if detail:
+                self._send(chat_id, detail)
+            else:
+                self._send(chat_id, "Nội dung chi tiết đã hết hạn hoặc không còn khả dụng.")
+            return
+        if not self.store.is_allowed(user_id, "recent"):
+            self._answer_callback(str(callback.get("id") or ""), "Không có quyền xem trang này.")
             return
         try:
             prefix, window, page = data.split("|", 2)
