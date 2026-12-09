@@ -707,7 +707,7 @@ class TelegramChannelWatcher:
                             except (TypeError, ValueError):
                                 retry_after = 0
                         if not retry_after:
-                            match = re.search(r"retry\\s+after\\s+(\\d+)", detail, re.IGNORECASE)
+                            match = re.search(r"retry\s+after\s+(\d+)", detail, re.IGNORECASE)
                             retry_after = int(match.group(1)) if match else 10
                         _PREVIEW_NEXT_REQUEST_AT = time.monotonic() + max(1, retry_after) + 1
                         last_error = RuntimeError(
