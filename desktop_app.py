@@ -67,24 +67,27 @@ class CyanDealApp:
         # configuration and diagnostics out of the main view.
         style = ttk.Style()
         try:
-            # Prefer a native Windows theme and consistently readable typography.
-            if "vista" in style.theme_names():
-                style.theme_use("vista")
+            # Use a theme that honors explicit tab foreground/background state colors.
+            # The native Vista theme can ignore custom selected-tab colors on some Windows builds.
+            if "clam" in style.theme_names():
+                style.theme_use("clam")
             style.configure(".", font=("Segoe UI", 16))
             style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937")
             style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
             style.configure("TEntry", font=("Segoe UI", 14), padding=4)
             style.configure("Channel.TEntry", font=("Segoe UI", 14), padding=3)
             style.configure("Channel.TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
+            style.configure("TNotebook", background="#f3f4f6", borderwidth=0)
             style.configure(
                 "TNotebook.Tab", font=("Segoe UI", 14, "bold"),
                 padding=(18, 10), background="#e5e7eb", foreground="#475569",
                 borderwidth=0,
             )
+            # Selected state is listed first so hover cannot override its white text.
             style.map(
                 "TNotebook.Tab",
-                background=[("selected", "#159b67"), ("active", "#dbeafe")],
-                foreground=[("selected", "#ffffff"), ("active", "#123b5d")],
+                background=[("selected", "#159b67"), ("!selected", "#e5e7eb")],
+                foreground=[("selected", "#ffffff"), ("!selected", "#475569")],
             )
             style.configure("Header.TLabel", font=("Segoe UI", 26, "bold"), foreground="#123b5d")
             style.configure("Subtle.TLabel", font=("Segoe UI", 14), foreground="#4b5563")
@@ -128,10 +131,12 @@ class CyanDealApp:
             relief="flat", bd=0, width=13, height=1, padx=12, pady=6, cursor="hand2",
         )
         self.scan_button.pack(side="left", padx=(0, 8))
-        self.check_button = ttk.Button(
-            action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels
+        self.check_button = tk.Button(
+            action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels,
+            font=("Segoe UI", 14, "bold"), fg="#ffffff", bg="#2563eb",
+            activeforeground="#ffffff", activebackground="#1d4ed8",
+            relief="flat", bd=0, width=25, height=1, padx=12, pady=6, cursor="hand2",
         )
-        self.check_button.configure(width=25)
         self.check_button.pack(side="left")
         ttk.Label(
             controls,
