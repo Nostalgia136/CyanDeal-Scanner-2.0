@@ -572,13 +572,18 @@ class TelegramAdminBot:
 
     def run(self, stop_event):
         backoff = 5
+        was_disconnected = False
         while not stop_event.is_set():
             try:
                 self._set_commands()
                 self.poll_once()
+                if was_disconnected:
+                    self.log("Bot quản trị Telegram đã kết nối lại.")
+                    was_disconnected = False
                 backoff = 5
             except Exception as exc:
                 message = str(exc)
+                was_disconnected = True
                 self.log(f"Bot lệnh quản trị Telegram: {message}")
                 if "409" in message or "Conflict" in message:
                     self.log("Bot lệnh bị xung đột getUpdates; kiểm tra xem có tiến trình khác dùng cùng Bot Token không.")
