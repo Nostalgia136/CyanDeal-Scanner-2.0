@@ -35,8 +35,8 @@ SCENARIOS = {
     "multi": ChannelPost(
         900003,
         "Combo phụ kiện công nghệ\nGiảm 40% cho nhiều lựa chọn.\n"
-        "Bài đăng có ba sản phẩm; mở MUA NGAY để xem toàn bộ liên kết.",
-        "",
+        "Bài đăng có ba sản phẩm; xem các liên kết trong nội dung gốc.",
+        "https://images.example.test/combo-accessories.jpg",
         [
             "https://www.lazada.vn/products/item-a",
             "https://shopee.vn/item-b",
@@ -229,13 +229,10 @@ class TestLab(tk.Tk):
             bg="#172033", fg="#93c5fd", font=("Segoe UI", 9), anchor="w",
         )
         self.source_label.pack(fill="x", pady=(0, 12))
-        self.buy_button = tk.Button(
-            self.card, text="🛒 MUA NGAY", command=self.show_purchase,
-            bg="#16a34a", fg="white", activebackground="#15803d",
-            activeforeground="white", relief="flat", font=("Segoe UI", 10, "bold"),
-            padx=18, pady=10,
-        )
-        self.buy_button.pack(fill="x", side="bottom")
+        ttk.Label(
+            self.card,
+            text="Bài gốc được giữ nguyên · Không có nút Xem thêm hoặc MUA NGAY",
+        ).pack(fill="x", pady=(8, 0))
 
         ttk.Label(self, text="Kết quả thực tế từ bộ dựng thông báo:", font=("Segoe UI", 10, "bold")).pack(
             anchor="w", pady=(12, 4)
