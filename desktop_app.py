@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 import threading
 import time
 import tkinter as tk
@@ -43,6 +44,7 @@ class CyanDealApp:
         self.token = tk.StringVar(value=load_secret(self.token_path) or legacy_token)
         self.chat = tk.StringVar(value=str(self.cfg.get("chat_id", "") or ""))
         self.error_chat = tk.StringVar(value=str(self.cfg.get("error_chat_id", "") or ""))
+        self.autostart_var = tk.BooleanVar(value=bool(self.cfg.get("run_on_startup", True)))
         self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm Khởi động.")
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
         self.channel_details = tk.StringVar(value="Quản lý kênh trực tiếp; chu kỳ quét khoảng 30 giây.")
@@ -67,6 +69,10 @@ class CyanDealApp:
         self._log("CyanDeal Telegram Edition đã khởi động.")
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
         self._ensure_admin_bot()
+        self._apply_windows_startup(self.autostart_var.get())
+        if "--autostart" in sys.argv[1:]:
+            self._log("Được Windows tự khởi động; CyanDeal sẽ tự bắt đầu theo dõi.")
+            self.root.after(2500, self.start)
         self.root.after(3000, self._periodic_refresh_admin_users)
 
     def _periodic_refresh_admin_users(self):
@@ -145,6 +151,7 @@ class CyanDealApp:
             channels_provider=channel_info,
             test_provider=send_test,
             expanded_provider=self.watcher.get_expanded_notification,
+            purchase_links_provider=self.watcher.get_purchase_links,
             log=lambda message: self._post(self._log, message),
         )
         self.admin_thread = threading.Thread(
@@ -260,6 +267,12 @@ class CyanDealApp:
             text="Quét toàn bộ các kênh đang bật (ON) trong danh sách.",
             style="Subtle.TLabel",
         ).pack(anchor="w", pady=(9, 0))
+        ttk.Checkbutton(
+            controls,
+            text="Tự khởi động CyanDeal cùng Windows và tự bắt đầu theo dõi",
+            variable=self.autostart_var,
+            command=self._save_startup_preference,
+        ).pack(anchor="w", pady=(6, 0))
         ttk.Label(
             controls, textvariable=self.status, foreground="#174a75",
             wraplength=1050, justify="left"
@@ -570,6 +583,7 @@ class CyanDealApp:
         self.cfg["bot_token"] = token
         self.cfg["chat_id"] = chat
         self.cfg["error_chat_id"] = error_chat
+        self.cfg["run_on_startup"] = bool(self.autostart_var.get())
         self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
         # Retain only Telegram-related settings in the active configuration.
         for key in ("tinyfish_api_key", "tinyfish_profile_id", "product_chat_ids", "priority_keywords"):
@@ -577,6 +591,7 @@ class CyanDealApp:
         try:
             save_secret(token, self.token_path)
             save_config(self.cfg, self.config_path)
+            self._apply_windows_startup(self.autostart_var.get())
         except Exception as exc:
             messagebox.showerror("Không lưu được cấu hình", str(exc))
             return False
@@ -584,6 +599,41 @@ class CyanDealApp:
         self.status.set("Đã lưu cấu hình Telegram.")
         self._ensure_admin_bot()
         return True
+
+    def _apply_windows_startup(self, enabled: bool):
+        """Register or remove the app from the current Windows user's startup."""
+        if sys.platform != "win32":
+            return
+        try:
+            import winreg
+            run_key = r"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, run_key, 0, winreg.KEY_SET_VALUE
+            ) as key:
+                if enabled:
+                    if getattr(sys, "frozen", False):
+                        command = f'"{sys.executable}" --autostart'
+                    else:
+                        script = str(Path(sys.argv[0]).resolve())
+                        command = f'"{sys.executable}" "{script}" --autostart'
+                    winreg.SetValueEx(key, "CyanDealScanner", 0, winreg.REG_SZ, command)
+                else:
+                    try:
+                        winreg.DeleteValue(key, "CyanDealScanner")
+                    except FileNotFoundError:
+                        pass
+        except Exception as exc:
+            self._log(f"Không cập nhật được tự khởi động Windows: {exc}")
+
+    def _save_startup_preference(self):
+        self.cfg["run_on_startup"] = bool(self.autostart_var.get())
+        try:
+            save_config(self.cfg, self.config_path)
+            self._apply_windows_startup(self.autostart_var.get())
+            state = "đã bật" if self.autostart_var.get() else "đã tắt"
+            self._log(f"Tự khởi động cùng Windows {state}.")
+        except Exception as exc:
+            messagebox.showerror("Không lưu được", f"Không lưu được tùy chọn tự khởi động: {exc}")
 
     def _selected_admin_user(self):
         if not hasattr(self, "user_listbox"):
