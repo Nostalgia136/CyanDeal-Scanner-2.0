@@ -556,6 +556,7 @@ class CyanDealApp:
         try:
             self.admin_store.set_owner_once(item["user_id"])
             self._refresh_admin_users()
+            self._on_admin_user_select()
             self._log(f"Đã thiết lập Owner Telegram User ID {item['user_id']}.")
             self._ensure_admin_bot()
         except Exception as exc:
@@ -573,6 +574,7 @@ class CyanDealApp:
             user_id = item["user_id"]
             self.admin_store.add_admin(user_id, self._selected_permissions())
             self._refresh_admin_users()
+            self._on_admin_user_select()
             self._log(f"Đã cấp/cập nhật quyền Admin cho Telegram User ID {user_id}.")
         except Exception as exc:
             messagebox.showerror("Không cấp được quyền", str(exc))
@@ -586,6 +588,7 @@ class CyanDealApp:
             user_id = item["user_id"]
             self.admin_store.set_admin_permissions(user_id, self._selected_permissions())
             self._refresh_admin_users()
+            self._on_admin_user_select()
             self._log(f"Đã cập nhật quyền lệnh cho Telegram User ID {user_id}.")
         except Exception as exc:
             messagebox.showerror("Không lưu được quyền", str(exc))
@@ -601,6 +604,7 @@ class CyanDealApp:
         try:
             self.admin_store.remove_admin(user_id)
             self._refresh_admin_users()
+            self._on_admin_user_select()
             self._log(f"Đã thu hồi quyền Admin của Telegram User ID {user_id}.")
         except Exception as exc:
             messagebox.showerror("Không thu hồi được", str(exc))
