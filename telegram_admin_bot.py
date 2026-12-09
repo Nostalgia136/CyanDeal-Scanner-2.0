@@ -299,8 +299,8 @@ class TelegramAdminBot:
         full_text = str(detail or "").strip()
         missing_links = [url for url in links[:20] if url not in full_text]
         if missing_links:
-            full_text += "\\n\\n🛒 Link mua sản phẩm:\\n"
-            full_text += "\\n".join(
+            full_text += "\n\n🛒 Link mua sản phẩm:\n"
+            full_text += "\n".join(
                 f"{index}. {url}" for index, url in enumerate(links[:20], 1)
             )
         if not full_text:
