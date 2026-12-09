@@ -904,6 +904,38 @@ class TelegramChannelWatcher:
         state["sent_deal_signatures"] = saved[-500:]
         self._write_state(state)
 
+    def _save_recent_alert(self, post: ChannelPost, kind: str = "deal"):
+        """Keep a bounded audit trail for the Telegram /recent command."""
+        state = self._load_state()
+        saved = state.get("recent_alerts", [])
+        if not isinstance(saved, list):
+            saved = []
+        saved.append({
+            "timestamp": time.time(),
+            "kind": kind,
+            "channel": post.channel_username,
+            "text": str(post.text or "")[:1200],
+            "url": str(post.url or ""),
+            "photo_url": str(post.photo_url or ""),
+        })
+        state["recent_alerts"] = saved[-500:]
+        self._write_state(state)
+
+    def get_recent_alerts(self, window_minutes: int = 20) -> list[dict]:
+        """Return newest successfully relayed alerts within the requested window."""
+        cutoff = time.time() - max(1, int(window_minutes)) * 60
+        saved = self._load_state().get("recent_alerts", [])
+        if not isinstance(saved, list):
+            return []
+        return sorted(
+            [item for item in saved
+             if isinstance(item, dict)
+             and isinstance(item.get("timestamp"), (int, float))
+             and item["timestamp"] >= cutoff],
+            key=lambda item: item["timestamp"],
+            reverse=True,
+        )
+
     def _seen_fingerprints(self) -> dict:
         saved = self._load_state().get("sent_fingerprints", {})
         if not isinstance(saved, dict):
@@ -1135,6 +1167,7 @@ class TelegramChannelWatcher:
                     sent += 1
                     self._save_fingerprint(fingerprint)
                     self._save_deal_signature(post, kind)
+                    self._save_recent_alert(post, kind)
                     fingerprints[fingerprint] = time.time()
                     sent_deals.append({
                         **self._deal_signature(post),
