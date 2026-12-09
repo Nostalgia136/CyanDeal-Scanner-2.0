@@ -358,7 +358,7 @@ class TelegramAdminBot:
                     "admins": "/admins — danh sách quyền",
                 }
                 lines.extend(descriptions[name] for name in allowed)
-                self._send(chat_id, "\\n".join(lines) if allowed else "Tài khoản chưa được cấp quyền chạy lệnh vận hành.")
+                self._send(chat_id, "\n".join(lines) if allowed else "Tài khoản chưa được cấp quyền chạy lệnh vận hành.")
         elif command == "/status":
             if not self.store.is_allowed(user_id, "status"):
                 self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /status.")
