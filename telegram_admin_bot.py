@@ -338,7 +338,7 @@ class TelegramAdminBot:
             role_text = {"owner": "Owner — toàn quyền", "admin": "Admin — quyền vận hành"}.get(role, "Chưa được cấp quyền quản trị")
             self._send(chat_id,
                 f"🤖 CyanDeal đã kết nối.\nTelegram User ID: {user_id}\nQuyền hiện tại: {role_text}\n\n"
-                + (self._help_text(role) if role else "Gửi Telegram User ID này cho Owner để được cấp quyền.\nOwner cần thiết lập ID của mình trong tab Quản lý người dùng."))
+                + (self._help_text(role) if role else "Bạn đã được ghi nhận trong danh sách người dùng. Owner sẽ thấy tên, username và Telegram ID của bạn trong tab Quản lý người dùng để cấp quyền."))
             return
         role = self.store.role(user_id)
         if not role:
