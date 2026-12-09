@@ -24,8 +24,14 @@ CyanDeal hiện tập trung duy nhất vào việc theo dõi deal từ 7 kênh T
 - Phân biệt phần trăm giảm giá với phần trăm mã đã sử dụng.
 - Gửi deal thường vào nhóm chính; tin nghi vấn lỗi giá vào nhóm riêng nếu đã cấu hình, nếu không sẽ gửi nhóm chính.
 - Ưu tiên ảnh sản phẩm trong bài đăng; nếu bài không có ảnh, thử lấy ảnh xem trước từ link sản phẩm. Nếu không gửi được ảnh, gửi nội dung dạng chữ và ghi chẩn đoán.
-- Tin gửi có tên kênh, nội dung gốc, link sản phẩm tìm thấy và link bài đăng gốc. Có nút MUA NGAY khi có link sản phẩm hợp lệ.
-- Chống gửi trùng chéo giữa các kênh trong 24 giờ.
+- Tin cảnh báo được rút gọn để dễ xem trên điện thoại; link bài gốc nằm ngay dưới mô tả.
+- Nút **Xem thêm** mở toàn bộ nội dung gốc và danh sách link sản phẩm.
+- Mỗi link sản phẩm hợp lệ có một nút **MUA NGAY** riêng; không tự chọn duy nhất link đầu tiên khi bài có nhiều sản phẩm.
+- Chống gửi trùng chéo giữa các kênh trong cửa sổ 20 phút.
+- Tab **Quản lý người dùng** tự ghi nhận người nhắn /start, hiển thị tên, username và Telegram ID; Owner chọn người trong danh sách để cấp/thu hồi quyền.
+- Owner có toàn quyền; Admin được cấp riêng từng lệnh: /recent, /status, /channels, /test và /admins.
+- Bot hỗ trợ /start, /help, /status, /channels, /recent, /test, /admins; riêng Owner có /addadmin và /removeadmin.
+- /recent mặc định xem deal đã gửi trong 20 phút gần nhất; có thể dùng /recent 10, /recent 20, /recent 25 hoặc /recent 60. Mỗi trang tối đa 10 deal.
 - Có nút kiểm tra 7 kênh (chỉ đọc, không gửi tin và không thay đổi mốc bài) và nút gửi tin nhắn thử Telegram.
 
 ## Cấu hình
