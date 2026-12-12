@@ -11,7 +11,7 @@ on:
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
   push:
-    branches: [ main, master ]
+    branches: [ main, master, feature/deal-markers-reminder-stable-base ]
     paths:
       - '**.py'
       - 'requirements.txt'
