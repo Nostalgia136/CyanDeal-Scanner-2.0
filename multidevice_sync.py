@@ -503,8 +503,11 @@ class FirebaseRealtimeClient:
         now: float | None = None,
         ttl_seconds: int = 90,
     ) -> bool:
-        """Acquire only if no unexpired lease exists; ETag prevents dual leaders."""
+        """Acquire only if registered, active, and no unexpired lease exists."""
         now = time.time() if now is None else float(now)
+        device, _device_etag = self.get(f"users/{uid}/devices/{device_id}")
+        if not isinstance(device, dict) or device.get("revoked", False):
+            return False
         path = f"users/{uid}/runtime/active_lease"
         current, etag = self.get(path, with_etag=True)
         if not etag:
@@ -538,6 +541,9 @@ class FirebaseRealtimeClient:
         ttl_seconds: int = 90,
     ) -> bool:
         now = time.time() if now is None else float(now)
+        device, _device_etag = self.get(f"users/{uid}/devices/{device_id}")
+        if not isinstance(device, dict) or device.get("revoked", False):
+            return False
         path = f"users/{uid}/runtime/active_lease"
         current, etag = self.get(path, with_etag=True)
         if not etag or not isinstance(current, dict):
@@ -652,9 +658,10 @@ class FirebaseRealtimeClient:
         now: float | None = None,
         retries: int = 3,
     ) -> str:
-        """Register at most three devices: preferred, standby, then temporary."""
+        """Register up to three active devices and reuse revoked role slots."""
         now = time.time() if now is None else float(now)
         path = f"users/{uid}/devices"
+        role_order = ("preferred", "standby", "temporary")
         for _attempt in range(max(1, int(retries))):
             devices, etag = self.get(path, with_etag=True)
             if not etag:
@@ -663,39 +670,78 @@ class FirebaseRealtimeClient:
                 devices = {}
             if not isinstance(devices, dict):
                 raise SyncError("Danh sách thiết bị trên cloud không hợp lệ.")
+
             existing = devices.get(device_id)
-            if isinstance(existing, dict):
+            active_devices = {
+                key: item for key, item in devices.items()
+                if isinstance(item, dict) and not item.get("revoked", False)
+            }
+            active_roles = {
+                str(item.get("role") or "")
+                for item in active_devices.values()
+            }
+
+            if isinstance(existing, dict) and not existing.get("revoked", False):
                 role = str(existing.get("role") or "temporary")
                 existing["label"] = str(label or existing.get("label") or "CyanDeal device")[:80]
                 existing["last_registered_at"] = now
+                existing["revoked"] = False
                 devices[device_id] = existing
             else:
-                if len(devices) >= 3:
-                    raise SyncError("Tài khoản đã có 3 thiết bị. Hãy thu hồi một thiết bị cũ trước.")
-                roles = {
-                    str(item.get("role") or "")
-                    for item in devices.values()
-                    if isinstance(item, dict)
-                }
-                role = "preferred" if "preferred" not in roles else (
-                    "standby" if "standby" not in roles else "temporary"
+                if len(active_devices) >= 3:
+                    raise SyncError("Tài khoản đã có 3 thiết bị đang hoạt động. Hãy thu hồi một thiết bị cũ trước.")
+                previous_role = str(existing.get("role") or "") if isinstance(existing, dict) else ""
+                role = (
+                    previous_role
+                    if previous_role in role_order and previous_role not in active_roles
+                    else next((candidate for candidate in role_order if candidate not in active_roles), "")
                 )
-                devices[device_id] = {
+                if not role:
+                    raise SyncError("Không còn vị trí thiết bị trống trong tài khoản.")
+                record = dict(existing) if isinstance(existing, dict) else {}
+                record.update({
                     "label": str(label or "CyanDeal device")[:80],
                     "role": role,
-                    "created_at": now,
+                    "created_at": record.get("created_at", now),
                     "last_registered_at": now,
-                    "presence": {
-                        "online": True,
-                        "last_seen_at": now,
-                    },
-                }
+                    "revoked": False,
+                    "presence": {"online": True, "last_seen_at": now},
+                })
+                record.pop("revoked_at", None)
+                devices[device_id] = record
             try:
                 self.put(path, devices, etag=etag)
                 return role
             except LeaseConflict:
                 continue
         raise SyncError("Danh sách thiết bị vừa thay đổi liên tục; chưa đăng ký được thiết bị.")
+
+    def revoke_device(self, uid: str, device_id: str, *, now: float | None = None) -> bool:
+        """Revoke an inactive device; a current lease owner must stop first."""
+        now = time.time() if now is None else float(now)
+        lease = self.read_active_lease(uid)
+        if (
+            isinstance(lease, dict)
+            and lease.get("device_id") == device_id
+            and float(lease.get("expires_at", 0) or 0) > now
+        ):
+            raise SyncError("Thiết bị đang giữ quyền quét; hãy dừng hoặc chuyển quyền trước khi thu hồi.")
+        path = f"users/{uid}/devices"
+        devices, etag = self.get(path, with_etag=True)
+        if not etag or not isinstance(devices, dict):
+            return False
+        target = devices.get(device_id)
+        if not isinstance(target, dict) or target.get("revoked", False):
+            return False
+        target["revoked"] = True
+        target["revoked_at"] = now
+        target["presence"] = {"online": False, "last_seen_at": now}
+        devices[device_id] = target
+        try:
+            self.put(path, devices, etag=etag)
+            return True
+        except LeaseConflict:
+            raise SyncError("Danh sách thiết bị vừa thay đổi; anh làm mới rồi thử thu hồi lại nhé.")
 
     def pull_shared_config(self, uid: str) -> dict[str, Any] | None:
         snapshot, _etag = self.get(f"users/{uid}/config")
@@ -1330,7 +1376,10 @@ class MultiDeviceAccountService:
 
     @property
     def sync_enabled(self) -> bool:
-        return len(self.devices) >= 2
+        return sum(
+            1 for item in self.devices.values()
+            if isinstance(item, dict) and not item.get("revoked", False)
+        ) >= 2
 
     def _connect(self) -> dict[str, Any]:
         session = self.sessions.session
@@ -1385,7 +1434,10 @@ class MultiDeviceAccountService:
             "device_id": self.device_id,
             "device_label": self.device_label,
             "role": self.role or "",
-            "device_count": len(self.devices),
+            "device_count": sum(
+                1 for item in self.devices.values()
+                if isinstance(item, dict) and not item.get("revoked", False)
+            ),
             "sync_enabled": self.sync_enabled,
             "devices": self.devices,
         }
