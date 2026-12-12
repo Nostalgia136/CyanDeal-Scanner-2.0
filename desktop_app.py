@@ -546,6 +546,77 @@ class CyanDealApp:
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
 
+        # Multi-device account and device registry.
+        sync_intro = ttk.LabelFrame(sync_tab, text="Tài khoản CyanDeal", padding=10)
+        sync_intro.pack(fill="x", pady=(0, 8))
+        ttk.Label(
+            sync_intro,
+            text="Đăng nhập cùng tài khoản Google trên các máy muốn ghép đôi. "
+                 "Máy đầu tiên là Ưu tiên, máy thứ hai là Dự phòng, máy thứ ba là Tạm thời. "
+                 "Chỉ một máy được cấp quyền quét.",
+            style="Subtle.TLabel", wraplength=1050, justify="left",
+        ).pack(anchor="w", pady=(0, 8))
+        ttk.Label(
+            sync_intro, textvariable=self.sync_status,
+            font=("Segoe UI", 14, "bold"), foreground="#174a75",
+            wraplength=1050, justify="left",
+        ).pack(anchor="w")
+        ttk.Label(
+            sync_intro, textvariable=self.sync_account_label,
+            style="Subtle.TLabel", wraplength=1050, justify="left",
+        ).pack(anchor="w", pady=(4, 0))
+
+        sync_project = ttk.LabelFrame(
+            sync_tab, text="Thiết lập Firebase (chỉ cần cấu hình một lần)", padding=10
+        )
+        sync_project.pack(fill="x", pady=(0, 8))
+        self._field(sync_project, "Firebase Web API Key", self.sync_firebase_api_key, 0)
+        self._field(sync_project, "Realtime Database URL", self.sync_database_url, 1)
+        self._field(sync_project, "Google OAuth Desktop Client ID", self.sync_google_client_id, 2)
+        self._field(
+            sync_project, "Google OAuth Client Secret (nếu được yêu cầu)",
+            self.sync_google_client_secret, 3, secret=True,
+        )
+        sync_buttons = ttk.Frame(sync_project)
+        sync_buttons.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 2))
+        ttk.Button(
+            sync_buttons, text="Lưu thiết lập", command=self._save_sync_settings_ui
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            sync_buttons, text="Đăng nhập bằng Google", command=self._login_google
+        ).pack(side="left", padx=6)
+        ttk.Button(
+            sync_buttons, text="Đăng xuất đồng bộ", command=self._logout_google
+        ).pack(side="left", padx=6)
+        sync_project.columnconfigure(1, weight=1)
+
+        sync_devices = ttk.LabelFrame(sync_tab, text="Thiết bị đã ghép đôi", padding=10)
+        sync_devices.pack(fill="both", expand=True)
+        self.sync_devices_listbox = tk.Listbox(
+            sync_devices, height=6, exportselection=False, activestyle="none",
+            font=("Segoe UI", 13), foreground="#374151", background="#e5e7eb",
+            selectbackground="#159b67", selectforeground="#ffffff",
+            highlightthickness=1, highlightbackground="#d1d5db",
+            relief="flat", bd=0,
+        )
+        sync_devices_scroll = ttk.Scrollbar(
+            sync_devices, orient="vertical", command=self.sync_devices_listbox.yview
+        )
+        self.sync_devices_listbox.configure(yscrollcommand=sync_devices_scroll.set)
+        self.sync_devices_listbox.pack(side="left", fill="both", expand=True)
+        sync_devices_scroll.pack(side="right", fill="y")
+        ttk.Button(
+            sync_tab, text="Làm mới danh sách thiết bị",
+            command=self._refresh_sync_devices,
+        ).pack(anchor="w", pady=(8, 0))
+        ttk.Label(
+            sync_tab,
+            text="Lưu ý bảo mật: Bot Token Telegram được mã hóa riêng trên từng máy; "
+                 "anh sẽ cần nhập Bot Token một lần trên máy mới. Chat ID và danh sách kênh "
+                 "được đồng bộ khi có từ hai thiết bị. Nếu chỉ một máy, cấu hình vẫn chạy cục bộ.",
+            style="Subtle.TLabel", wraplength=1050, justify="left",
+        ).pack(anchor="w", pady=(8, 0))
+
         # The journal is isolated in its own tab and keeps an independent scrollbar.
         log_box = ttk.LabelFrame(log_tab, text="Nhật ký hoạt động", padding=8)
         log_box.pack(fill="both", expand=True)
