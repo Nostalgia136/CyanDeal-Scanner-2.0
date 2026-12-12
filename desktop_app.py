@@ -634,10 +634,16 @@ class CyanDealApp:
         self.sync_devices_listbox.configure(yscrollcommand=sync_devices_scroll.set)
         self.sync_devices_listbox.pack(side="left", fill="both", expand=True)
         sync_devices_scroll.pack(side="right", fill="y")
+        sync_device_actions = ttk.Frame(sync_tab)
+        sync_device_actions.pack(anchor="w", pady=(8, 0))
         ttk.Button(
-            sync_tab, text="Làm mới danh sách thiết bị",
+            sync_device_actions, text="Làm mới danh sách",
             command=self._refresh_sync_devices,
-        ).pack(anchor="w", pady=(8, 0))
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            sync_device_actions, text="Thu hồi thiết bị đã chọn",
+            command=self._revoke_selected_device,
+        ).pack(side="left", padx=6)
         ttk.Label(
             sync_tab,
             text="Lưu ý bảo mật: Bot Token Telegram được mã hóa riêng trên từng máy; "
@@ -1027,12 +1033,15 @@ class CyanDealApp:
             f"{'ĐANG BẬT' if status.get('sync_enabled') else 'Chưa cần (mới có một máy)'}"
         )
         self.sync_devices_listbox.delete(0, "end")
+        self.sync_device_ids = []
         for device_id, item in (status.get("devices") or {}).items():
             label = item.get("label") or device_id
             device_role = role_labels.get(item.get("role"), item.get("role") or "Thiết bị")
             current = " · Máy này" if device_id == status.get("device_id") else ""
+            revoked = " · ĐÃ THU HỒI" if item.get("revoked", False) else ""
+            self.sync_device_ids.append(device_id)
             self.sync_devices_listbox.insert(
-                "end", f"{device_role} · {label}{current}"
+                "end", f"{device_role} · {label}{current}{revoked}"
             )
 
     def _refresh_sync_devices(self):
@@ -1068,6 +1077,37 @@ class CyanDealApp:
                 name="CyanDealAdminOffsetFailureRecovery",
                 daemon=True,
             ).start()
+
+    def _revoke_selected_device(self):
+        if not self.sync_service:
+            return
+        selected = self.sync_devices_listbox.curselection()
+        if not selected:
+            messagebox.showinfo("Chọn thiết bị", "Anh chọn một thiết bị trong danh sách trước nhé.")
+            return
+        index = int(selected[0])
+        if index >= len(getattr(self, "sync_device_ids", [])):
+            return
+        device_id = self.sync_device_ids[index]
+        if device_id == self.sync_service.device_id:
+            messagebox.showinfo(
+                "Thiết bị hiện tại",
+                "Để gỡ máy đang dùng, anh chọn Đăng xuất đồng bộ.",
+            )
+            return
+        if not messagebox.askyesno(
+            "Thu hồi thiết bị",
+            "Thiết bị này sẽ không thể đăng nhập đồng bộ hoặc giành quyền quét nữa. Tiếp tục?",
+        ):
+            return
+        try:
+            if not self.sync_service.revoke_device(device_id):
+                messagebox.showinfo("Không thay đổi", "Thiết bị này đã được thu hồi hoặc không còn tồn tại.")
+                return
+            self._update_sync_ui(self.sync_service.account_status())
+            self._log(f"Đã thu hồi thiết bị CyanDeal: {device_id}")
+        except Exception as exc:
+            messagebox.showerror("Không thu hồi được thiết bị", str(exc))
 
     def _sync_log(self, message):
         self.sync_status.set(str(message))
