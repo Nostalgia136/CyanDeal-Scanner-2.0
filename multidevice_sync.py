@@ -954,9 +954,6 @@ class MultiDeviceCoordinator:
 
             if self.lease.held:
                 if not self.lease.is_valid():
-                    if self._scanner_started:
-                        self.on_stop()
-                    self._scanner_started = False
                     return False
                 if (
                     handoff_live
@@ -1277,13 +1274,19 @@ class ScannerLeaseController:
                 )
             except SyncError:
                 renewed = False
-            if not renewed:
+            if renewed:
+                self._deadline_monotonic = time.monotonic() + self.ttl_seconds
+        if not renewed:
+            # Keep local leadership marked as held until the worker has actually
+            # stopped. This prevents another device taking over while stop is stuck.
+            try:
+                if self.on_lost:
+                    self.on_lost()
+            except Exception:
+                return False
+            with self._lock:
                 self.held = False
                 self._deadline_monotonic = 0.0
-            else:
-                self._deadline_monotonic = time.monotonic() + self.ttl_seconds
-        if not renewed and self.on_lost:
-            self.on_lost()
         return renewed
 
     def release(self) -> bool:
@@ -1303,17 +1306,21 @@ class ScannerLeaseController:
     def is_valid(self) -> bool:
         """Return false before lease expiry, with a safety margin after sleep/resume."""
         with self._lock:
-            valid = (
-                self.held
-                and time.monotonic() < self._deadline_monotonic - self.safety_margin_seconds
-            )
-            lost = self.held and not valid
-            if lost:
-                self.held = False
-                self._deadline_monotonic = 0.0
-        if lost and self.on_lost:
-            self.on_lost()
-        return valid
+            if not self.held:
+                return False
+            valid = time.monotonic() < self._deadline_monotonic - self.safety_margin_seconds
+        if valid:
+            return True
+        try:
+            if self.on_lost:
+                self.on_lost()
+        except Exception:
+            # The worker did not stop: retain the lease and keep heartbeating.
+            return False
+        with self._lock:
+            self.held = False
+            self._deadline_monotonic = 0.0
+        return False
 
     def run_heartbeat(self, stop_event: threading.Event) -> None:
         """Run in a daemon thread; a lost lease invokes on_lost and exits."""
