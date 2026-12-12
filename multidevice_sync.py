@@ -1,0 +1,391 @@
+"""Google/Firebase multi-device primitives for CyanDeal.
+
+This module is intentionally independent from the scanner. Cloud control must
+be tested before it is allowed to start or stop a Telegram watcher.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import http.server
+import json
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import webbrowser
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+
+class SyncError(RuntimeError):
+    """Base error for account and cloud synchronization failures."""
+
+
+class SyncNotConfigured(SyncError):
+    """Raised when the owner has not configured a Firebase project."""
+
+
+class AuthenticationError(SyncError):
+    """Raised when Google/Firebase authentication fails."""
+
+
+class LeaseConflict(SyncError):
+    """Raised when another device owns the scanner lease."""
+
+
+@dataclass(frozen=True)
+class SyncSettings:
+    firebase_api_key: str
+    database_url: str
+    google_client_id: str
+    google_client_secret: str = ""
+
+    def validate(self) -> None:
+        missing = [
+            name for name, value in (
+                ("Firebase Web API Key", self.firebase_api_key),
+                ("Firebase Realtime Database URL", self.database_url),
+                ("Google OAuth Client ID", self.google_client_id),
+            ) if not str(value or "").strip()
+        ]
+        if missing:
+            raise SyncNotConfigured("Thiếu cấu hình: " + ", ".join(missing))
+        parsed = urllib.parse.urlparse(self.database_url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise SyncNotConfigured("Database URL phải là địa chỉ HTTPS hợp lệ.")
+
+
+@dataclass
+class FirebaseSession:
+    uid: str
+    email: str
+    display_name: str
+    id_token: str
+    refresh_token: str
+    expires_at: float
+
+    @classmethod
+    def from_auth_response(cls, data: dict[str, Any]) -> "FirebaseSession":
+        try:
+            return cls(
+                uid=str(data["localId"] if "localId" in data else data["user_id"]),
+                email=str(data.get("email") or ""),
+                display_name=str(data.get("displayName") or ""),
+                id_token=str(data.get("idToken") or data.get("id_token") or ""),
+                refresh_token=str(data["refreshToken"] if "refreshToken" in data else data["refresh_token"]),
+                expires_at=time.time() + int(data.get("expiresIn", data.get("expires_in", 3600))),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise AuthenticationError("Firebase trả về phiên đăng nhập không hợp lệ.") from exc
+
+
+def new_device_id(path: str | Path) -> str:
+    """Read or create a stable, non-secret device identifier."""
+    target = Path(path)
+    try:
+        saved = target.read_text(encoding="utf-8").strip()
+        if saved and len(saved) <= 64:
+            return saved
+    except OSError:
+        pass
+    device_id = uuid.uuid4().hex
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(device_id, encoding="utf-8")
+    temporary.replace(target)
+    return device_id
+
+
+def _json_request(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    opener: Callable = urllib.request.urlopen,
+) -> tuple[dict[str, Any], Any]:
+    request_headers = {"Accept": "application/json"}
+    request_headers.update(headers or {})
+    body = None
+    if payload is not None:
+        request_headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers=request_headers, method=method)
+    try:
+        with opener(request, timeout=25) as response:
+            raw = response.read().decode("utf-8")
+            return (json.loads(raw) if raw else {}), response.headers
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:1000]
+        if exc.code == 412:
+            raise LeaseConflict("Thiết bị khác vừa nhận quyền quét.") from exc
+        raise SyncError(f"Dịch vụ đồng bộ trả lỗi HTTP {exc.code}: {detail}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise SyncError(f"Không kết nối được CyanDeal Cloud: {exc}") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise SyncError("Dữ liệu nhận từ CyanDeal Cloud không hợp lệ.") from exc
+
+
+class GoogleFirebaseAuth:
+    """Google OAuth (desktop loopback + PKCE) followed by Firebase Auth."""
+
+    GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+    GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+    FIREBASE_SIGNIN_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp"
+    FIREBASE_REFRESH_URL = "https://securetoken.googleapis.com/v1/token"
+
+    def __init__(
+        self,
+        settings: SyncSettings,
+        *,
+        opener: Callable = urllib.request.urlopen,
+        browser_open: Callable[[str], Any] = webbrowser.open,
+    ):
+        settings.validate()
+        self.settings = settings
+        self.opener = opener
+        self.browser_open = browser_open
+
+    @staticmethod
+    def _b64url(value: bytes) -> str:
+        return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+    def sign_in(self, timeout: int = 180) -> FirebaseSession:
+        verifier = self._b64url(secrets.token_bytes(48))
+        challenge = self._b64url(hashlib.sha256(verifier.encode("ascii")).digest())
+        state = secrets.token_urlsafe(24)
+        result: dict[str, str] = {}
+        completed = threading.Event()
+
+        class CallbackHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(handler_self):
+                parsed = urllib.parse.urlparse(handler_self.path)
+                query = urllib.parse.parse_qs(parsed.query)
+                if parsed.path != "/oauth2/callback" or query.get("state", [""])[0] != state:
+                    handler_self.send_response(400)
+                    handler_self.end_headers()
+                    handler_self.wfile.write(b"Invalid CyanDeal sign-in response.")
+                    return
+                result["code"] = query.get("code", [""])[0]
+                result["error"] = query.get("error", [""])[0]
+                handler_self.send_response(200 if result.get("code") else 400)
+                handler_self.send_header("Content-Type", "text/html; charset=utf-8")
+                handler_self.end_headers()
+                handler_self.wfile.write(
+                    "<html><body><h3>CyanDeal</h3><p>Đăng nhập hoàn tất. Anh có thể quay lại ứng dụng.</p></body></html>".encode("utf-8")
+                )
+                completed.set()
+
+            def log_message(handler_self, _format, *_args):
+                return
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), CallbackHandler)
+        server.timeout = 1
+        redirect_uri = f"http://127.0.0.1:{server.server_port}/oauth2/callback"
+        params = {
+            "client_id": self.settings.google_client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "access_type": "offline",
+            "prompt": "select_account",
+        }
+        auth_url = self.GOOGLE_AUTH_URL + "?" + urllib.parse.urlencode(params)
+        try:
+            if not self.browser_open(auth_url):
+                raise AuthenticationError("Không mở được trình duyệt để đăng nhập Google.")
+            deadline = time.monotonic() + max(30, int(timeout))
+            while not completed.is_set() and time.monotonic() < deadline:
+                server.handle_request()
+            if not completed.is_set():
+                raise AuthenticationError("Đăng nhập Google đã hết thời gian chờ.")
+            if result.get("error"):
+                raise AuthenticationError("Google từ chối đăng nhập: " + result["error"])
+            if not result.get("code"):
+                raise AuthenticationError("Google không trả về mã đăng nhập.")
+        finally:
+            server.server_close()
+
+        token_payload = {
+            "client_id": self.settings.google_client_id,
+            "code": result["code"],
+            "code_verifier": verifier,
+            "grant_type": "authorization_code",
+            "redirect_uri": redirect_uri,
+        }
+        if self.settings.google_client_secret:
+            token_payload["client_secret"] = self.settings.google_client_secret
+        google_tokens, _ = _json_request(
+            self.GOOGLE_TOKEN_URL,
+            method="POST",
+            payload=token_payload,
+            opener=self.opener,
+        )
+        access_token = str(google_tokens.get("access_token") or "")
+        if not access_token:
+            raise AuthenticationError("Google không cấp access token.")
+
+        post_body = urllib.parse.urlencode({
+            "access_token": access_token,
+            "providerId": "google.com",
+        })
+        firebase_data, _ = _json_request(
+            self.FIREBASE_SIGNIN_URL + "?key=" + urllib.parse.quote(self.settings.firebase_api_key),
+            method="POST",
+            payload={
+                "postBody": post_body,
+                "requestUri": redirect_uri,
+                "returnIdpCredential": True,
+                "returnSecureToken": True,
+            },
+            opener=self.opener,
+        )
+        return FirebaseSession.from_auth_response(firebase_data)
+
+    def refresh(self, refresh_token: str) -> FirebaseSession:
+        url = self.FIREBASE_REFRESH_URL + "?key=" + urllib.parse.quote(self.settings.firebase_api_key)
+        data, _ = _json_request(
+            url,
+            method="POST",
+            payload={"grant_type": "refresh_token", "refresh_token": refresh_token},
+            opener=self.opener,
+        )
+        return FirebaseSession.from_auth_response(data)
+
+
+class FirebaseRealtimeClient:
+    """Small REST client; uses ETags for exclusive scanner lease updates."""
+
+    def __init__(
+        self,
+        database_url: str,
+        id_token: str,
+        *,
+        opener: Callable = urllib.request.urlopen,
+    ):
+        parsed = urllib.parse.urlparse(database_url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise SyncNotConfigured("Database URL phải là HTTPS.")
+        self.database_url = database_url.rstrip("/")
+        self.id_token = id_token
+        self.opener = opener
+
+    def _url(self, path: str) -> str:
+        clean = "/".join(
+            urllib.parse.quote(part, safe="") for part in str(path).strip("/").split("/")
+        )
+        return f"{self.database_url}/{clean}.json"
+
+    def get(self, path: str, *, with_etag: bool = False) -> tuple[Any, str | None]:
+        headers = {"Authorization": "Bearer " + self.id_token}
+        if with_etag:
+            headers["X-Firebase-ETag"] = "true"
+        data, response_headers = _json_request(
+            self._url(path), headers=headers, opener=self.opener
+        )
+        return data, response_headers.get("ETag")
+
+    def put(self, path: str, value: Any, *, etag: str | None = None) -> Any:
+        headers = {"Authorization": "Bearer " + self.id_token}
+        if etag is not None:
+            headers["If-Match"] = etag
+        data, _ = _json_request(
+            self._url(path), method="PUT", payload=value,
+            headers=headers, opener=self.opener,
+        )
+        return data
+
+    def update(self, path: str, value: dict[str, Any]) -> Any:
+        headers = {"Authorization": "Bearer " + self.id_token}
+        data, _ = _json_request(
+            self._url(path), method="PATCH", payload=value,
+            headers=headers, opener=self.opener,
+        )
+        return data
+
+    def acquire_lease(
+        self,
+        uid: str,
+        device_id: str,
+        lease_id: str,
+        *,
+        now: float | None = None,
+        ttl_seconds: int = 45,
+    ) -> bool:
+        """Acquire only if no unexpired lease exists; ETag prevents dual leaders."""
+        now = time.time() if now is None else float(now)
+        path = f"users/{uid}/runtime/active_lease"
+        current, etag = self.get(path, with_etag=True)
+        if not etag:
+            raise SyncError("Firebase không trả ETag; từ chối cấp quyền quét thiếu an toàn.")
+        if isinstance(current, dict):
+            expires_at = float(current.get("expires_at", 0) or 0)
+            if expires_at > now and current.get("lease_id") != lease_id:
+                return False
+        lease = {
+            "device_id": str(device_id),
+            "lease_id": str(lease_id),
+            "heartbeat_at": now,
+            "expires_at": now + max(15, int(ttl_seconds)),
+        }
+        try:
+            self.put(path, lease, etag=etag)
+            return True
+        except LeaseConflict:
+            return False
+
+    def renew_lease(
+        self,
+        uid: str,
+        device_id: str,
+        lease_id: str,
+        *,
+        now: float | None = None,
+        ttl_seconds: int = 45,
+    ) -> bool:
+        now = time.time() if now is None else float(now)
+        path = f"users/{uid}/runtime/active_lease"
+        current, etag = self.get(path, with_etag=True)
+        if not etag or not isinstance(current, dict):
+            return False
+        if current.get("device_id") != device_id or current.get("lease_id") != lease_id:
+            return False
+        current.update({
+            "heartbeat_at": now,
+            "expires_at": now + max(15, int(ttl_seconds)),
+        })
+        try:
+            self.put(path, current, etag=etag)
+            return True
+        except LeaseConflict:
+            return False
+
+    def release_lease(self, uid: str, device_id: str, lease_id: str) -> bool:
+        path = f"users/{uid}/runtime/active_lease"
+        current, etag = self.get(path, with_etag=True)
+        if not etag or not isinstance(current, dict):
+            return False
+        if current.get("device_id") != device_id or current.get("lease_id") != lease_id:
+            return False
+        try:
+            self.put(path, None, etag=etag)
+            return True
+        except LeaseConflict:
+            return False
+
+    def set_presence(self, uid: str, device_id: str, presence: dict[str, Any]) -> None:
+        safe_presence = {
+            "online": bool(presence.get("online", True)),
+            "app_version": str(presence.get("app_version") or "")[:40],
+            "last_seen_at": float(presence.get("last_seen_at", time.time())),
+            "role": str(presence.get("role") or "secondary")[:20],
+        }
+        self.put(f"users/{uid}/devices/{device_id}/presence", safe_presence)
