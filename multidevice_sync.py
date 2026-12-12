@@ -723,7 +723,7 @@ class FirebaseRealtimeClient:
         now: float | None = None,
         ttl_seconds: int = 120,
     ) -> dict[str, Any] | None:
-        """Ask a lower-priority active scanner to stop before preferred takeover."""
+        """Ask a lower-priority active scanner to stop for a higher-priority device."""
         now = time.time() if now is None else float(now)
         requester, _requester_etag = self.get(f"users/{uid}/devices/{requester_device_id}")
         priorities = {"preferred": 0, "standby": 1, "temporary": 2}
@@ -736,7 +736,10 @@ class FirebaseRealtimeClient:
         if not owner_id or owner_id == requester_device_id:
             return None
         owner, _owner_etag = self.get(f"users/{uid}/devices/{owner_id}")
-        if isinstance(owner, dict) and owner.get("role") == "preferred":
+        owner_role = str(owner.get("role") or "temporary") if isinstance(owner, dict) else "temporary"
+        if owner_role not in priorities:
+            owner_role = "temporary"
+        if priorities[str(requester.get("role"))] >= priorities[owner_role]:
             return None
         path = f"users/{uid}/runtime/handoff_request"
         current, etag = self.get(path, with_etag=True)
