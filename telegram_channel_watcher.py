@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 import threading
@@ -427,6 +428,27 @@ def _plain_text(text: str) -> str:
     without_marks = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
     return without_marks.replace("đ", "d")
 
+def is_voucher_post(text: str) -> bool:
+    """Identify voucher-style wording for the display marker only."""
+    normalized = _plain_text(text)
+    return bool(re.search(r"\b(?:voucher|coupon|ma\b|hup\s+ma)\b", normalized))
+
+
+def _has_loi_gia_phrase(text: str) -> bool:
+    """Only the explicit 'lỗi giá' phrase triggers five markers and reminders."""
+    return bool(re.search(r"\bloi\s+gia\b", _plain_text(text)))
+
+
+def _telegram_html_text(text: str) -> str:
+    """Escape source text and bold only the explicit 'lỗi giá' phrase."""
+    escaped = html.escape(str(text or ""))
+    return re.sub(
+        r"\b(?:lỗi|loi)\s+(?:giá|gia)\b",
+        lambda match: f"<b>{match.group(0)}</b>",
+        escaped,
+        flags=re.IGNORECASE,
+    )
+
 
 def classify_product(text: str) -> str:
     """Classify using transparent product keywords; never infer a price verdict."""
@@ -583,6 +605,62 @@ class TelegramChannelWatcher:
         legacy = state.get("channels", {}).get(CHANNEL_USERNAME, {}).get("diagnostics", {})
         return legacy if isinstance(legacy, dict) else {}
 
+    def _start_error_price_reminder(
+        self, token: str, chat_id: str | int, error_chat_id: str | int | None,
+        now: float | None = None,
+    ) -> bool:
+        """Start one three-message reminder sequence; suppress restarts for 15 minutes."""
+        now = time.time() if now is None else float(now)
+        state = self._load_state()
+        current = state.get("error_price_reminder", {})
+        if isinstance(current, dict) and now < float(current.get("cooldown_until", 0) or 0):
+            return False
+
+        message = "💥 ĐANG CÓ DEAL LỖI GIÁ KÌA ANH! Mở Telegram kiểm tra ngay nhé."
+        destinations = list(dict.fromkeys(
+            str(value).strip() for value in (chat_id, error_chat_id)
+            if str(value or "").strip()
+        ))
+        state["error_price_reminder"] = {
+            "started_at": now,
+            "cooldown_until": now + 15 * 60,
+            "next_alerts": [now + 5 * 60, now + 10 * 60],
+            "next_index": 0,
+        }
+        self._write_state(state)
+        for destination in destinations:
+            send_message(token, destination, message)
+        return True
+
+    def _send_due_error_price_reminders(
+        self, token: str, chat_id: str | int, error_chat_id: str | int | None,
+        now: float | None = None,
+    ) -> int:
+        """Send reminder two and three at their five-minute deadlines."""
+        now = time.time() if now is None else float(now)
+        state = self._load_state()
+        sequence = state.get("error_price_reminder", {})
+        if not isinstance(sequence, dict):
+            return 0
+        deadlines = sequence.get("next_alerts", [])
+        index = int(sequence.get("next_index", 0) or 0)
+        destinations = list(dict.fromkeys(
+            str(value).strip() for value in (chat_id, error_chat_id)
+            if str(value or "").strip()
+        ))
+        sent = 0
+        message = "💥 ĐANG CÓ DEAL LỖI GIÁ KÌA ANH! Mở Telegram kiểm tra ngay nhé."
+        while index < len(deadlines) and now >= float(deadlines[index]):
+            for destination in destinations:
+                send_message(token, destination, message)
+            index += 1
+            sent += 1
+        if sent:
+            sequence["next_index"] = index
+            state["error_price_reminder"] = sequence
+            self._write_state(state)
+        return sent
+
     def _source_match(self, post: ChannelPost, source: ChannelSource):
         signal, evidence = error_price_signal(post.text)
         if signal == "error":
@@ -597,11 +675,11 @@ class TelegramChannelWatcher:
         if relevant and (post.comment_count or 0) >= 50:
             return ("error", (f"{post.comment_count} bình luận",))
         if signal == "deal":
-            return ("deal", ())
+            return ("voucher" if is_voucher_post(post.text) else "deal", ())
         if source.error_only:
             return None
         if relevant or has_deal_image:
-            return ("deal", ())
+            return ("voucher" if is_voucher_post(post.text) else "deal", ())
         return None
 
     def check_now(self) -> dict:
@@ -1067,8 +1145,6 @@ class TelegramChannelWatcher:
         error_chat_id: str | int | None = None,
         diagnostics: dict | None = None,
     ):
-        error_matches = matching_keywords(post.text)
-        hype_matches = hype_error_signals(post.text)
         voucher_percent = voucher_discount_percent(post.text)
         if kind is None:
             signal, _evidence = error_price_signal(post.text)
@@ -1079,6 +1155,9 @@ class TelegramChannelWatcher:
             else:
                 return False
 
+        # Classification priority: error price > voucher > ordinary deal.
+        if kind == "deal" and is_voucher_post(post.text):
+            kind = "voucher"
         configured_error_chat = str(error_chat_id or "").strip()
         destination_chat_id = (
             configured_error_chat
@@ -1086,45 +1165,50 @@ class TelegramChannelWatcher:
             else chat_id
         )
 
-        category = classify_product(post.text)
-        if kind == "error":
-            detail = "🚨 LỖI GIÁ"
+        has_explicit_error_phrase = _has_loi_gia_phrase(post.text)
+        if has_explicit_error_phrase:
+            marker = "💥💥💥💥💥"
+        elif kind == "error":
+            marker = "💥"
+        elif kind == "voucher":
+            marker = "🎁"
         else:
-            detail = "🔥 DEAL"
-        if voucher_percent is not None:
-            detail = f"{detail} {voucher_percent:g}%"
+            marker = "🍀"
 
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
         original_text = str(post.text or "(Bài đăng không có mô tả văn bản)")
-        message_lines = [original_text]
+        message_lines = [_telegram_html_text(original_text)]
         if original_link:
-            message_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
+            message_lines.extend(["", f"🔗 Bài gốc: {html.escape(original_link)}"])
         elif post.channel_label == "KIỂM THỬ NỘI BỘ":
             message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
-        message_lines.append(f"📣 Nguồn: {source_label} (@{post.channel_username})")
-        # The classification marker is deliberately the final line, after the
-        # untouched source text and source link.
-        message_lines.extend(["", detail])
-        full_message = "\n".join(message_lines).strip()
+        message_lines.append(
+            f"📣 Nguồn: {html.escape(source_label)} (@{html.escape(post.channel_username)})"
+        )
+        # All classification markers stay on the final line, after original text.
+        message_lines.extend(["", marker])
+        full_message = "\\n".join(message_lines).strip()
 
-        # Keep the original post image whenever one exists. Telegram limits a
-        # photo caption to 1,024 characters, so long posts are sent as the
-        # original photo followed by the complete text (not a truncated caption).
+        # Keep the original post image and complete text. No purchase or
+        # expandable inline buttons are attached to the Telegram notification.
         sent_text_messages = 0
         if post.photo_url:
             if len(full_message) <= 1024:
-                send_photo(token, destination_chat_id, post.photo_url, full_message)
+                send_photo(
+                    token, destination_chat_id, post.photo_url, full_message,
+                    parse_mode="HTML",
+                )
             else:
                 send_photo(token, destination_chat_id, post.photo_url, "")
                 chunks = _split_message(full_message, limit=3900)
                 for chunk in chunks:
-                    send_message(token, destination_chat_id, chunk)
+                    send_message(token, destination_chat_id, chunk, parse_mode="HTML")
                     sent_text_messages += 1
         else:
             chunks = _split_message(full_message, limit=3900)
             for chunk in chunks:
-                send_message(token, destination_chat_id, chunk)
+                send_message(token, destination_chat_id, chunk, parse_mode="HTML")
                 sent_text_messages += 1
         if diagnostics is not None:
             diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + sent_text_messages
@@ -1217,6 +1301,8 @@ class TelegramChannelWatcher:
                 matched += 1
                 fingerprint = self._fingerprint(post)
                 kind, _ = match
+                if _has_loi_gia_phrase(post.text):
+                    self._start_error_price_reminder(token, chat_id, error_chat_id)
                 # Fetches remain concurrent, but deduplication + Telegram send
                 # + durable signature writes are serialized across all enabled
                 # channels. This prevents two workers seeing the same unseen
@@ -1266,6 +1352,7 @@ class TelegramChannelWatcher:
             raise ValueError("Cần cấu hình Telegram Bot Token và Chat ID.")
 
         with self._poll_lock:
+            self._send_due_error_price_reminders(token, chat_id, error_chat_id)
             results = []
             errors = []
             # Fetch all channel previews together; handle each channel as soon
