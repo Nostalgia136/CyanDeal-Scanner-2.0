@@ -4,14 +4,14 @@ name: Build Windows EXE
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, rebuild/precision-deal-filter ]
     paths:
       - '**.py'
       - 'requirements.txt'
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
   push:
-    branches: [ main, master ]
+    branches: [ main, master, feature/three-deal-icons ]
     paths:
       - '**.py'
       - 'requirements.txt'
