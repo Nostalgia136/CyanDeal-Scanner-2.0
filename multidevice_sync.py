@@ -223,12 +223,17 @@ class GoogleFirebaseAuth:
         }
         if self.settings.google_client_secret:
             token_payload["client_secret"] = self.settings.google_client_secret
-        google_tokens, _ = _json_request(
+        form_request = urllib.request.Request(
             self.GOOGLE_TOKEN_URL,
+            data=urllib.parse.urlencode(token_payload).encode("utf-8"),
+            headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
             method="POST",
-            payload=token_payload,
-            opener=self.opener,
         )
+        try:
+            with self.opener(form_request, timeout=25) as response:
+                google_tokens = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            raise AuthenticationError(f"Không hoàn tất xác thực Google: {exc}") from exc
         access_token = str(google_tokens.get("access_token") or "")
         if not access_token:
             raise AuthenticationError("Google không cấp access token.")
