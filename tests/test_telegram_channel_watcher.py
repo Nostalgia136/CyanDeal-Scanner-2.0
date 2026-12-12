@@ -182,7 +182,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertTrue(result)
         send_image.assert_called_once()
         caption = send_image.call_args.args[3]
-        self.assertIn("🚨", caption)
+        self.assertIn("💥💥💥💥💥", caption)
+        self.assertIn("<b>Lỗi giá</b>", caption)
         self.assertIn("Lỗi giá tai nghe Bluetooth", caption)
         self.assertIn("https://t.me/cuongtruewireless/51047", caption)
         send_text.assert_not_called()
@@ -700,7 +701,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
         error_message = send_text.call_args_list[0].args[2]
         error_lines = error_message.splitlines()
-        self.assertEqual(error_lines[0], "🚨 LỖI GIÁ")
+        self.assertIn("<b>Lỗi giá</b>", error_message)
+        self.assertTrue(error_message.rstrip().endswith("💥💥💥💥💥"))
         self.assertIn(error_post.text, error_message)
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
         self.assertIn(deal_post.text, send_text.call_args_list[1].args[2])
