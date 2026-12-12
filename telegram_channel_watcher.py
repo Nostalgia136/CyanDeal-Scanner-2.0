@@ -433,14 +433,14 @@ def _plain_text(text: str) -> str:
 
 def _has_loi_gia_phrase(text: str) -> bool:
     """Detect the literal 'lỗi giá' phrase, accent/case-insensitively."""
-    return bool(re.search(r"\\bloi\\s+gia\\b", _plain_text(text)))
+    return bool(re.search(r"\bloi\s+gia\b", _plain_text(text)))
 
 
 def _telegram_html_text(text: str) -> str:
     """Escape source text for Telegram HTML and bold explicit 'lỗi giá' wording."""
     escaped = html.escape(str(text or ""))
     return re.sub(
-        r"\\b(?:lỗi|loi)\\s+(?:giá|gia)\\b",
+        r"\b(?:lỗi|loi)\s+(?:giá|gia)\b",
         lambda match: f"<b>{match.group(0)}</b>",
         escaped,
         flags=re.IGNORECASE,
