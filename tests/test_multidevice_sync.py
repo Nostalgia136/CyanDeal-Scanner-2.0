@@ -11,6 +11,9 @@ from multidevice_sync import (
     SyncNotConfigured,
     SyncSettings,
     new_device_id,
+    save_session,
+    load_session,
+    clear_session,
 )
 
 
@@ -146,6 +149,38 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertFalse(client.renew_lease(
             "uid", "device-b", "lease-b", now=200
         ))
+
+    def test_session_is_saved_only_through_secret_store(self):
+        session = FirebaseSession(
+            uid="uid-1", email="a@example.com", display_name="A",
+            id_token="id-secret", refresh_token="refresh-secret", expires_at=9999,
+        )
+        saved = {}
+
+        def fake_save(value, path):
+            saved["value"] = value
+            saved["path"] = path
+
+        with patch("multidevice_sync.save_secret", side_effect=fake_save):
+            save_session(session, "session.dpapi")
+        self.assertEqual(saved["path"], "session.dpapi")
+        self.assertIn("refresh-secret", saved["value"])
+
+        with patch("multidevice_sync.load_secret", return_value=saved["value"]):
+            loaded = load_session("session.dpapi")
+        self.assertEqual(loaded.uid, "uid-1")
+        self.assertEqual(loaded.refresh_token, "refresh-secret")
+
+    def test_empty_session_store_returns_none(self):
+        with patch("multidevice_sync.load_secret", return_value=""):
+            self.assertIsNone(load_session("missing.dpapi"))
+
+    def test_clear_session_removes_local_token_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.dpapi"
+            path.write_text("encrypted", encoding="utf-8")
+            clear_session(path)
+            self.assertFalse(path.exists())
 
     def test_release_requires_matching_device_and_lease(self):
         def opener(request, timeout=25):
