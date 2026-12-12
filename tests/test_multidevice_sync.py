@@ -477,6 +477,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 "started_at": 150, "cooldown_until": 1050,
                 "next_alerts": [450, 750], "next_index": 0,
             },
+            "telegram_admin_offset": 40,
         }
         remote = {
             "channels": {"alpha": {"last_seen_id": 120}},
@@ -488,6 +489,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 "started_at": 150, "cooldown_until": 1050,
                 "next_alerts": [450, 750], "next_index": 1,
             },
+            "telegram_admin_offset": 50,
         }
         merged = merge_checkpoint_states(local, remote)
         self.assertEqual(merged["channels"]["alpha"]["last_seen_id"], 120)
@@ -495,6 +497,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertEqual(merged["sent_fingerprints"]["finger-a"], 250)
         self.assertEqual(len(merged["sent_deal_signatures"]), 1)
         self.assertEqual(merged["error_price_reminder"]["next_index"], 1)
+        self.assertEqual(merged["telegram_admin_offset"], 50)
 
     def test_checkpoint_projection_bounds_history(self):
         state = {
