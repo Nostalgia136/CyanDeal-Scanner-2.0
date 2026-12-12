@@ -182,6 +182,42 @@ class MultiDeviceSyncTests(unittest.TestCase):
             clear_session(path)
             self.assertFalse(path.exists())
 
+    def test_active_lease_cannot_be_reclaimed_with_same_lease_id_from_other_device(self):
+        calls = []
+
+        def opener(request, timeout=25):
+            calls.append(request)
+            return FakeResponse(
+                {"device_id": "device-a", "lease_id": "shared-id", "expires_at": 500},
+                {"ETag": '"v1"'},
+            )
+
+        client = FirebaseRealtimeClient(
+            "https://example-default-rtdb.firebaseio.com",
+            "id-token",
+            opener=opener,
+        )
+        self.assertFalse(client.acquire_lease(
+            "uid", "device-b", "shared-id", now=200
+        ))
+        self.assertEqual(len(calls), 1)
+
+    def test_expired_lease_cannot_be_renewed(self):
+        def opener(request, timeout=25):
+            return FakeResponse(
+                {"device_id": "device-a", "lease_id": "lease-a", "expires_at": 100},
+                {"ETag": '"v1"'},
+            )
+
+        client = FirebaseRealtimeClient(
+            "https://example-default-rtdb.firebaseio.com",
+            "id-token",
+            opener=opener,
+        )
+        self.assertFalse(client.renew_lease(
+            "uid", "device-a", "lease-a", now=200
+        ))
+
     def test_release_requires_matching_device_and_lease(self):
         def opener(request, timeout=25):
             return FakeResponse(
