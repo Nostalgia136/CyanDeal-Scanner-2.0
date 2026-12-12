@@ -407,7 +407,9 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
             self.assertIn("Lỗi giá", send_image.call_args.args[3])
-            send_text.assert_not_called()
+            send_text.assert_called_once()
+            reminder = send_text.call_args.args[2]
+            self.assertIn("ĐANG CÓ DEAL LỖI GIÁ KÌA ANH", reminder)
 
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -620,10 +622,16 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                  patch("telegram_channel_watcher.send_message", side_effect=capture):
                 result = watcher.poll("token", "main-chat", "error-chat")
             self.assertEqual(result["sent"], 2)
-            self.assertEqual(sent[0][0], "main-chat")
-            self.assertEqual(sent[1][0], "error-chat")
-            self.assertIn("💥", sent[1][1])
-            self.assertIn("Anker Soundcore Q20i - <b>lỗi giá</b> 499k", sent[1][1])
+            forwarded = [
+                item for item in sent
+                if "ĐANG CÓ DEAL LỖI GIÁ KÌA ANH" not in item[1]
+                and "VẪN ĐANG CÓ DEAL LỖI GIÁ KÌA ANH" not in item[1]
+            ]
+            self.assertEqual(len(forwarded), 2)
+            self.assertEqual(forwarded[0][0], "main-chat")
+            self.assertEqual(forwarded[1][0], "error-chat")
+            self.assertIn("💥", forwarded[1][1])
+            self.assertIn("Anker Soundcore Q20i - <b>lỗi giá</b> 499k", forwarded[1][1])
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -682,9 +690,9 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             TelegramChannelWatcher._relay_post(voucher_error, "token", "main-chat")
 
         messages = [call.args[2] for call in send_text.call_args_list]
-        self.assertIn("🍀", messages[0])
-        self.assertIn("🎁", messages[1])
-        self.assertIn("💥", messages[2])
+        self.assertTrue(messages[0].rstrip().endswith("🍀"))
+        self.assertTrue(messages[1].rstrip().endswith("🎁"))
+        self.assertTrue(messages[2].rstrip().endswith("💥"))
         for message in messages:
             self.assertNotIn("Deal thường", message)
             self.assertNotIn("Deal voucher", message)
