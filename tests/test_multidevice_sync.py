@@ -539,7 +539,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
         stop = client.set_desired_state("uid", "device-b", "stopped")
         self.assertEqual(start["generation"], 5)
         self.assertEqual(start["desired_state"], "running")
-        self.assertEqual(stop["generation"], 5)
+        self.assertEqual(stop["generation"], 6)
         self.assertEqual(stop["desired_state"], "stopped")
 
     def test_preferred_device_can_request_handoff_from_standby(self):
