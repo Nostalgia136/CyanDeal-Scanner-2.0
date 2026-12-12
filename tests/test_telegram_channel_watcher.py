@@ -646,7 +646,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                  patch("telegram_channel_watcher.send_message", side_effect=capture):
                 result = watcher.poll("token", "main-chat", "error-chat")
             self.assertEqual(result["sent"], 2)
-            deal_messages = [(chat, message) for chat, message in sent if "Anker Soundcore Q20i -" in message]
+            deal_messages = [(chat, message) for chat, message in sent if "Anker Soundcore Q20i - " in message]
             reminder_messages = [(chat, message) for chat, message in sent if "ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!" in message]
             self.assertEqual(len(deal_messages), 1)
             self.assertEqual(deal_messages[0][0], "error-chat")
