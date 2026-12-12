@@ -11,7 +11,7 @@ on:
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
   push:
-    branches: [ main, master ]
+    branches: [ main, master, recovery/build-250-requested-features ]
     paths:
       - '**.py'
       - 'requirements.txt'
