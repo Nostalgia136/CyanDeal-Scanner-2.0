@@ -715,7 +715,7 @@ class FirebaseRealtimeClient:
         lease, _etag = self.get(f"users/{uid}/runtime/active_lease")
         return lease if isinstance(lease, dict) else None
 
-    def request_preferred_handoff(
+    def request_priority_handoff(
         self,
         uid: str,
         requester_device_id: str,
@@ -726,8 +726,9 @@ class FirebaseRealtimeClient:
         """Ask a lower-priority active scanner to stop before preferred takeover."""
         now = time.time() if now is None else float(now)
         requester, _requester_etag = self.get(f"users/{uid}/devices/{requester_device_id}")
-        if not isinstance(requester, dict) or requester.get("role") != "preferred":
-            raise SyncError("Chỉ thiết bị ưu tiên mới được yêu cầu lấy lại quyền quét.")
+        priorities = {"preferred": 0, "standby": 1, "temporary": 2}
+        if not isinstance(requester, dict) or requester.get("role") not in priorities:
+            raise SyncError("Không xác định được thứ tự ưu tiên của thiết bị yêu cầu.")
         lease = self.read_active_lease(uid)
         if not lease or float(lease.get("expires_at", 0) or 0) <= now:
             return None
@@ -903,8 +904,7 @@ class MultiDeviceCoordinator:
             active = self.client.read_active_lease(self.uid)
             if active and float(active.get("expires_at", 0) or 0) > now:
                 self._no_lease_seen_at = None
-                if self.role == "preferred":
-                    self.client.request_preferred_handoff(self.uid, self.device_id)
+                self.client.request_priority_handoff(self.uid, self.device_id)
                 return False
 
             monotonic_now = time.monotonic()
