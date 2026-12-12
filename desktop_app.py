@@ -94,6 +94,8 @@ class CyanDealApp:
         self.sync_login_busy = False
         self._config_edit_generation = 0
         self._config_publish_lock = threading.Lock()
+        self._sync_transition_lock = threading.Lock()
+        self._sync_transitioning = False
         self._pending_admin_offset = 0
         self.admin_store.on_change = lambda _state: self._publish_shared_config_async()
 
@@ -133,7 +135,7 @@ class CyanDealApp:
         token = self.token.get().strip()
         if not token:
             return
-        if self.sync_service and (
+        if self.sync_service and self.sync_service.sync_enabled and (
             not self.sync_coordinator or not self.sync_coordinator.lease.held
         ):
             return
@@ -790,14 +792,32 @@ class CyanDealApp:
         config_error = None
         checkpoint_error = None
         try:
-            # A standalone watcher/admin bot must stop before cloud leadership
-            # is enabled, otherwise two devices can poll/send at once.
             was_running = self.running
+            # One registered device remains a fully local installation: do not
+            # stop its watcher/admin bot, create a lease, or start cloud runtime
+            # listeners. Keep only the device-presence listener so a second
+            # device can activate synchronization automatically.
+            if not status.get("sync_enabled", False):
+                self.sync_config_ready = False
+                self.sync_config_initialized = False
+                self.sync_checkpoint_initialized = False
+                self.sync_coordinator = None
+                self.sync_device_listener_stop.clear()
+                threading.Thread(
+                    target=self._device_listener_worker,
+                    name="CyanDealCloudDeviceListener",
+                    daemon=True,
+                ).start()
+                self._post(self._sync_login_single_device_ready, status)
+                return
+
+            # With two or more devices, stop local polling before cloud
+            # leadership is enabled so Telegram getUpdates has one owner.
             if was_running:
                 self._stop_local_scan_for_cloud()
             else:
                 self._stop_admin_bot()
-            sync_ready = not status.get("sync_enabled", False)
+            sync_ready = True
             config_initialized = False
             checkpoint_initialized = False
             if status.get("sync_enabled"):
@@ -853,6 +873,88 @@ class CyanDealApp:
         except Exception as exc:
             self._post(self._sync_login_prepare_failed, exc)
 
+    def _sync_login_single_device_ready(self, status):
+        self._update_sync_ui(status)
+        self.sync_status.set("Đang chạy độc lập trên một thiết bị · Đồng bộ đang tắt.")
+        self.sync_account_label.set(
+            f"Tài khoản: {status.get('email') or 'Google account'} · "
+            "1 thiết bị · Chế độ độc lập, chưa đồng bộ."
+        )
+        self._log(
+            "Chỉ có một thiết bị CyanDeal: giữ nguyên quét Telegram và bot quản trị chạy cục bộ; "
+            "chưa bật đồng bộ cloud."
+        )
+
+    def _activate_multidevice_worker(self, service, status):
+        # Called once when the presence listener detects the second device.
+        with self._sync_transition_lock:
+            if self._sync_transitioning or self.sync_coordinator is not None:
+                return
+            self._sync_transitioning = True
+        try:
+            was_running = self.running
+            if was_running:
+                self._stop_local_scan_for_cloud()
+            else:
+                self._stop_admin_bot()
+
+            self.watcher.set_state_callback(self._on_watcher_state_change)
+            checkpoint_state = service.synchronize_watcher_state(self.watcher)
+            self._pending_admin_offset = int(
+                checkpoint_state.get("telegram_admin_offset", 0) or 0
+            )
+            merged = service.initialize_shared_config(self._shared_config_snapshot())
+            coordinator = service.create_coordinator(
+                on_start=self._coordinator_start,
+                on_stop=self._coordinator_stop,
+                on_status=lambda message: self._post(self._sync_log, message),
+            )
+            self.sync_coordinator = coordinator
+            self.sync_config_ready = True
+            self.sync_config_initialized = True
+            self.sync_checkpoint_initialized = True
+            self.sync_monitor_stop.clear()
+            threading.Thread(
+                target=coordinator.run_monitor,
+                args=(self.sync_monitor_stop,),
+                name="CyanDealCloudRuntimeMonitor",
+                daemon=True,
+            ).start()
+            self.sync_config_listener_stop.clear()
+            threading.Thread(
+                target=self._config_listener_worker,
+                name="CyanDealCloudConfigListener",
+                daemon=True,
+            ).start()
+            if was_running:
+                coordinator.request_start()
+            else:
+                coordinator.reconcile()
+            refreshed = service.refresh_devices()
+            self._post(
+                self._finish_automatic_multidevice_activation,
+                refreshed, merged, self._pending_admin_offset,
+            )
+        except Exception as exc:
+            self._post(
+                self._sync_log,
+                "Đã phát hiện thiết bị thứ hai nhưng chưa chuyển sang đồng bộ an toàn; "
+                f"ứng dụng giữ trạng thái an toàn: {exc}",
+            )
+        finally:
+            with self._sync_transition_lock:
+                self._sync_transitioning = False
+
+    def _finish_automatic_multidevice_activation(self, status, merged, admin_offset):
+        self._apply_remote_config(merged)
+        self._pending_admin_offset = int(admin_offset or 0)
+        self._update_sync_ui(status)
+        self.sync_status.set("Đã phát hiện thiết bị thứ hai · Đồng bộ đa thiết bị đã bật.")
+        self._log(
+            "Đã tự động chuyển từ chế độ một máy sang đồng bộ đa thiết bị; "
+            "quyền quét được quản lý bằng lease độc quyền."
+        )
+
     def _sync_login_ready(
         self, status, merged, sync_ready, config_initialized,
         checkpoint_initialized, config_error, checkpoint_error, admin_offset
@@ -894,6 +996,14 @@ class CyanDealApp:
             try:
                 status = service.refresh_devices()
                 self._post(self._update_sync_ui, status)
+                if status.get("sync_enabled") and self.sync_coordinator is None:
+                    threading.Thread(
+                        target=self._activate_multidevice_worker,
+                        args=(service, status),
+                        name="CyanDealActivateMultiDevice",
+                        daemon=True,
+                    ).start()
+                    return
                 if status.get("sync_enabled") and not self.sync_config_initialized:
                     merged = service.initialize_shared_config(self._shared_config_snapshot())
                     self._post(self._finish_cloud_config_sync, merged)
@@ -1613,7 +1723,7 @@ class CyanDealApp:
             self.start()
 
     def start(self):
-        if self.sync_service:
+        if self.sync_service and self.sync_coordinator:
             if not self.sync_coordinator:
                 messagebox.showwarning(
                     "Đồng bộ chưa sẵn sàng",
