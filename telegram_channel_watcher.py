@@ -373,7 +373,7 @@ def voucher_alert_kind(text: str) -> str | None:
 def is_voucher_post(text: str) -> bool:
     """Identify voucher-labelled offers for display; thresholds remain separate."""
     normalized = _plain_text(text)
-    return bool(re.search(r"\b(?:voucher|coupon|ma giam(?: gia)?|ma uu dai)\b", normalized))
+    return bool(re.search(r"\b(?:voucher|coupon|ma(?: giam(?: gia)?| uu dai)?)\b", normalized))
 
 
 def error_price_signal(text: str) -> tuple[str, tuple[str, ...]]:
