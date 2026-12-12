@@ -20,6 +20,7 @@ def send_message(
     timeout: int = 20,
     url: str = "",
     keyboard: list[list[dict]] | None = None,
+    parse_mode: str | None = None,
 ) -> dict:
     """
     Send a Telegram message.
@@ -47,6 +48,8 @@ def send_message(
         "text": message,
         "disable_web_page_preview": "true",
     }
+    if parse_mode:
+        payload["parse_mode"] = str(parse_mode)
 
     url = str(url).strip()
     if keyboard:
@@ -126,12 +129,15 @@ def _send_photo_bytes(
     timeout: int,
     url: str,
     keyboard: list[list[dict]] | None = None,
+    parse_mode: str | None = None,
 ) -> dict:
     boundary = "----CyanDealScanner" + uuid.uuid4().hex
     fields = {
         "chat_id": chat_id,
         "caption": str(caption)[:1024],
     }
+    if parse_mode:
+        fields["parse_mode"] = str(parse_mode)
     url = str(url).strip()
     if keyboard:
         fields["reply_markup"] = json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False)
@@ -184,6 +190,7 @@ def send_photo(
     timeout: int = 20,
     url: str = "",
     keyboard: list[list[dict]] | None = None,
+    parse_mode: str | None = None,
 ) -> dict:
     """Send a photo by URL, then upload its bytes if Telegram cannot fetch that URL."""
     token = str(token).strip()
@@ -207,6 +214,8 @@ def send_photo(
         "photo": photo_url,
         "caption": str(caption)[:1024],
     }
+    if parse_mode:
+        payload["parse_mode"] = str(parse_mode)
     if keyboard:
         payload["reply_markup"] = json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False)
     elif url:
@@ -260,7 +269,7 @@ def send_photo(
                 )
             )
         return _send_photo_bytes(
-            token, chat_id, image_data, content_type, caption, timeout, url, keyboard
+            token, chat_id, image_data, content_type, caption, timeout, url, keyboard, parse_mode
         )
     except Exception as upload_error:
         raise RuntimeError(
