@@ -1467,14 +1467,24 @@ class CyanDealApp:
         # Called by the coordinator off the Tk thread. Do not return until both
         # Telegram long-poll and channel watcher have stopped, or keep the lease.
         self._call_ui_sync(self._signal_local_stop)
-        self._stop_admin_bot(timeout=40)
+        self.admin_stop_event.set()
         worker = self.worker
+        admin_thread = self.admin_thread
         if worker and worker.is_alive() and worker is not threading.current_thread():
-            worker.join(timeout=45)
+            worker.join(timeout=35)
             if worker.is_alive():
                 raise RuntimeError(
                     "Bộ quét Telegram chưa dừng xong; giữ quyền quét để tránh hai máy chạy cùng lúc."
                 )
+        if admin_thread and admin_thread.is_alive() and admin_thread is not threading.current_thread():
+            admin_thread.join(timeout=35)
+            if admin_thread.is_alive():
+                raise RuntimeError(
+                    "Bot quản trị Telegram chưa dừng xong; giữ quyền quét để tránh xung đột getUpdates."
+                )
+        self.admin_thread = None
+        self.admin_bot = None
+        self.admin_stop_event = threading.Event()
         self._call_ui_sync(self._finish_stop)
     def _finish_stop(self):
         self.running = False
