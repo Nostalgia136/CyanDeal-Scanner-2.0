@@ -568,7 +568,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 return None
             def read_active_lease(self, _uid):
                 return {"device_id": "standby", "expires_at": 500}
-            def request_preferred_handoff(self, *_args):
+            def request_priority_handoff(self, *_args):
                 self.requested = True
                 return {"request_id": "r1"}
 
@@ -725,8 +725,15 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertEqual(request["target_device"], "standby")
         self.assertEqual(writes[0][0], "users/uid/runtime/handoff_request")
 
-    def test_non_preferred_device_cannot_request_handoff(self):
-        store = {"users/uid/devices/standby": {"role": "standby"}}
+    def test_standby_can_request_handoff_from_temporary_device(self):
+        store = {
+            "users/uid/devices/standby": {"role": "standby"},
+            "users/uid/devices/phone": {"role": "temporary"},
+            "users/uid/runtime/active_lease": {
+                "device_id": "phone", "lease_id": "lease-phone", "expires_at": 500,
+            },
+        }
+
         class MemoryClient(FirebaseRealtimeClient):
             def __init__(self):
                 pass
@@ -734,8 +741,33 @@ class MultiDeviceSyncTests(unittest.TestCase):
             def get(self, path, *, with_etag=False):
                 return store.get(path), '"v1"'
 
-        with self.assertRaises(Exception):
-            MemoryClient().request_preferred_handoff("uid", "standby", now=200)
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                return value
+
+        request = MemoryClient().request_priority_handoff("uid", "standby", now=200)
+        self.assertEqual(request["requested_by"], "standby")
+        self.assertEqual(request["target_device"], "phone")
+
+    def test_temporary_device_cannot_reclaim_from_standby(self):
+        store = {
+            "users/uid/devices/phone": {"role": "temporary"},
+            "users/uid/devices/standby": {"role": "standby"},
+            "users/uid/runtime/active_lease": {
+                "device_id": "standby", "lease_id": "lease-b", "expires_at": 500,
+            },
+        }
+
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+        self.assertIsNone(
+            MemoryClient().request_priority_handoff("uid", "phone", now=200)
+        )
 
     def test_clear_handoff_request_requires_matching_request_id(self):
         store = {
