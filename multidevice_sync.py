@@ -408,7 +408,7 @@ class FirebaseRealtimeClient:
         lease_id: str,
         *,
         now: float | None = None,
-        ttl_seconds: int = 45,
+        ttl_seconds: int = 90,
     ) -> bool:
         """Acquire only if no unexpired lease exists; ETag prevents dual leaders."""
         now = time.time() if now is None else float(now)
@@ -442,7 +442,7 @@ class FirebaseRealtimeClient:
         lease_id: str,
         *,
         now: float | None = None,
-        ttl_seconds: int = 45,
+        ttl_seconds: int = 90,
     ) -> bool:
         now = time.time() if now is None else float(now)
         path = f"users/{uid}/runtime/active_lease"
@@ -544,7 +544,7 @@ class ScannerLeaseController:
         device_id: str,
         *,
         lease_id: str | None = None,
-        ttl_seconds: int = 45,
+        ttl_seconds: int = 90,
         heartbeat_seconds: int = 12,
         on_lost: Callable[[], None] | None = None,
     ):
@@ -554,8 +554,10 @@ class ScannerLeaseController:
         self.lease_id = lease_id or uuid.uuid4().hex
         self.ttl_seconds = max(30, int(ttl_seconds))
         self.heartbeat_seconds = max(5, min(int(heartbeat_seconds), self.ttl_seconds // 3))
+        self.safety_margin_seconds = max(5, min(int(safety_margin_seconds), self.ttl_seconds // 2))
         self.on_lost = on_lost
         self.held = False
+        self._deadline_monotonic = 0.0
         self._lock = threading.Lock()
 
     def acquire(self) -> bool:
@@ -566,6 +568,8 @@ class ScannerLeaseController:
                 self.uid, self.device_id, self.lease_id,
                 ttl_seconds=self.ttl_seconds,
             )
+            if self.held:
+                self._deadline_monotonic = time.monotonic() + self.ttl_seconds
             return self.held
 
     def renew(self) -> bool:
@@ -581,6 +585,9 @@ class ScannerLeaseController:
                 renewed = False
             if not renewed:
                 self.held = False
+                self._deadline_monotonic = 0.0
+            else:
+                self._deadline_monotonic = time.monotonic() + self.ttl_seconds
         if not renewed and self.on_lost:
             self.on_lost()
         return renewed
@@ -596,7 +603,23 @@ class ScannerLeaseController:
             except SyncError:
                 released = False
             self.held = False
+            self._deadline_monotonic = 0.0
             return released
+
+    def is_valid(self) -> bool:
+        """Return false before lease expiry, with a safety margin after sleep/resume."""
+        with self._lock:
+            valid = (
+                self.held
+                and time.monotonic() < self._deadline_monotonic - self.safety_margin_seconds
+            )
+            lost = self.held and not valid
+            if lost:
+                self.held = False
+                self._deadline_monotonic = 0.0
+        if lost and self.on_lost:
+            self.on_lost()
+        return valid
 
     def run_heartbeat(self, stop_event: threading.Event) -> None:
         """Run in a daemon thread; a lost lease invokes on_lost and exits."""
