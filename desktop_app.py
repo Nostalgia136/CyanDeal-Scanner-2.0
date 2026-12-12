@@ -956,15 +956,15 @@ class CyanDealApp:
             "Thiết bị này đang quét. Đăng xuất sẽ nhường quyền quét cho máy khác nếu có. Tiếp tục?",
         ):
             return
-        self.sync_monitor_stop.set()
-        self.sync_device_listener_stop.set()
-        self.sync_config_listener_stop.set()
         service = self.sync_service
         try:
             service.close(sign_out=True)
         except Exception as exc:
             messagebox.showerror("Chưa đăng xuất an toàn", str(exc))
             return
+        self.sync_monitor_stop.set()
+        self.sync_device_listener_stop.set()
+        self.sync_config_listener_stop.set()
         self.sync_service = None
         self.sync_coordinator = None
         self.sync_config_ready = False
@@ -1574,9 +1574,6 @@ class CyanDealApp:
     def _on_close(self):
         if self.sync_service:
             service = self.sync_service
-            self.sync_monitor_stop.set()
-            self.sync_device_listener_stop.set()
-            self.sync_config_listener_stop.set()
             self.status.set("Đang dừng an toàn và nhường quyền quét…")
 
             def close_worker():
@@ -1589,6 +1586,9 @@ class CyanDealApp:
                         f"CyanDeal chưa xác nhận được rằng bộ quét đã dừng: {exc}",
                     )
                     return
+                self.sync_monitor_stop.set()
+                self.sync_device_listener_stop.set()
+                self.sync_config_listener_stop.set()
                 self._post(self.root.destroy)
 
             threading.Thread(
