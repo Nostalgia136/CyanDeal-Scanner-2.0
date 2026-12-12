@@ -7,6 +7,20 @@ from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 
 
 class AdminUserStoreTests(unittest.TestCase):
+    def test_owner_admin_registry_can_be_exported_and_restored(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = AdminUserStore(Path(folder) / "first.json")
+            first.record_user({"id": 12345, "first_name": "Owner"})
+            first.record_user({"id": 23456, "first_name": "Admin"})
+            first.set_owner_once("12345")
+            first.add_admin("23456", ["recent", "status"])
+
+            second = AdminUserStore(Path(folder) / "second.json")
+            second.replace_state(first.export_state())
+            self.assertEqual(second.role("12345"), "owner")
+            self.assertEqual(second.role("23456"), "admin")
+            self.assertEqual(second.users["23456"]["permissions"], ["recent", "status"])
+
     def test_owner_is_immutable_and_can_manage_admins(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")
