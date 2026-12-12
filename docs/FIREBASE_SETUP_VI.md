@@ -1,0 +1,41 @@
+# Thiết lập Firebase cho CyanDeal Multi-Device
+
+Tài liệu này dành cho giai đoạn kết nối beta. Không cần làm ngay trong lúc bản EXE hiện tại vẫn đang được sử dụng.
+
+## Vì sao cần Firebase?
+
+Firebase chỉ làm nhiệm vụ đăng nhập Google, lưu cấu hình dùng chung và điều phối quyền quét giữa các thiết bị. Firebase không tự quét deal thay máy tính. Khi tất cả thiết bị đều tắt thì CyanDeal không quét.
+
+## Các giá trị ứng dụng sẽ cần
+
+- Firebase Web API Key
+- Firebase Realtime Database URL
+- Google OAuth Desktop Client ID
+- Google OAuth Desktop Client Secret (nếu Google yêu cầu ở bước đổi authorization code)
+
+Đây là cấu hình dự án. Không gửi mật khẩu Google, service-account JSON, private key hoặc mã khôi phục cho bất kỳ ai. CyanDeal không cần các thông tin quản trị đó.
+
+## Tạo dự án
+
+1. Đăng nhập Google và mở Firebase Console.
+2. Tạo một dự án Firebase riêng tên CyanDeal.
+3. Trong Authentication, bật Google làm nhà cung cấp đăng nhập.
+4. Tạo Realtime Database ở chế độ khóa.
+5. Chép nội dung file firebase.database.rules.json của repository vào tab Rules rồi Publish.
+6. Trong Project settings, đăng ký một Web App để lấy Firebase Web API Key.
+7. Trong Google Cloud Console của cùng dự án, cấu hình OAuth consent screen và tạo OAuth Client ID loại Desktop App.
+8. Chỉ thêm đúng tài khoản Google của anh vào danh sách test users nếu màn hình consent đang ở chế độ Testing.
+
+## Nguyên tắc miễn phí và bảo mật
+
+- Chọn Firebase Spark (no-cost). Không bật billing và không nâng cấp tự động.
+- Không tạo service account key.
+- Không mở quyền đọc/ghi công khai cho Realtime Database.
+- Không lưu Telegram Bot Token, Chat ID, Firebase refresh token hoặc dữ liệu bí mật trong Firebase.
+- Mỗi Windows PC lưu phiên đăng nhập Firebase bằng Windows DPAPI riêng trên máy đó.
+- Bot Token Telegram vẫn cần được cấu hình cục bộ trên thiết bị có thể làm máy quét. DPAPI của Windows không thể chép sang PC khác.
+- Nếu Firebase vượt hạn mức miễn phí, ứng dụng phải báo Offline/Quota và không được âm thầm tính phí.
+
+## Lưu ý trước khi kết nối thật
+
+Mã nguồn hiện đang ở giai đoạn nền tảng. Cần hoàn tất giao diện đăng nhập, đồng bộ cấu hình, kiểm soát thiết bị và kiểm thử lease trước khi đưa các giá trị dự án vào bản beta. Không nhập thông tin dự án vào EXE hiện tại.
