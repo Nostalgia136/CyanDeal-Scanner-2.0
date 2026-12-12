@@ -100,13 +100,13 @@ def build_preview(scenario: str) -> dict:
     captured = {"chunks": [], "photos": [], "compact": ""}
     dry_watcher = _DryRunWatcher()
 
-    def capture_photo(_token, _chat_id, photo_url, caption, keyboard=None):
+    def capture_photo(_token, _chat_id, photo_url, caption, keyboard=None, **_kwargs):
         captured["photos"].append({"photo_url": photo_url, "caption": caption})
         captured["photo_url"] = photo_url
         captured["compact"] = caption
         return {"ok": True, "dry_run": True}
 
-    def capture_text(_token, _chat_id, message, keyboard=None):
+    def capture_text(_token, _chat_id, message, keyboard=None, **_kwargs):
         captured["chunks"].append(message)
         if not captured["compact"]:
             captured["compact"] = message
