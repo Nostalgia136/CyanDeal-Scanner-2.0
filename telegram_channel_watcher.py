@@ -1188,7 +1188,7 @@ class TelegramChannelWatcher:
         )
         # All classification markers stay on the final line, after original text.
         message_lines.extend(["", marker])
-        full_message = "\\n".join(message_lines).strip()
+        full_message = "\n".join(message_lines).strip()
 
         # Keep the original post image and complete text. No purchase or
         # expandable inline buttons are attached to the Telegram notification.
