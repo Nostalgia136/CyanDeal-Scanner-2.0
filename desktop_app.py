@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import platform
 import threading
 import time
 import tkinter as tk
@@ -15,6 +16,10 @@ from secret_store import load_secret, save_secret
 from telegram_channel_watcher import ChannelSource, TelegramChannelWatcher
 from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
+from multidevice_sync import (
+    MultiDeviceAccountService, SyncError, SyncSettings,
+    load_public_sync_settings, save_public_sync_settings,
+)
 
 POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
@@ -61,12 +66,37 @@ class CyanDealApp:
         self.admin_thread = None
         self.admin_bot = None
 
+        self.sync_settings_path = DATA_DIR / "sync_settings.json"
+        self.sync_session_path = DATA_DIR / "firebase_session.dpapi"
+        self.sync_device_id_path = DATA_DIR / "device.id"
+        self.sync_client_secret_path = DATA_DIR / "google_oauth_client_secret.dpapi"
+        try:
+            sync_values = load_public_sync_settings(self.sync_settings_path)
+        except Exception:
+            sync_values = {"firebase_api_key": "", "database_url": "", "google_client_id": ""}
+        self.sync_firebase_api_key = tk.StringVar(value=sync_values["firebase_api_key"])
+        self.sync_database_url = tk.StringVar(value=sync_values["database_url"])
+        self.sync_google_client_id = tk.StringVar(value=sync_values["google_client_id"])
+        self.sync_google_client_secret = tk.StringVar(
+            value=load_secret(self.sync_client_secret_path) or ""
+        )
+        self.sync_status = tk.StringVar(value="Chưa đăng nhập Google")
+        self.sync_account_label = tk.StringVar(value="Chưa kết nối tài khoản CyanDeal.")
+        self.sync_service = None
+        self.sync_coordinator = None
+        self.sync_monitor_stop = threading.Event()
+        self.sync_device_listener_stop = threading.Event()
+        self.sync_config_listener_stop = threading.Event()
+        self.sync_config_ready = False
+        self.sync_login_busy = False
+
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self._restore_diagnostics()
         self._log("CyanDeal Telegram Edition đã khởi động.")
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
         self._ensure_admin_bot()
+        self._restore_cloud_session()
         self.root.after(3000, self._periodic_refresh_admin_users)
 
     def _periodic_refresh_admin_users(self):
@@ -205,6 +235,7 @@ class CyanDealApp:
             ("channels", "Kênh Telegram"),
             ("rules", "Kết nối & quy tắc"),
             ("users", "Quản lý người dùng"),
+            ("sync", "Đồng bộ thiết bị"),
             ("log", "Nhật ký"),
         )
         for column, (key, label) in enumerate(tab_specs):
@@ -224,12 +255,14 @@ class CyanDealApp:
         channels_tab = ttk.Frame(page_host, padding=10)
         rules_tab = ttk.Frame(page_host, padding=10)
         users_tab = ttk.Frame(page_host, padding=10)
+        sync_tab = ttk.Frame(page_host, padding=10)
         log_tab = ttk.Frame(page_host, padding=10)
         self._tab_frames = {
             "overview": overview,
             "channels": channels_tab,
             "rules": rules_tab,
             "users": users_tab,
+            "sync": sync_tab,
             "log": log_tab,
         }
         for page in self._tab_frames.values():
