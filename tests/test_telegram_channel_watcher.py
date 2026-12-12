@@ -619,7 +619,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 2)
             self.assertEqual(sent[0][0], "main-chat")
             self.assertEqual(sent[1][0], "error-chat")
-            self.assertIn("🚨 Cảnh báo", sent[1][1])
+            self.assertIn("🔥", sent[1][1])
             self.assertIn("Anker Soundcore Q20i - lỗi giá 499k", sent[1][1])
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
@@ -664,6 +664,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             )
         message = send_text.call_args.args[2]
         self.assertNotIn("Nhóm lỗi giá", message)
+        self.assertNotIn("Cảnh báo", message)
+        self.assertIn("🔥", message)
         self.assertIn("Tai nghe lỗi giá 99.000đ", message)
 
     def test_error_price_posts_go_to_separate_chat_and_normal_deals_stay_main(self):
