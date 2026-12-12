@@ -25,6 +25,7 @@ from multidevice_sync import (
     merge_shared_config,
     ScannerLeaseController,
     MultiDeviceCoordinator,
+    MultiDeviceAccountService,
     ScannerCheckpointSynchronizer,
     merge_checkpoint_states,
     export_checkpoint_state,
@@ -53,6 +54,27 @@ class FakeResponse:
 
 
 class MultiDeviceSyncTests(unittest.TestCase):
+    def test_one_registered_device_keeps_cloud_sync_disabled(self):
+        service = MultiDeviceAccountService.__new__(MultiDeviceAccountService)
+        service.devices = {"pc-home": {"role": "preferred", "revoked": False}}
+        self.assertFalse(service.sync_enabled)
+
+    def test_second_active_device_enables_cloud_sync(self):
+        service = MultiDeviceAccountService.__new__(MultiDeviceAccountService)
+        service.devices = {
+            "pc-home": {"role": "preferred", "revoked": False},
+            "pc-office": {"role": "standby", "revoked": False},
+        }
+        self.assertTrue(service.sync_enabled)
+
+    def test_revoked_devices_do_not_count_toward_sync_activation(self):
+        service = MultiDeviceAccountService.__new__(MultiDeviceAccountService)
+        service.devices = {
+            "pc-home": {"role": "preferred", "revoked": False},
+            "old-pc": {"role": "standby", "revoked": True},
+        }
+        self.assertFalse(service.sync_enabled)
+
     def test_settings_require_firebase_and_google_configuration(self):
         with self.assertRaises(SyncNotConfigured):
             SyncSettings("", "", "").validate()
