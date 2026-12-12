@@ -908,6 +908,9 @@ def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
     diagnostics = source.get("last_diagnostics")
     if isinstance(diagnostics, dict):
         result["last_diagnostics"] = diagnostics
+    admin_offset = source.get("telegram_admin_offset")
+    if isinstance(admin_offset, (int, float)):
+        result["telegram_admin_offset"] = max(0, int(admin_offset))
     return result
 
 
@@ -990,6 +993,13 @@ def merge_checkpoint_states(
             alert_map.values(),
             key=lambda item: float(item.get("timestamp", 0) or 0),
         )[-100:]
+
+    admin_offset = max(
+        int(local.get("telegram_admin_offset", 0) or 0),
+        int(remote.get("telegram_admin_offset", 0) or 0),
+    )
+    if admin_offset:
+        merged["telegram_admin_offset"] = admin_offset
 
     local_diag = local.get("last_diagnostics")
     remote_diag = remote.get("last_diagnostics")
