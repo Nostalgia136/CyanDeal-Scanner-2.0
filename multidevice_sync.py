@@ -846,10 +846,17 @@ class CloudConfigSynchronizer:
         self.uid = str(uid)
         self.device_id = str(device_id)
 
-    def initialize(self, local_config: dict[str, Any]) -> dict[str, Any]:
+    def initialize(
+        self,
+        local_config: dict[str, Any],
+        *,
+        allow_initialize: bool = True,
+    ) -> dict[str, Any]:
         remote = self.client.pull_shared_config(self.uid)
         if remote is not None:
             return merge_shared_config(local_config, remote)
+        if not allow_initialize:
+            raise SyncError("Máy ưu tiên chưa đồng bộ cấu hình lên cloud. Hãy mở máy ưu tiên một lần.")
         try:
             self.client.push_shared_config(self.uid, self.device_id, local_config)
             return dict(local_config)
@@ -1057,6 +1064,164 @@ class MultiDeviceCoordinator:
                     self._scanner_started = False
             self._no_lease_seen_at = None
             return self.lease.release()
+
+
+class MultiDeviceAccountService:
+    """Account/session/device bootstrap used by the Windows UI."""
+
+    def __init__(
+        self,
+        settings: SyncSettings,
+        session_path: str | Path,
+        device_id_path: str | Path,
+        device_label: str,
+        *,
+        opener: Callable = urllib.request.urlopen,
+        browser_open: Callable[[str], Any] = webbrowser.open,
+    ):
+        self.settings = settings
+        self.auth = GoogleFirebaseAuth(
+            settings, opener=opener, browser_open=browser_open
+        )
+        self.sessions = FirebaseSessionManager(self.auth, session_path)
+        self.device_id = new_device_id(device_id_path)
+        self.device_label = str(device_label or "CyanDeal device")[:80]
+        self.opener = opener
+        self.client: FirebaseRealtimeClient | None = None
+        self.role: str | None = None
+        self.devices: dict[str, Any] = {}
+        self.coordinator: MultiDeviceCoordinator | None = None
+
+    @property
+    def session(self) -> FirebaseSession | None:
+        return self.sessions.session
+
+    @property
+    def sync_enabled(self) -> bool:
+        return len(self.devices) >= 2
+
+    def _connect(self) -> dict[str, Any]:
+        session = self.sessions.session
+        if session is None:
+            raise AuthenticationError("Chưa đăng nhập Google vào CyanDeal.")
+        token = self.sessions.get_id_token()
+        self.client = FirebaseRealtimeClient(
+            self.settings.database_url,
+            token,
+            opener=self.opener,
+            token_provider=self.sessions.get_id_token,
+        )
+        self.role = self.client.register_device(
+            session.uid, self.device_id, self.device_label
+        )
+        self.devices = self.client.list_devices(session.uid)
+        self.client.set_presence(
+            session.uid,
+            self.device_id,
+            {
+                "online": True,
+                "app_version": "CyanDeal 2.x",
+                "last_seen_at": time.time(),
+                "role": self.role,
+            },
+        )
+        return self.account_status()
+
+    def sign_in(self) -> dict[str, Any]:
+        session = self.auth.sign_in()
+        self.sessions.set_session(session)
+        return self._connect()
+
+    def restore_session(self) -> dict[str, Any] | None:
+        if self.sessions.session is None:
+            return None
+        self.sessions.get_id_token()
+        return self._connect()
+
+    def refresh_devices(self) -> dict[str, Any]:
+        if self.client is None or self.sessions.session is None:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        self.devices = self.client.list_devices(self.sessions.session.uid)
+        return self.account_status()
+
+    def account_status(self) -> dict[str, Any]:
+        session = self.sessions.session
+        return {
+            "uid": session.uid if session else "",
+            "email": session.email if session else "",
+            "display_name": session.display_name if session else "",
+            "device_id": self.device_id,
+            "device_label": self.device_label,
+            "role": self.role or "",
+            "device_count": len(self.devices),
+            "sync_enabled": self.sync_enabled,
+            "devices": self.devices,
+        }
+
+    def initialize_shared_config(self, local_config: dict[str, Any]) -> dict[str, Any]:
+        if not self.sync_enabled:
+            return dict(local_config)
+        if self.client is None or self.sessions.session is None or not self.role:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        synchronizer = CloudConfigSynchronizer(
+            self.client, self.sessions.session.uid, self.device_id
+        )
+        return synchronizer.initialize(
+            local_config,
+            allow_initialize=(self.role == "preferred"),
+        )
+
+    def publish_shared_config(self, local_config: dict[str, Any]) -> dict[str, Any] | None:
+        if not self.sync_enabled:
+            return None
+        if self.client is None or self.sessions.session is None:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        return CloudConfigSynchronizer(
+            self.client, self.sessions.session.uid, self.device_id
+        ).publish(local_config)
+
+    def create_coordinator(
+        self,
+        *,
+        on_start: Callable[[], None],
+        on_stop: Callable[[], None],
+        on_status: Callable[[str], None] | None = None,
+    ) -> MultiDeviceCoordinator:
+        if self.client is None or self.sessions.session is None or not self.role:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        lease = ScannerLeaseController(
+            self.client, self.sessions.session.uid, self.device_id
+        )
+        self.coordinator = MultiDeviceCoordinator(
+            self.client,
+            self.sessions.session.uid,
+            self.device_id,
+            self.role,
+            lease,
+            on_start=on_start,
+            on_stop=on_stop,
+            on_status=on_status,
+        )
+        return self.coordinator
+
+    def close(self, *, sign_out: bool = False) -> None:
+        if self.coordinator:
+            self.coordinator.release_for_exit()
+            self.coordinator = None
+        if self.client and self.sessions.session:
+            try:
+                self.client.set_presence(
+                    self.sessions.session.uid,
+                    self.device_id,
+                    {"online": False, "last_seen_at": time.time(), "role": self.role or "temporary"},
+                )
+            except SyncError:
+                pass
+        if sign_out:
+            self.sessions.sign_out()
+            self.client = None
+            self.role = None
+            self.devices = {}
 
 
 class ScannerLeaseController:
