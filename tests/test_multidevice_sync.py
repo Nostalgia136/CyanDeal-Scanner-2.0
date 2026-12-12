@@ -13,6 +13,7 @@ from multidevice_sync import (
     FirebaseRealtimeClient,
     CloudConfigSynchronizer,
     FirebaseSession,
+    FirebaseSessionManager,
     GoogleFirebaseAuth,
     SyncNotConfigured,
     SyncSettings,
@@ -158,6 +159,47 @@ class MultiDeviceSyncTests(unittest.TestCase):
         form = urllib.parse.parse_qs(requests[0].data.decode("utf-8"))
         self.assertEqual(form["grant_type"], ["refresh_token"])
         self.assertEqual(form["refresh_token"], ["old-refresh-token"])
+
+    def test_session_manager_refreshes_expired_firebase_token(self):
+        expired = FirebaseSession(
+            uid="uid-1", email="user@example.com", display_name="Cyan",
+            id_token="old-id", refresh_token="old-refresh", expires_at=1,
+        )
+
+        class FakeAuth:
+            def __init__(self):
+                self.calls = []
+            def refresh(self, token):
+                self.calls.append(token)
+                return FirebaseSession(
+                    uid="uid-1", email="", display_name="",
+                    id_token="new-id", refresh_token="new-refresh",
+                    expires_at=time.time() + 3600,
+                )
+
+        auth = FakeAuth()
+        with patch("multidevice_sync.load_session", return_value=expired), \
+             patch("multidevice_sync.save_session") as save:
+            manager = FirebaseSessionManager(auth, "session.dpapi")
+            self.assertEqual(manager.get_id_token(), "new-id")
+            self.assertEqual(auth.calls, ["old-refresh"])
+            saved = save.call_args.args[0]
+            self.assertEqual(saved.email, "user@example.com")
+            self.assertEqual(saved.display_name, "Cyan")
+
+    def test_session_manager_keeps_valid_token_without_refresh(self):
+        valid = FirebaseSession(
+            uid="uid-1", email="", display_name="",
+            id_token="valid-id", refresh_token="refresh", expires_at=time.time() + 3600,
+        )
+
+        class FakeAuth:
+            def refresh(self, _token):
+                raise AssertionError("valid session should not refresh")
+
+        with patch("multidevice_sync.load_session", return_value=valid):
+            manager = FirebaseSessionManager(FakeAuth(), "session.dpapi")
+            self.assertEqual(manager.get_id_token(), "valid-id")
 
     def test_firebase_session_accepts_signin_response(self):
         session = FirebaseSession.from_auth_response({
