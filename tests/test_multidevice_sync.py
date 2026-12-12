@@ -14,6 +14,9 @@ from multidevice_sync import (
     save_session,
     load_session,
     clear_session,
+    export_shared_config,
+    merge_shared_config,
+    ScannerLeaseController,
 )
 
 
@@ -217,6 +220,70 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertFalse(client.renew_lease(
             "uid", "device-a", "lease-a", now=200
         ))
+
+    def test_shared_config_never_exports_local_bot_token(self):
+        exported = export_shared_config({
+            "bot_token": "must-not-leak",
+            "chat_id": "-100123",
+            "error_chat_id": "-100456",
+            "telegram_channels": [{"username": "example", "enabled": True}],
+            "local_path": "C:/private",
+        }, "device-a", revision=4, updated_at=123)
+        self.assertEqual(exported["revision"], 4)
+        self.assertNotIn("bot_token", exported["data"])
+        self.assertNotIn("local_path", exported["data"])
+        self.assertEqual(exported["data"]["chat_id"], "-100123")
+
+    def test_remote_config_merge_preserves_device_local_token(self):
+        local = {"bot_token": "local-secret", "chat_id": "old"}
+        remote = {
+            "schema_version": 1,
+            "revision": 2,
+            "data": {"chat_id": "new", "telegram_channels": []},
+        }
+        merged = merge_shared_config(local, remote)
+        self.assertEqual(merged["bot_token"], "local-secret")
+        self.assertEqual(merged["chat_id"], "new")
+
+    def test_remote_config_rejects_unknown_schema(self):
+        with self.assertRaises(Exception):
+            merge_shared_config({}, {"schema_version": 99, "data": {}})
+
+    def test_scanner_lease_controller_stops_when_renewal_is_lost(self):
+        class FakeClient:
+            def acquire_lease(self, *_args, **_kwargs):
+                return True
+
+            def renew_lease(self, *_args, **_kwargs):
+                return False
+
+            def release_lease(self, *_args, **_kwargs):
+                return True
+
+        lost = []
+        controller = ScannerLeaseController(
+            FakeClient(), "uid", "device-a",
+            on_lost=lambda: lost.append("stop"),
+        )
+        self.assertTrue(controller.acquire())
+        self.assertFalse(controller.renew())
+        self.assertFalse(controller.held)
+        self.assertEqual(lost, ["stop"])
+
+    def test_scanner_lease_controller_does_not_release_unowned_lease(self):
+        class FakeClient:
+            def acquire_lease(self, *_args, **_kwargs):
+                return False
+
+            def renew_lease(self, *_args, **_kwargs):
+                raise AssertionError("must not renew")
+
+            def release_lease(self, *_args, **_kwargs):
+                raise AssertionError("must not release")
+
+        controller = ScannerLeaseController(FakeClient(), "uid", "device-b")
+        self.assertFalse(controller.acquire())
+        self.assertFalse(controller.release())
 
     def test_release_requires_matching_device_and_lease(self):
         def opener(request, timeout=25):
