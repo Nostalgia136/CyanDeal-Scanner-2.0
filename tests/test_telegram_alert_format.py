@@ -25,8 +25,9 @@ class TelegramAlertFormatTests(unittest.TestCase):
             self.assertTrue(sent)
             photo.assert_called_once()
             caption = photo.call_args.args[3]
-            self.assertTrue(caption.startswith("🔥 DEAL\n"))
-            self.assertIn(original, caption)
+            self.assertTrue(caption.startswith("Tai nghe giảm sâu 50%"))
+            self.assertIn("Tai nghe giảm sâu 50%", caption)
+            self.assertIn("🍀", caption)
             self.assertIn("https://t.me/dealchannel/123", caption)
             send.assert_not_called()
             self.assertNotIn("MUA NGAY", caption)
@@ -43,8 +44,9 @@ class TelegramAlertFormatTests(unittest.TestCase):
             with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
                 watcher._relay_post(post, "TOKEN", "-1001", kind="deal")
             message = send.call_args.args[2]
-            self.assertTrue(message.startswith("🔥 DEAL\n"))
-            self.assertIn(original, message)
+            self.assertTrue(message.startswith("Mô tả deal ngắn"))
+            self.assertIn("Mô tả deal ngắn", message)
+            self.assertIn("🍀", message)
             self.assertIn("https://t.me/dealchannel/456", message)
             self.assertNotIn("MUA NGAY", message)
             self.assertNotIn("Xem thêm", message)
