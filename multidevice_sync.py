@@ -1391,6 +1391,27 @@ class MultiDeviceAccountService:
             allow_initialize=(self.role == "preferred"),
         )
 
+    def initialize_shared_checkpoint(self, local_state: dict[str, Any]) -> dict[str, Any]:
+        if self.client is None or self.sessions.session is None:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        return ScannerCheckpointSynchronizer(
+            self.client, self.sessions.session.uid, self.device_id
+        ).initialize(local_state, allow_initialize=True)
+
+    def publish_shared_checkpoint(self, local_state: dict[str, Any]) -> dict[str, Any]:
+        if self.client is None or self.sessions.session is None:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        return ScannerCheckpointSynchronizer(
+            self.client, self.sessions.session.uid, self.device_id
+        ).publish(local_state)
+
+    def pull_shared_checkpoint(self) -> dict[str, Any] | None:
+        if self.client is None or self.sessions.session is None:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        return ScannerCheckpointSynchronizer(
+            self.client, self.sessions.session.uid, self.device_id
+        ).pull()
+
     def publish_shared_config(self, local_config: dict[str, Any]) -> dict[str, Any] | None:
         if not self.sync_enabled:
             return None
