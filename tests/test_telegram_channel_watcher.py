@@ -187,7 +187,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
         send_image.assert_called_once()
-        self.assertIn(post.text, send_image.call_args.args[3])
+        self.assertIn("<b>Lỗi giá</b> tai nghe Bluetooth", send_image.call_args.args[3])
         self.assertIn("Tai nghe", send_image.call_args.args[3])
         keyboard = send_image.call_args.kwargs["keyboard"]
         self.assertEqual(keyboard[0][0]["url"], "https://www.lazada.vn/products/earbuds")
@@ -623,7 +623,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(sent[0][0], "main-chat")
             self.assertEqual(sent[1][0], "error-chat")
             self.assertIn("💥", sent[1][1])
-            self.assertIn("Anker Soundcore Q20i - lỗi giá 499k", sent[1][1])
+            self.assertIn("Anker Soundcore Q20i - <b>lỗi giá</b> 499k", sent[1][1])
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -669,7 +669,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertNotIn("Nhóm lỗi giá", message)
         self.assertNotIn("Cảnh báo", message)
         self.assertIn("💥", message)
-        self.assertIn("Tai nghe lỗi giá 99.000đ", message)
+        self.assertIn("Tai nghe <b>lỗi giá</b> 99.000đ", message)
 
     def test_three_display_markers_and_voucher_error_priority(self):
         normal = ChannelPost(52010, "Tai nghe Anker giá tốt 299.000đ")
@@ -714,7 +714,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
         self.assertIn("💥", send_text.call_args_list[0].args[2])
         self.assertNotIn("Nhóm lỗi giá", send_text.call_args_list[0].args[2])
-        self.assertIn(error_post.text, send_text.call_args_list[0].args[2])
+        self.assertIn("🚨 <b>Lỗi giá</b> tai nghe 99.000đ", send_text.call_args_list[0].args[2])
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
         self.assertIn("🍀", send_text.call_args_list[1].args[2])
         self.assertNotIn("Deal công nghệ", send_text.call_args_list[1].args[2])
