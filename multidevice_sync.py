@@ -671,6 +671,109 @@ class FirebaseRealtimeClient:
         self.put(path, snapshot, etag=etag)
         return snapshot
 
+    def read_control(self, uid: str) -> dict[str, Any]:
+        control = self.get(f"users/{uid}/runtime/control")
+        if control is None:
+            return {"desired_state": "stopped", "generation": 0}
+        if not isinstance(control, dict):
+            raise SyncError("Trạng thái điều khiển CyanDeal trên cloud không hợp lệ.")
+        return control
+
+    def set_desired_state(
+        self,
+        uid: str,
+        device_id: str,
+        desired_state: str,
+        *,
+        retries: int = 3,
+    ) -> dict[str, Any]:
+        if desired_state not in ("running", "stopped"):
+            raise ValueError("desired_state chỉ nhận running hoặc stopped.")
+        path = f"users/{uid}/runtime/control"
+        for _attempt in range(max(1, int(retries))):
+            current, etag = self.get(path, with_etag=True)
+            if not etag:
+                raise SyncError("Firebase không trả ETag cho trạng thái điều khiển.")
+            if current is None:
+                current = {}
+            if not isinstance(current, dict):
+                raise SyncError("Trạng thái điều khiển CyanDeal không hợp lệ.")
+            command = {
+                "desired_state": desired_state,
+                "generation": int(current.get("generation", 0) or 0) + 1,
+                "updated_at": time.time(),
+                "updated_by_device": str(device_id),
+            }
+            try:
+                self.put(path, command, etag=etag)
+                return command
+            except LeaseConflict:
+                continue
+        raise SyncError("Lệnh điều khiển vừa bị thay đổi; anh thử lại nhé.")
+
+    def read_active_lease(self, uid: str) -> dict[str, Any] | None:
+        lease = self.get(f"users/{uid}/runtime/active_lease")
+        return lease if isinstance(lease, dict) else None
+
+    def request_preferred_handoff(
+        self,
+        uid: str,
+        requester_device_id: str,
+        *,
+        now: float | None = None,
+        ttl_seconds: int = 120,
+    ) -> dict[str, Any] | None:
+        """Ask a lower-priority active scanner to stop before preferred takeover."""
+        now = time.time() if now is None else float(now)
+        requester = self.get(f"users/{uid}/devices/{requester_device_id}")
+        if not isinstance(requester, dict) or requester.get("role") != "preferred":
+            raise SyncError("Chỉ thiết bị ưu tiên mới được yêu cầu lấy lại quyền quét.")
+        lease = self.read_active_lease(uid)
+        if not lease or float(lease.get("expires_at", 0) or 0) <= now:
+            return None
+        owner_id = str(lease.get("device_id") or "")
+        if not owner_id or owner_id == requester_device_id:
+            return None
+        owner = self.get(f"users/{uid}/devices/{owner_id}")
+        if isinstance(owner, dict) and owner.get("role") == "preferred":
+            return None
+        path = f"users/{uid}/runtime/handoff_request"
+        current, etag = self.get(path, with_etag=True)
+        if not etag:
+            raise SyncError("Firebase không trả ETag cho yêu cầu chuyển quyền.")
+        if isinstance(current, dict) and float(current.get("expires_at", 0) or 0) > now:
+            if current.get("requested_by") == requester_device_id:
+                return current
+        request = {
+            "request_id": uuid.uuid4().hex,
+            "requested_by": requester_device_id,
+            "target_device": owner_id,
+            "requested_at": now,
+            "expires_at": now + max(30, int(ttl_seconds)),
+        }
+        try:
+            self.put(path, request, etag=etag)
+            return request
+        except LeaseConflict:
+            return None
+
+    def read_handoff_request(self, uid: str) -> dict[str, Any] | None:
+        request = self.get(f"users/{uid}/runtime/handoff_request")
+        return request if isinstance(request, dict) else None
+
+    def clear_handoff_request(self, uid: str, request_id: str) -> bool:
+        path = f"users/{uid}/runtime/handoff_request"
+        current, etag = self.get(path, with_etag=True)
+        if not etag or not isinstance(current, dict):
+            return False
+        if current.get("request_id") != request_id:
+            return False
+        try:
+            self.put(path, None, etag=etag)
+            return True
+        except LeaseConflict:
+            return False
+
     def set_presence(self, uid: str, device_id: str, presence: dict[str, Any]) -> None:
         safe_presence = {
             "online": bool(presence.get("online", True)),
