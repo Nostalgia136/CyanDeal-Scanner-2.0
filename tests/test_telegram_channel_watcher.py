@@ -384,7 +384,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 1)
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
-            send_text.assert_not_called()
+            send_text.assert_called_once()
+            self.assertIn("ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!", send_text.call_args.args[0][2])
             self.assertIn("Lỗi giá", send_image.call_args.args[3])
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -645,7 +646,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                  patch("telegram_channel_watcher.send_message", side_effect=capture):
                 result = watcher.poll("token", "main-chat", "error-chat")
             self.assertEqual(result["sent"], 2)
-            deal_messages = [(chat, message) for chat, message in sent if "Anker Soundcore Q20i - lỗi giá 499k" in message]
+            deal_messages = [(chat, message) for chat, message in sent if "Anker Soundcore Q20i -" in message]
             reminder_messages = [(chat, message) for chat, message in sent if "ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!" in message]
             self.assertEqual(len(deal_messages), 1)
             self.assertEqual(deal_messages[0][0], "error-chat")
