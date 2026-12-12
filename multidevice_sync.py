@@ -376,7 +376,10 @@ class FirebaseRealtimeClient:
             raise SyncError("Firebase không trả ETag; từ chối cấp quyền quét thiếu an toàn.")
         if isinstance(current, dict):
             expires_at = float(current.get("expires_at", 0) or 0)
-            if expires_at > now and current.get("lease_id") != lease_id:
+            if expires_at > now and (
+                current.get("device_id") != device_id
+                or current.get("lease_id") != lease_id
+            ):
                 return False
         lease = {
             "device_id": str(device_id),
@@ -405,6 +408,8 @@ class FirebaseRealtimeClient:
         if not etag or not isinstance(current, dict):
             return False
         if current.get("device_id") != device_id or current.get("lease_id") != lease_id:
+            return False
+        if float(current.get("expires_at", 0) or 0) <= now:
             return False
         current.update({
             "heartbeat_at": now,
