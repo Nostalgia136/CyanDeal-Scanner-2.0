@@ -131,7 +131,7 @@ def _send_photo_bytes(
     keyboard: list[list[dict]] | None = None,
     parse_mode: str = "",
 ) -> dict:
-    boundary = "----CyanDealScanner + uuid.uuid4().hex
+    boundary = "----CyanDealScanner" + uuid.uuid4().hex
     fields = {
         "chat_id": chat_id,
         "caption": str(caption)[:1024],
