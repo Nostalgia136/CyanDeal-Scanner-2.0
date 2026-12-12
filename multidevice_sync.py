@@ -1236,7 +1236,7 @@ class ScannerLeaseController:
         lease_id: str | None = None,
         ttl_seconds: int = 90,
         heartbeat_seconds: int = 15,
-        safety_margin_seconds: int = 20,
+        safety_margin_seconds: int = 45,
         on_lost: Callable[[], None] | None = None,
     ):
         self.client = client
