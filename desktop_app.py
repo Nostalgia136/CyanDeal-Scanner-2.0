@@ -1360,17 +1360,53 @@ class CyanDealApp:
             messagebox.showerror("Không gửi được", str(exc))
 
     def toggle_scan(self):
+        if self.sync_service and self.sync_coordinator:
+            try:
+                control = self.sync_service.client.read_control(self.sync_service.session.uid)
+                if control.get("desired_state") == "running":
+                    self.stop()
+                else:
+                    self.start()
+            except Exception as exc:
+                messagebox.showerror("Không đọc được trạng thái quét", str(exc))
+            return
         if self.running:
             self.stop()
         else:
             self.start()
 
     def start(self):
-        if self.running or not self._save():
+        if self.sync_service:
+            if not self.sync_coordinator:
+                messagebox.showwarning(
+                    "Đồng bộ chưa sẵn sàng",
+                    "Tài khoản đã đăng nhập nhưng bộ điều phối chưa sẵn sàng. Anh thử đăng xuất rồi đăng nhập lại nhé.",
+                )
+                return
+            if not self.sync_config_ready:
+                messagebox.showwarning(
+                    "Chưa có cấu hình dùng chung",
+                    "Máy ưu tiên cần đồng bộ cấu hình lên cloud trước. Anh mở máy ưu tiên một lần rồi thử lại.",
+                )
+                return
+            try:
+                self.sync_coordinator.request_start()
+                self.status.set("Đã gửi yêu cầu khởi động quét cho các thiết bị.")
+            except Exception as exc:
+                messagebox.showerror("Không khởi động được", str(exc))
             return
+        try:
+            self._start_local_scan()
+        except Exception as exc:
+            messagebox.showerror("Không khởi động được", str(exc))
+
+    def _start_local_scan(self):
+        if self.running:
+            return
+        if not self._save():
+            raise RuntimeError("Chưa lưu được cấu hình Telegram; chưa bắt đầu quét.")
         if not self._enabled_sources():
-            messagebox.showwarning("Chưa bật kênh", "Anh cần bật ít nhất một kênh Telegram.")
-            return
+            raise RuntimeError("Anh cần bật ít nhất một kênh Telegram.")
         self.watcher.set_channels(self._enabled_sources())
         self.running = True
         self.stop_event.clear()
@@ -1388,8 +1424,16 @@ class CyanDealApp:
             daemon=True,
         )
         self.worker.start()
+        self._ensure_admin_bot()
 
     def stop(self):
+        if self.sync_service and self.sync_coordinator:
+            try:
+                self.sync_coordinator.request_stop()
+                self.status.set("Đã gửi yêu cầu dừng quét trên tất cả thiết bị.")
+            except Exception as exc:
+                messagebox.showerror("Không dừng được", str(exc))
+            return
         if not self.running:
             return
         self.stop_event.set()
@@ -1397,6 +1441,28 @@ class CyanDealApp:
         self.status.set("Đang dừng theo dõi…")
         self._log("Đã nhận yêu cầu dừng.")
 
+    def _signal_local_stop(self):
+        if self.running:
+            self.stop_event.set()
+            self.scan_button.configure(
+                state="disabled", text="Đang dừng…",
+                bg="#9ca3af", activebackground="#9ca3af",
+            )
+            self.status.set("Đang nhường quyền quét cho thiết bị ưu tiên hơn…")
+
+    def _stop_local_scan_for_cloud(self):
+        # Called by the coordinator off the Tk thread. Do not return until both
+        # Telegram long-poll and channel watcher have stopped, or keep the lease.
+        self._call_ui_sync(self._signal_local_stop)
+        self._stop_admin_bot(timeout=40)
+        worker = self.worker
+        if worker and worker.is_alive() and worker is not threading.current_thread():
+            worker.join(timeout=45)
+            if worker.is_alive():
+                raise RuntimeError(
+                    "Bộ quét Telegram chưa dừng xong; giữ quyền quét để tránh hai máy chạy cùng lúc."
+                )
+        self._call_ui_sync(self._finish_stop)
     def _finish_stop(self):
         self.running = False
         self.scan_button.configure(state="normal", text="Khởi động", bg="#dc4c4c", activebackground="#c83d3d")
