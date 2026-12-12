@@ -1080,6 +1080,13 @@ class CyanDealApp:
         return result.get("value")
 
     def _coordinator_start(self):
+        if self.sync_service and self.sync_service.sync_enabled:
+            self.watcher.set_state_callback(self._on_watcher_state_change)
+            self.sync_service.synchronize_watcher_state(self.watcher)
+            self.sync_checkpoint_initialized = True
+        else:
+            self.watcher.set_state_callback(None)
+            self.sync_checkpoint_initialized = False
         return self._call_ui_sync(self._start_local_scan)
 
     def _coordinator_stop(self):
@@ -1099,7 +1106,7 @@ class CyanDealApp:
         self.log.see("end")
         self.log.configure(state="disabled")
 
-    def _save(self):
+    def _save(self, publish_cloud=True):
         token = self.token.get().strip()
         chat = self.chat.get().strip()
         error_chat = self.error_chat.get().strip()
@@ -1120,6 +1127,7 @@ class CyanDealApp:
                 self.sync_service
                 and self.sync_service.sync_enabled
                 and self.sync_config_ready
+                and publish_cloud
             ):
                 self.sync_service.publish_shared_config(self.cfg)
         except Exception as exc:
@@ -1458,14 +1466,11 @@ class CyanDealApp:
 
     def toggle_scan(self):
         if self.sync_service and self.sync_coordinator:
-            try:
-                control = self.sync_service.client.read_control(self.sync_service.session.uid)
-                if control.get("desired_state") == "running":
-                    self.stop()
-                else:
-                    self.start()
-            except Exception as exc:
-                messagebox.showerror("Không đọc được trạng thái quét", str(exc))
+            threading.Thread(
+                target=self._cloud_toggle_worker,
+                name="CyanDealCloudToggle",
+                daemon=True,
+            ).start()
             return
         if self.running:
             self.stop()
@@ -1486,29 +1491,66 @@ class CyanDealApp:
                     "Máy ưu tiên cần đồng bộ cấu hình lên cloud trước. Anh mở máy ưu tiên một lần rồi thử lại.",
                 )
                 return
-            try:
-                self.sync_coordinator.request_start()
-                self.status.set("Đã gửi yêu cầu khởi động quét cho các thiết bị.")
-            except Exception as exc:
-                messagebox.showerror("Không khởi động được", str(exc))
+            threading.Thread(
+                target=self._cloud_start_worker,
+                name="CyanDealCloudStart",
+                daemon=True,
+            ).start()
             return
         try:
             self._start_local_scan()
         except Exception as exc:
             messagebox.showerror("Không khởi động được", str(exc))
 
+    def _cloud_start_worker(self):
+        try:
+            saved = self._call_ui_sync(lambda: self._save(publish_cloud=False))
+            if not saved:
+                raise RuntimeError("Chưa lưu được cấu hình Telegram.")
+            if self.sync_service.sync_enabled and self.sync_config_ready:
+                self.sync_service.publish_shared_config(self.cfg)
+            self.sync_coordinator.request_start()
+            self._post(self.status.set, "Đã gửi yêu cầu khởi động quét cho các thiết bị.")
+        except Exception as exc:
+            self._post(messagebox.showerror, "Không khởi động được", str(exc))
+
+    def _cloud_stop_worker(self):
+        try:
+            self.sync_coordinator.request_stop()
+            self._post(self.status.set, "Đã gửi yêu cầu dừng quét trên tất cả thiết bị.")
+        except Exception as exc:
+            self._post(messagebox.showerror, "Không dừng được", str(exc))
+
+    def _cloud_toggle_worker(self):
+        try:
+            control = self.sync_service.client.read_control(self.sync_service.session.uid)
+            if control.get("desired_state") == "running":
+                self._cloud_stop_worker()
+            else:
+                self._cloud_start_worker()
+        except Exception as exc:
+            self._post(messagebox.showerror, "Không đọc được trạng thái quét", str(exc))
+
+    def stop(self):
+        if self.sync_service and self.sync_coordinator:
+            threading.Thread(
+                target=self._cloud_stop_worker,
+                name="CyanDealCloudStop",
+                daemon=True,
+            ).start()
+            return
+        if not self.running:
+            return
+        self.stop_event.set()
+        self.scan_button.configure(state="disabled", text="Đang dừng…", bg="#9ca3af", activebackground="#9ca3af")
+        self.status.set("Đang dừng theo dõi…")
+        self._log("Đã nhận yêu cầu dừng.")
+
     def _start_local_scan(self):
         if self.running:
             return
         self._cloud_checkpoint_error = None
-        if self.sync_service and self.sync_service.sync_enabled:
-            self.watcher.set_state_callback(self._on_watcher_state_change)
-            self.sync_service.synchronize_watcher_state(self.watcher)
-            self.sync_checkpoint_initialized = True
-        else:
-            self.watcher.set_state_callback(None)
-            self.sync_checkpoint_initialized = False
-        if not self._save():
+        if not self._save(publish_cloud=False):
             raise RuntimeError("Chưa lưu được cấu hình Telegram; chưa bắt đầu quét.")
         if not self._enabled_sources():
             raise RuntimeError("Anh cần bật ít nhất một kênh Telegram.")
