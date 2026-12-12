@@ -84,6 +84,47 @@ class FirebaseSession:
             raise AuthenticationError("Firebase trả về phiên đăng nhập không hợp lệ.") from exc
 
 
+def save_session(session: FirebaseSession, path: str | Path) -> None:
+    """Persist Firebase tokens using the existing Windows DPAPI secret store."""
+    payload = json.dumps({
+        "uid": session.uid,
+        "email": session.email,
+        "display_name": session.display_name,
+        "id_token": session.id_token,
+        "refresh_token": session.refresh_token,
+        "expires_at": session.expires_at,
+    }, ensure_ascii=False)
+    save_secret(payload, path)
+
+
+def load_session(path: str | Path) -> FirebaseSession | None:
+    """Load a locally encrypted Firebase session; never read shared cloud config."""
+    raw = load_secret(path)
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        return FirebaseSession(
+            uid=str(data["uid"]),
+            email=str(data.get("email") or ""),
+            display_name=str(data.get("display_name") or ""),
+            id_token=str(data.get("id_token") or ""),
+            refresh_token=str(data["refresh_token"]),
+            expires_at=float(data.get("expires_at", 0)),
+        )
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise AuthenticationError("Phiên CyanDeal đã lưu không hợp lệ; anh cần đăng nhập lại.") from exc
+
+
+def clear_session(path: str | Path) -> None:
+    """Remove the local encrypted session when the user signs out."""
+    target = Path(path)
+    try:
+        target.unlink()
+    except FileNotFoundError:
+        return
+
+
 def new_device_id(path: str | Path) -> str:
     """Read or create a stable, non-secret device identifier."""
     target = Path(path)
@@ -385,6 +426,64 @@ class FirebaseRealtimeClient:
             return True
         except LeaseConflict:
             return False
+
+    def listen(
+        self,
+        path: str,
+        stop_event: threading.Event,
+        on_event: Callable[[str, Any], None],
+        *,
+        on_status: Callable[[str], None] | None = None,
+        max_backoff: int = 30,
+    ) -> None:
+        """Listen to Firebase RTDB SSE events with bounded reconnect backoff."""
+        delay = 1
+        while not stop_event.is_set():
+            request = urllib.request.Request(
+                self._url(path),
+                headers={
+                    "Authorization": "Bearer " + self.id_token,
+                    "Accept": "text/event-stream",
+                    "Cache-Control": "no-cache",
+                },
+                method="GET",
+            )
+            try:
+                with self.opener(request, timeout=65) as response:
+                    delay = 1
+                    if on_status:
+                        on_status("Đã kết nối đồng bộ CyanDeal.")
+                    event_name = "message"
+                    data_lines: list[str] = []
+                    while not stop_event.is_set():
+                        raw_line = response.readline()
+                        if not raw_line:
+                            raise SyncError("Luồng đồng bộ đã đóng.")
+                        line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if not line:
+                            if data_lines:
+                                payload = json.loads("\n".join(data_lines))
+                                if event_name in ("cancel", "auth_revoked"):
+                                    raise AuthenticationError("Firebase đã thu hồi quyền đồng bộ.")
+                                on_event(event_name, payload)
+                            event_name = "message"
+                            data_lines = []
+                        elif line.startswith(":"):
+                            continue
+                        elif line.startswith("event:"):
+                            event_name = line[6:].strip()
+                        elif line.startswith("data:"):
+                            data_lines.append(line[5:].strip())
+            except AuthenticationError:
+                if on_status:
+                    on_status("Phiên đăng nhập không còn hợp lệ; cần đăng nhập lại.")
+                return
+            except (urllib.error.URLError, TimeoutError, OSError, SyncError, json.JSONDecodeError) as exc:
+                if on_status:
+                    on_status(f"Mất kết nối đồng bộ; thử lại sau {delay} giây ({exc}).")
+                if stop_event.wait(delay):
+                    return
+                delay = min(max(1, int(max_backoff)), delay * 2)
 
     def set_presence(self, uid: str, device_id: str, presence: dict[str, Any]) -> None:
         safe_presence = {
