@@ -1152,10 +1152,12 @@ class TelegramChannelWatcher:
         ]
         if original_link:
             expanded_lines.extend(["", f"🔗 Bài gốc: {original_link}"])
-        expanded_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})", "", end_marker])
+        expanded_lines.extend(["", f"📣 Nguồn: {source_label} (@{post.channel_username})"])
         if product_links:
             expanded_lines.extend(["", "🛒 Link từng sản phẩm:"])
             expanded_lines.extend(f"{index}. {link}" for index, link in enumerate(product_links, 1))
+        # Keep the classification marker as the final line even in expanded details.
+        expanded_lines.extend(["", end_marker])
         expanded_text = "\n".join(expanded_lines)[:3900]
 
         keyboard = []
