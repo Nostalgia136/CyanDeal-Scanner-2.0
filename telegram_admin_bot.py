@@ -26,6 +26,7 @@ class AdminUserStore:
         self.owner_id = ""
         self.admin_ids: list[str] = []
         self.users: dict[str, dict] = {}
+        self.on_change = None
         self._load()
 
     def _load(self):
@@ -70,7 +71,7 @@ class AdminUserStore:
                 "Không đọc được danh sách Owner/Admin. Hãy kiểm tra file telegram_admin_users.json."
             ) from exc
 
-    def _save(self):
+    def _save(self, notify: bool = True):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(self.path.suffix + ".tmp")
         temp.write_text(json.dumps({
@@ -79,6 +80,64 @@ class AdminUserStore:
             "users": self.users,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         temp.replace(self.path)
+        if notify and self.on_change:
+            self.on_change(self.export_state())
+
+    def export_state(self) -> dict:
+        with self._lock:
+            return json.loads(json.dumps({
+                "owner_id": self.owner_id,
+                "admin_ids": self.admin_ids,
+                "users": self.users,
+            }, ensure_ascii=False))
+
+    def replace_state(self, state: dict):
+        if not isinstance(state, dict):
+            raise ValueError("Danh sách Owner/Admin đồng bộ không hợp lệ.")
+        owner = str(state.get("owner_id") or "").strip()
+        if owner and not USER_ID_RE.fullmatch(owner):
+            raise ValueError("Telegram Owner ID đồng bộ không hợp lệ.")
+        raw_admins = state.get("admin_ids", [])
+        if not isinstance(raw_admins, list):
+            raise ValueError("Danh sách Admin đồng bộ không hợp lệ.")
+        admins = sorted({
+            str(value).strip() for value in raw_admins
+            if USER_ID_RE.fullmatch(str(value).strip())
+            and str(value).strip() != owner
+        })
+        raw_users = state.get("users", {})
+        if not isinstance(raw_users, dict):
+            raise ValueError("Danh sách người dùng đồng bộ không hợp lệ.")
+        users = {}
+        for key, value in raw_users.items():
+            user_id = str(key).strip()
+            if not USER_ID_RE.fullmatch(user_id) or not isinstance(value, dict):
+                continue
+            permissions = value.get("permissions", [])
+            if not isinstance(permissions, list):
+                permissions = []
+            users[user_id] = {
+                "user_id": user_id,
+                "first_name": str(value.get("first_name") or "")[:100],
+                "last_name": str(value.get("last_name") or "")[:100],
+                "username": str(value.get("username") or "")[:100],
+                "chat_id": str(value.get("chat_id") or "")[:32],
+                "last_seen": float(value.get("last_seen", 0) or 0),
+                "permissions": [item for item in permissions if item in COMMAND_PERMISSIONS],
+            }
+        for user_id in admins:
+            users.setdefault(user_id, {
+                "user_id": user_id, "first_name": "", "last_name": "",
+                "username": "", "chat_id": "", "last_seen": 0,
+                "permissions": list(COMMAND_PERMISSIONS),
+            })
+        if owner and owner not in users:
+            raise ValueError("Owner đồng bộ phải có trong danh sách người dùng.")
+        with self._lock:
+            self.owner_id = owner
+            self.admin_ids = admins
+            self.users = users
+            self._save(notify=False)
 
     @staticmethod
     def validate_user_id(value: str) -> str:
@@ -203,6 +262,7 @@ class TelegramAdminBot:
         self.expanded_provider = expanded_provider or (lambda _key: None)
         self.log = log or (lambda _message: None)
         self.offset = self._load_offset()
+        self.on_offset_change = None
         self._registered_commands = False
 
     def _load_offset(self) -> int:
@@ -217,6 +277,15 @@ class TelegramAdminBot:
         temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
         temp.write_text(json.dumps({"offset": self.offset}, indent=2), encoding="utf-8")
         temp.replace(self.state_path)
+        if self.on_offset_change:
+            self.on_offset_change(self.offset)
+
+    def set_offset(self, offset: int):
+        """Restore the highest processed Telegram update offset."""
+        value = max(0, int(offset or 0))
+        if value > self.offset:
+            self.offset = value
+            self._save_offset()
 
     def _api(self, method: str, payload: dict, timeout: int = 12) -> dict:
         body = urllib.parse.urlencode({
