@@ -534,6 +534,104 @@ class FirebaseRealtimeClient:
                     return
                 delay = min(max(1, int(max_backoff)), delay * 2)
 
+    def register_device(
+        self,
+        uid: str,
+        device_id: str,
+        label: str,
+        *,
+        now: float | None = None,
+        retries: int = 3,
+    ) -> str:
+        """Register at most three devices: preferred, standby, then temporary."""
+        now = time.time() if now is None else float(now)
+        path = f"users/{uid}/devices"
+        for _attempt in range(max(1, int(retries))):
+            devices, etag = self.get(path, with_etag=True)
+            if not etag:
+                raise SyncError("Firebase không trả ETag cho danh sách thiết bị.")
+            if devices is None:
+                devices = {}
+            if not isinstance(devices, dict):
+                raise SyncError("Danh sách thiết bị trên cloud không hợp lệ.")
+            existing = devices.get(device_id)
+            if isinstance(existing, dict):
+                role = str(existing.get("role") or "temporary")
+                existing["label"] = str(label or existing.get("label") or "CyanDeal device")[:80]
+                existing["last_registered_at"] = now
+                devices[device_id] = existing
+            else:
+                if len(devices) >= 3:
+                    raise SyncError("Tài khoản đã có 3 thiết bị. Hãy thu hồi một thiết bị cũ trước.")
+                roles = {
+                    str(item.get("role") or "")
+                    for item in devices.values()
+                    if isinstance(item, dict)
+                }
+                role = "preferred" if "preferred" not in roles else (
+                    "standby" if "standby" not in roles else "temporary"
+                )
+                devices[device_id] = {
+                    "label": str(label or "CyanDeal device")[:80],
+                    "role": role,
+                    "created_at": now,
+                    "last_registered_at": now,
+                    "presence": {
+                        "online": True,
+                        "last_seen_at": now,
+                    },
+                }
+            try:
+                self.put(path, devices, etag=etag)
+                return role
+            except LeaseConflict:
+                continue
+        raise SyncError("Danh sách thiết bị vừa thay đổi liên tục; chưa đăng ký được thiết bị.")
+
+    def revoke_device(self, uid: str, device_id: str, *, retries: int = 3) -> bool:
+        """Remove a non-active device with an ETag-guarded update."""
+        lease, _ = self.get(f"users/{uid}/runtime/active_lease")
+        if isinstance(lease, dict) and lease.get("device_id") == device_id:
+            raise SyncError("Không thể thu hồi thiết bị đang giữ quyền quét.")
+        path = f"users/{uid}/devices"
+        for _attempt in range(max(1, int(retries))):
+            devices, etag = self.get(path, with_etag=True)
+            if not etag or not isinstance(devices, dict) or device_id not in devices:
+                return False
+            devices.pop(device_id, None)
+            try:
+                self.put(path, devices, etag=etag)
+                return True
+            except LeaseConflict:
+                continue
+        raise SyncError("Danh sách thiết bị vừa thay đổi liên tục; chưa thu hồi được.")
+
+    def pull_shared_config(self, uid: str) -> dict[str, Any] | None:
+        snapshot, _etag = self.get(f"users/{uid}/config")
+        if snapshot is None:
+            return None
+        if not isinstance(snapshot, dict):
+            raise SyncError("Cấu hình đồng bộ trên cloud không hợp lệ.")
+        return snapshot
+
+    def push_shared_config(
+        self,
+        uid: str,
+        device_id: str,
+        local_config: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Publish safe settings with ETag protection; caller resolves conflicts."""
+        path = f"users/{uid}/config"
+        remote, etag = self.get(path, with_etag=True)
+        if not etag:
+            raise SyncError("Firebase không trả ETag cho cấu hình đồng bộ.")
+        revision = int(remote.get("revision", 0)) + 1 if isinstance(remote, dict) else 1
+        snapshot = export_shared_config(
+            local_config, device_id, revision=revision
+        )
+        self.put(path, snapshot, etag=etag)
+        return snapshot
+
     def set_presence(self, uid: str, device_id: str, presence: dict[str, Any]) -> None:
         safe_presence = {
             "online": bool(presence.get("online", True)),
