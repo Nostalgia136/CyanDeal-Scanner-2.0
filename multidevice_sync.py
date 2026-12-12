@@ -908,10 +908,8 @@ class MultiDeviceCoordinator:
     def _on_lease_lost(self) -> None:
         with self._lock:
             if self._scanner_started:
-                try:
-                    self.on_stop()
-                finally:
-                    self._scanner_started = False
+                self.on_stop()
+                self._scanner_started = False
             if self.on_status:
                 self.on_status("Mất quyền quét hoặc mất kết nối cloud; CyanDeal đã dừng quét an toàn.")
 
@@ -924,13 +922,13 @@ class MultiDeviceCoordinator:
         return self.reconcile()
 
     def _stop_and_release(self) -> None:
-        try:
-            if self._scanner_started:
-                self.on_stop()
-        finally:
+        # Never release leadership until both the watcher and Telegram admin
+        # long-poll have actually stopped. If stop fails, keep the lease.
+        if self._scanner_started:
+            self.on_stop()
             self._scanner_started = False
-            self.lease.release()
-            self._no_lease_seen_at = None
+        self.lease.release()
+        self._no_lease_seen_at = None
 
     def reconcile(self) -> bool:
         """Reconcile local worker with cloud intent and the exclusive lease."""
@@ -1027,7 +1025,7 @@ class MultiDeviceCoordinator:
             return
         try:
             self.reconcile()
-        except SyncError as exc:
+        except Exception as exc:
             if self.on_status:
                 self.on_status(f"Không đồng bộ được trạng thái quét: {exc}")
 
@@ -1052,16 +1050,15 @@ class MultiDeviceCoordinator:
             heartbeat_stop.set()
             if not stop_event.is_set() and self.lease.held:
                 self._on_lease_lost()
-                self.lease.release()
+                if not self._scanner_started:
+                    self.lease.release()
 
     def release_for_exit(self) -> bool:
         """Release this device only; keep global desired_state running for failover."""
         with self._lock:
             if self._scanner_started:
-                try:
-                    self.on_stop()
-                finally:
-                    self._scanner_started = False
+                self.on_stop()
+                self._scanner_started = False
             self._no_lease_seen_at = None
             return self.lease.release()
 
