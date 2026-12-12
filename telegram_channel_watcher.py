@@ -616,7 +616,7 @@ class TelegramChannelWatcher:
         if isinstance(current, dict) and now < float(current.get("cooldown_until", 0) or 0):
             return False
 
-        message = "💥 ĐANG CÓ DEAL LỖI GIÁ KÌA ANH! Mở Telegram kiểm tra ngay nhé."
+        message = "💥💥💥💥💥 ĐANG CÓ DEAL LỖI GIÁ KÌA ANH! Mở Telegram kiểm tra ngay nhé."
         destinations = list(dict.fromkeys(
             str(value).strip() for value in (chat_id, error_chat_id)
             if str(value or "").strip()
@@ -649,7 +649,7 @@ class TelegramChannelWatcher:
             if str(value or "").strip()
         ))
         sent = 0
-        message = "💥 ĐANG CÓ DEAL LỖI GIÁ KÌA ANH! Mở Telegram kiểm tra ngay nhé."
+        message = "💥💥💥💥💥 ĐANG CÓ DEAL LỖI GIÁ KÌA ANH! Mở Telegram kiểm tra ngay nhé."
         while index < len(deadlines) and now >= float(deadlines[index]):
             for destination in destinations:
                 send_message(token, destination, message)
