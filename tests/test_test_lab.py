@@ -7,14 +7,14 @@ class TestLabProductionRendererTests(unittest.TestCase):
     def test_normal_deal_title_is_first_and_discount_is_second(self):
         data = build_preview("deal")
         self.assertEqual(data["kind"], "deal")
-        self.assertTrue(data["caption"].endswith("\n\n🔥 DEAL 35%"))
+        self.assertTrue(data["caption"].endswith("\n\n🍀"))
         self.assertEqual(data["original_text"], "Tai nghe Bluetooth Anker Soundcore\nGiảm 35% hôm nay.\nChống ồn chủ động, pin lâu, phù hợp nghe nhạc và làm việc.")
         self.assertEqual(data["buy_button_count"], 0)
 
     def test_error_price_title_is_first_and_error_badge_is_second(self):
         data = build_preview("error")
         self.assertEqual(data["kind"], "error")
-        self.assertTrue(data["caption"].endswith("\n\n🚨 LỖI GIÁ 75%"))
+        self.assertTrue(data["caption"].endswith("\n\n💥"))
         self.assertEqual(data["original_text"], "Bàn phím cơ Hi98\nGiá giảm 75% so với giá niêm yết.\nCần kiểm tra kỹ giá và tình trạng hàng trước khi mua.")
         self.assertEqual(data["buy_button_count"], 0)
 
