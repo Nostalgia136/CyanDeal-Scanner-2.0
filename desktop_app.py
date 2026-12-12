@@ -1498,6 +1498,14 @@ class CyanDealApp:
     def _start_local_scan(self):
         if self.running:
             return
+        self._cloud_checkpoint_error = None
+        if self.sync_service and self.sync_service.sync_enabled:
+            self.watcher.set_state_callback(self._on_watcher_state_change)
+            self.sync_service.synchronize_watcher_state(self.watcher)
+            self.sync_checkpoint_initialized = True
+        else:
+            self.watcher.set_state_callback(None)
+            self.sync_checkpoint_initialized = False
         if not self._save():
             raise RuntimeError("Chưa lưu được cấu hình Telegram; chưa bắt đầu quét.")
         if not self._enabled_sources():
@@ -1605,6 +1613,12 @@ class CyanDealApp:
                     break
         finally:
             self._post(self._finish_stop)
+            if self._cloud_checkpoint_error and self.sync_coordinator:
+                threading.Thread(
+                    target=self._handle_checkpoint_failure,
+                    name="CyanDealCheckpointFailureRecovery",
+                    daemon=True,
+                ).start()
 
     def _post(self, callback, *args):
         try:
