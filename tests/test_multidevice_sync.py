@@ -455,6 +455,69 @@ class MultiDeviceSyncTests(unittest.TestCase):
         with self.assertRaises(Exception):
             client.register_device("uid", "fourth", "Máy thứ tư", now=4)
 
+    def test_revoked_device_slot_can_be_reused(self):
+        store = {
+            "users/uid/devices": {
+                "home": {"role": "preferred", "revoked": False},
+                "old-phone": {"role": "temporary", "revoked": True},
+                "office": {"role": "standby", "revoked": False},
+            }
+        }
+
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                return value
+
+        role = MemoryClient().register_device("uid", "new-phone", "New phone", now=100)
+        self.assertEqual(role, "temporary")
+        self.assertFalse(store["users/uid/devices"]["new-phone"]["revoked"])
+
+    def test_revoke_device_marks_inactive_device_and_frees_slot(self):
+        store = {
+            "users/uid/devices": {
+                "home": {"role": "preferred", "revoked": False},
+                "phone": {"role": "temporary", "revoked": False},
+            },
+            "users/uid/runtime/active_lease": None,
+        }
+
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                return value
+
+        client = MemoryClient()
+        self.assertTrue(client.revoke_device("uid", "phone", now=200))
+        self.assertTrue(store["users/uid/devices"]["phone"]["revoked"])
+
+    def test_revoke_refuses_device_that_still_holds_live_lease(self):
+        store = {
+            "users/uid/devices": {
+                "home": {"role": "preferred", "revoked": False},
+            },
+            "users/uid/runtime/active_lease": {
+                "device_id": "home", "lease_id": "lease-home", "expires_at": 500,
+            },
+        }
+
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+        with self.assertRaises(Exception):
+            MemoryClient().revoke_device("uid", "home", now=200)
+
     def test_push_shared_config_uses_etag_and_safe_projection(self):
         writes = []
         class MemoryClient(FirebaseRealtimeClient):
