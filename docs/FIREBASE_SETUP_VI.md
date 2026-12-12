@@ -31,9 +31,9 @@ Firebase chỉ làm nhiệm vụ đăng nhập Google, lưu cấu hình dùng ch
 - Chọn Firebase Spark (no-cost). Không bật billing và không nâng cấp tự động.
 - Không tạo service account key.
 - Không mở quyền đọc/ghi công khai cho Realtime Database.
-- Không lưu Telegram Bot Token, Chat ID, Firebase refresh token hoặc dữ liệu bí mật trong Firebase.
+- Không lưu Telegram Bot Token dạng văn bản thường, Firebase refresh token hoặc dữ liệu bí mật trong Firebase.
 - Mỗi Windows PC lưu phiên đăng nhập Firebase bằng Windows DPAPI riêng trên máy đó.
-- Bot Token Telegram vẫn cần được cấu hình cục bộ trên thiết bị có thể làm máy quét. DPAPI của Windows không thể chép sang PC khác.
+- Yêu cầu sản phẩm đã chốt là chia sẻ Bot Token giữa các thiết bị; phần này chưa được triển khai. Chỉ bật khi có mã hóa đầu-cuối phía ứng dụng và khóa riêng theo từng thiết bị. Không chép tệp DPAPI giữa các PC và không lưu Bot Token dạng rõ trên Realtime Database.
 - Nếu Firebase vượt hạn mức miễn phí, ứng dụng phải báo Offline/Quota và không được âm thầm tính phí.
 
 ## Lưu ý trước khi kết nối thật
