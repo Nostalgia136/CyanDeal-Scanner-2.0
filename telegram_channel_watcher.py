@@ -539,6 +539,20 @@ class TelegramChannelWatcher:
         self.channels = tuple(channels)
         self._poll_lock = threading.Lock()
         self._channels_lock = threading.RLock()
+        self.on_state_change = None
+
+    def set_state_callback(self, callback):
+        """Register a synchronous callback for failover-critical state writes."""
+        self.on_state_change = callback
+
+    def export_state(self) -> dict:
+        return self._load_state()
+
+    def replace_state(self, state: dict):
+        """Restore a merged cloud checkpoint without echoing it back to cloud."""
+        if not isinstance(state, dict):
+            raise ValueError("Watcher checkpoint must be an object.")
+        self._write_state(state, notify=False)
 
     def set_channels(self, channels):
         """Atomically replace active channels; the next poll uses this list."""
@@ -563,7 +577,7 @@ class TelegramChannelWatcher:
             raise RuntimeError("File trạng thái theo dõi kênh không đúng định dạng.")
         return data
 
-    def _write_state(self, state: dict):
+    def _write_state(self, state: dict, notify: bool = True):
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
         temp.write_text(
@@ -571,6 +585,8 @@ class TelegramChannelWatcher:
             encoding="utf-8",
         )
         temp.replace(self.state_path)
+        if notify and self.on_state_change:
+            self.on_state_change(state)
 
     def _save_channel_state(self, channel_username: str, updates: dict):
         state = self._load_state()
@@ -588,7 +604,7 @@ class TelegramChannelWatcher:
             "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             **diagnostic,
         }
-        self._write_state(state)
+        self._write_state(state, notify=False)
         return state["last_diagnostics"]
 
     def get_diagnostics(self) -> dict:
