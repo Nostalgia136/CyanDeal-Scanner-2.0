@@ -685,6 +685,25 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertEqual(stopped, ["stop"])
         self.assertFalse(lease.held)
 
+    def test_coordinator_cannot_reacquire_after_local_shutdown(self):
+        class FakeClient:
+            def set_desired_state(self, *_args):
+                raise AssertionError("closing device must not publish Start")
+        class FakeLease:
+            held = False
+            def release(self):
+                return False
+
+        coordinator = MultiDeviceCoordinator(
+            FakeClient(), "uid", "device-a", "preferred", FakeLease(),
+            on_start=lambda: None,
+            on_stop=lambda: None,
+        )
+        coordinator.release_for_exit()
+        with self.assertRaises(Exception):
+            coordinator.request_start()
+        self.assertFalse(coordinator.reconcile())
+
     def test_scanner_lease_controller_stops_when_renewal_is_lost(self):
         class FakeClient:
             def acquire_lease(self, *_args, **_kwargs):
