@@ -944,6 +944,12 @@ class CyanDealApp:
         self.sync_config_initialized = True
         self.sync_status.set("Đã đồng bộ cấu hình giữa các thiết bị.")
         self._log("Cấu hình Telegram và danh sách kênh đã được đồng bộ.")
+        if self.sync_coordinator:
+            threading.Thread(
+                target=self.sync_coordinator.reconcile,
+                name="CyanDealReconcileAfterConfigSync",
+                daemon=True,
+            ).start()
 
     def _finish_cloud_checkpoint_sync(self, checkpoint_state):
         self.sync_checkpoint_initialized = True
@@ -952,6 +958,12 @@ class CyanDealApp:
             self.admin_bot.set_offset(self._pending_admin_offset)
         self.sync_status.set("Đã đồng bộ checkpoint chống gửi trùng giữa các thiết bị.")
         self._log("Đã đồng bộ mốc bài đã quét và dấu vết chống gửi trùng.")
+        if self.sync_coordinator and self.sync_config_ready:
+            threading.Thread(
+                target=self.sync_coordinator.reconcile,
+                name="CyanDealReconcileAfterCheckpointSync",
+                daemon=True,
+            ).start()
 
     def _on_watcher_state_change(self, state):
         service = self.sync_service
@@ -1164,6 +1176,8 @@ class CyanDealApp:
         return result.get("value")
 
     def _coordinator_start(self):
+        if self.sync_service and self.sync_service.sync_enabled and not self.sync_config_ready:
+            raise SyncError("Chưa nhận được cấu hình dùng chung; thiết bị này chưa được phép quét.")
         if self.sync_service and self.sync_service.sync_enabled:
             self.watcher.set_state_callback(self._on_watcher_state_change)
             checkpoint_state = self.sync_service.synchronize_watcher_state(self.watcher)
