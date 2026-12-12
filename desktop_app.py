@@ -88,6 +88,7 @@ class CyanDealApp:
         self.sync_device_listener_stop = threading.Event()
         self.sync_config_listener_stop = threading.Event()
         self.sync_config_ready = False
+        self.sync_config_initialized = False
         self.sync_login_busy = False
 
         self._build()
@@ -781,10 +782,12 @@ class CyanDealApp:
             else:
                 self._stop_admin_bot()
             sync_ready = not status.get("sync_enabled", False)
+            config_initialized = False
             if status.get("sync_enabled"):
                 try:
                     merged = service.initialize_shared_config(self.cfg)
                     sync_ready = True
+                    config_initialized = True
                 except SyncError as exc:
                     config_error = str(exc)
 
@@ -819,15 +822,16 @@ class CyanDealApp:
             else:
                 coordinator.reconcile()
             self._post(
-                self._sync_login_ready, status, merged, sync_ready, config_error
+                self._sync_login_ready, status, merged, sync_ready, config_initialized, config_error
             )
         except Exception as exc:
             self._post(self._sync_login_prepare_failed, exc)
 
-    def _sync_login_ready(self, status, merged, sync_ready, config_error):
+    def _sync_login_ready(self, status, merged, sync_ready, config_initialized, config_error):
         if merged is not None:
             self._apply_remote_config(merged)
         self.sync_config_ready = bool(sync_ready)
+        self.sync_config_initialized = bool(config_initialized)
         self._update_sync_ui(status)
         if config_error:
             self.sync_status.set(
@@ -854,7 +858,7 @@ class CyanDealApp:
             try:
                 status = service.refresh_devices()
                 self._post(self._update_sync_ui, status)
-                if status.get("sync_enabled") and not self.sync_config_ready:
+                if status.get("sync_enabled") and not self.sync_config_initialized:
                     merged = service.initialize_shared_config(self.cfg)
                     self._post(self._finish_cloud_config_sync, merged)
             except SyncError as exc:
@@ -883,7 +887,7 @@ class CyanDealApp:
                 snapshot = service.client.pull_shared_config(session.uid)
                 if snapshot:
                     merged = merge_shared_config(self.cfg, snapshot)
-                    self._post(self._apply_remote_config, merged)
+                    self._post(self._finish_cloud_config_sync, merged)
             except SyncError as exc:
                 self._post(self._sync_log, f"Không tải được cấu hình dùng chung: {exc}")
 
@@ -897,6 +901,7 @@ class CyanDealApp:
     def _finish_cloud_config_sync(self, merged):
         self._apply_remote_config(merged)
         self.sync_config_ready = True
+        self.sync_config_initialized = True
         self.sync_status.set("Đã đồng bộ cấu hình giữa các thiết bị.")
         self._log("Cấu hình Telegram và danh sách kênh đã được đồng bộ.")
 
@@ -975,6 +980,7 @@ class CyanDealApp:
         self.sync_service = None
         self.sync_coordinator = None
         self.sync_config_ready = False
+        self.sync_config_initialized = False
         self.sync_status.set("Đã đăng xuất đồng bộ Google. Có thể dùng chế độ một máy.")
         self.sync_account_label.set("Chưa kết nối tài khoản CyanDeal.")
         self.sync_devices_listbox.delete(0, "end")
