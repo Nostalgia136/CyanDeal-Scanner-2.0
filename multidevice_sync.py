@@ -838,6 +838,226 @@ class FirebaseRealtimeClient:
         self.put(f"users/{uid}/devices/{device_id}/presence", safe_presence)
 
 
+CHECKPOINT_KEYS = (
+    "channels", "sent_deal_signatures", "sent_fingerprints",
+    "error_price_reminder", "expanded_notifications", "recent_alerts",
+    "last_diagnostics",
+)
+
+
+def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Project only bounded watcher state required for safe failover."""
+    source = state if isinstance(state, dict) else {}
+    result: dict[str, Any] = {}
+
+    channels = source.get("channels", {})
+    if isinstance(channels, dict):
+        result["channels"] = {
+            str(name): {"last_seen_id": int(value.get("last_seen_id", 0) or 0)}
+            for name, value in channels.items()
+            if isinstance(value, dict) and value.get("last_seen_id") is not None
+        }
+
+    signatures = source.get("sent_deal_signatures", [])
+    if isinstance(signatures, list):
+        result["sent_deal_signatures"] = [
+            item for item in signatures[-500:] if isinstance(item, dict)
+        ]
+
+    fingerprints = source.get("sent_fingerprints", {})
+    if isinstance(fingerprints, dict):
+        result["sent_fingerprints"] = {
+            str(key): float(value)
+            for key, value in list(fingerprints.items())[-500:]
+            if isinstance(value, (int, float))
+        }
+
+    reminder = source.get("error_price_reminder")
+    if isinstance(reminder, dict):
+        result["error_price_reminder"] = {
+            "started_at": float(reminder.get("started_at", 0) or 0),
+            "cooldown_until": float(reminder.get("cooldown_until", 0) or 0),
+            "next_alerts": [
+                float(value) for value in reminder.get("next_alerts", [])
+                if isinstance(value, (int, float))
+            ][:3],
+            "next_index": max(0, min(3, int(reminder.get("next_index", 0) or 0))),
+        }
+
+    expanded = source.get("expanded_notifications", {})
+    if isinstance(expanded, dict):
+        valid_expanded = {
+            str(key): {"timestamp": float(value.get("timestamp", 0) or 0),
+                       "text": str(value.get("text") or "")[:3900]}
+            for key, value in expanded.items()
+            if isinstance(value, dict)
+            and isinstance(value.get("timestamp"), (int, float))
+        }
+        result["expanded_notifications"] = dict(
+            sorted(valid_expanded.items(), key=lambda item: item[1]["timestamp"])[-50:]
+        )
+
+    alerts = source.get("recent_alerts", [])
+    if isinstance(alerts, list):
+        result["recent_alerts"] = [
+            item for item in alerts[-100:] if isinstance(item, dict)
+        ]
+
+    diagnostics = source.get("last_diagnostics")
+    if isinstance(diagnostics, dict):
+        result["last_diagnostics"] = diagnostics
+    return result
+
+
+def merge_checkpoint_states(
+    local_state: dict[str, Any],
+    remote_state: dict[str, Any],
+) -> dict[str, Any]:
+    """Merge failover checkpoints monotonically to reduce duplicate Telegram sends."""
+    local = export_checkpoint_state(local_state)
+    remote = export_checkpoint_state(remote_state)
+    merged = dict(local)
+
+    channels = dict(remote.get("channels", {}))
+    for name, item in local.get("channels", {}).items():
+        previous = channels.get(name, {})
+        channels[name] = {
+            "last_seen_id": max(
+                int(previous.get("last_seen_id", 0) or 0),
+                int(item.get("last_seen_id", 0) or 0),
+            )
+        }
+    if channels:
+        merged["channels"] = channels
+
+    signatures_by_key = {}
+    for item in list(remote.get("sent_deal_signatures", [])) + list(local.get("sent_deal_signatures", [])):
+        key = json.dumps(item, sort_keys=True, ensure_ascii=False)
+        signatures_by_key[key] = item
+    if signatures_by_key:
+        signatures = sorted(
+            signatures_by_key.values(),
+            key=lambda item: float(item.get("timestamp", 0) or 0),
+        )
+        merged["sent_deal_signatures"] = signatures[-500:]
+
+    fingerprints = dict(remote.get("sent_fingerprints", {}))
+    for key, timestamp in local.get("sent_fingerprints", {}).items():
+        fingerprints[key] = max(float(fingerprints.get(key, 0) or 0), float(timestamp))
+    if fingerprints:
+        merged["sent_fingerprints"] = dict(
+            sorted(fingerprints.items(), key=lambda item: item[1])[-500:]
+        )
+
+    reminders = [
+        item for item in (
+            remote.get("error_price_reminder"), local.get("error_price_reminder")
+        ) if isinstance(item, dict)
+    ]
+    if reminders:
+        reminders.sort(key=lambda item: float(item.get("started_at", 0) or 0))
+        reminder = dict(reminders[-1])
+        same_sequence = [
+            item for item in reminders
+            if float(item.get("started_at", 0) or 0) == float(reminder.get("started_at", 0) or 0)
+        ]
+        reminder["next_index"] = max(
+            int(item.get("next_index", 0) or 0) for item in same_sequence
+        )
+        reminder["cooldown_until"] = max(
+            float(item.get("cooldown_until", 0) or 0) for item in same_sequence
+        )
+        merged["error_price_reminder"] = reminder
+
+    expanded = dict(remote.get("expanded_notifications", {}))
+    expanded.update(local.get("expanded_notifications", {}))
+    if expanded:
+        merged["expanded_notifications"] = dict(
+            sorted(expanded.items(), key=lambda item: item[1]["timestamp"])[-50:]
+        )
+
+    alert_map = {}
+    for item in list(remote.get("recent_alerts", [])) + list(local.get("recent_alerts", [])):
+        key = (
+            item.get("timestamp"), item.get("channel"), item.get("url"),
+            item.get("kind"),
+        )
+        alert_map[key] = item
+    if alert_map:
+        merged["recent_alerts"] = sorted(
+            alert_map.values(),
+            key=lambda item: float(item.get("timestamp", 0) or 0),
+        )[-100:]
+
+    local_diag = local.get("last_diagnostics")
+    remote_diag = remote.get("last_diagnostics")
+    if isinstance(local_diag, dict) or isinstance(remote_diag, dict):
+        if not isinstance(local_diag, dict):
+            merged["last_diagnostics"] = remote_diag
+        elif not isinstance(remote_diag, dict):
+            merged["last_diagnostics"] = local_diag
+        else:
+            merged["last_diagnostics"] = max(
+                (local_diag, remote_diag),
+                key=lambda item: str(item.get("checked_at") or ""),
+            )
+    return merged
+
+
+class ScannerCheckpointSynchronizer:
+    """ETag-protected, bounded watcher checkpoint sync for active scanner devices."""
+
+    def __init__(self, client: FirebaseRealtimeClient, uid: str, device_id: str):
+        self.client = client
+        self.uid = str(uid)
+        self.device_id = str(device_id)
+        self.path = f"users/{uid}/scanner/checkpoint"
+
+    def pull(self) -> dict[str, Any] | None:
+        snapshot, _etag = self.client.get(self.path)
+        if snapshot is None:
+            return None
+        if not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1:
+            raise SyncError("Checkpoint đồng bộ trên cloud không hợp lệ.")
+        state = snapshot.get("state")
+        if not isinstance(state, dict):
+            raise SyncError("Dữ liệu checkpoint trên cloud không hợp lệ.")
+        return export_checkpoint_state(state)
+
+    def initialize(
+        self, local_state: dict[str, Any], *, allow_initialize: bool = True
+    ) -> dict[str, Any]:
+        remote = self.pull()
+        if remote is None and not allow_initialize:
+            raise SyncError("Chưa có checkpoint trên cloud; cần máy quét hiện tại đồng bộ trước.")
+        return self.publish(merge_checkpoint_states(local_state, remote or {}))
+
+    def publish(self, local_state: dict[str, Any], *, retries: int = 3) -> dict[str, Any]:
+        for _attempt in range(max(1, int(retries))):
+            current, etag = self.client.get(self.path, with_etag=True)
+            if not etag:
+                raise SyncError("Firebase không trả ETag cho checkpoint.")
+            remote_state = {}
+            if current is not None:
+                if not isinstance(current, dict) or current.get("schema_version") != 1:
+                    raise SyncError("Checkpoint đồng bộ trên cloud không hợp lệ.")
+                remote_state = current.get("state", {})
+                if not isinstance(remote_state, dict):
+                    raise SyncError("Dữ liệu checkpoint trên cloud không hợp lệ.")
+            merged = merge_checkpoint_states(local_state, remote_state)
+            snapshot = {
+                "schema_version": 1,
+                "updated_at": time.time(),
+                "updated_by_device": self.device_id,
+                "state": export_checkpoint_state(merged),
+            }
+            try:
+                self.client.put(self.path, snapshot, etag=etag)
+                return merged
+            except LeaseConflict:
+                continue
+        raise SyncError("Checkpoint vừa thay đổi liên tục; chưa đồng bộ được.")
+
 class CloudConfigSynchronizer:
     """Initial pull/push and explicit publish for non-secret app settings."""
 
