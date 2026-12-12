@@ -202,6 +202,9 @@ class CyanDealApp:
             expanded_provider=self.watcher.get_expanded_notification,
             log=lambda message: self._post(self._log, message),
         )
+        if self.sync_service and self.sync_service.sync_enabled and self.sync_checkpoint_initialized:
+            self.admin_bot.set_offset(self._pending_admin_offset)
+            self.admin_bot.on_offset_change = self._on_admin_offset_change
         self.admin_thread = threading.Thread(
             target=self.admin_bot.run,
             args=(self.admin_stop_event,),
