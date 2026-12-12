@@ -546,13 +546,23 @@ class TelegramChannelWatcher:
         self.on_state_change = callback
 
     def export_state(self) -> dict:
-        return self._load_state()
+        with self._poll_lock:
+            return self._load_state()
 
     def replace_state(self, state: dict):
         """Restore a merged cloud checkpoint without echoing it back to cloud."""
         if not isinstance(state, dict):
             raise ValueError("Watcher checkpoint must be an object.")
-        self._write_state(state, notify=False)
+        with self._poll_lock:
+            self._write_state(state, notify=False)
+
+    def synchronize_state(self, synchronizer):
+        """Hold the poll lock while merging a cloud checkpoint into local state."""
+        with self._poll_lock:
+            local_state = self._load_state()
+            merged = synchronizer.initialize(local_state, allow_initialize=True)
+            self._write_state(merged, notify=False)
+            return merged
 
     def set_channels(self, channels):
         """Atomically replace active channels; the next poll uses this list."""
