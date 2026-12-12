@@ -1125,6 +1125,7 @@ class CyanDealApp:
         try:
             save_secret(token, self.token_path)
             save_config(self.cfg, self.config_path)
+            self._config_edit_generation += 1
             if (
                 self.sync_service
                 and self.sync_service.sync_enabled
@@ -1482,8 +1483,9 @@ class CyanDealApp:
                 "Anh có thể nhập kênh khác để tiếp tục."
             )
     def test_telegram(self):
-        if not self._save():
+        if not self._save(publish_cloud=False):
             return
+        self._publish_shared_config_async()
         try:
             send_message(self.token.get().strip(), self.chat.get().strip(),
                          "✅ CyanDeal Telegram Edition: kết nối nhóm chính thành công.")
