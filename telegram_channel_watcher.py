@@ -370,6 +370,11 @@ def voucher_alert_kind(text: str) -> str | None:
         return "deal"
     return None
 
+def is_voucher_post(text: str) -> bool:
+    """Identify voucher-labelled offers for display; thresholds remain separate."""
+    normalized = _plain_text(text)
+    return bool(re.search(r"\\b(?:voucher|coupon|ma giam(?: gia)?|ma uu dai)\\b", normalized))
+
 
 def error_price_signal(text: str) -> tuple[str, tuple[str, ...]]:
     """Return classification and evidence, preferring explicit/high-intensity signals."""
@@ -581,6 +586,8 @@ class TelegramChannelWatcher:
         signal, evidence = error_price_signal(post.text)
         if signal == "error":
             return ("error", evidence)
+        if signal == "deal":
+            return ("voucher" if is_voucher_post(post.text) else "deal", ())
         relevant = is_relevant_deal(post.text, post.links)
         # Curated deal channels commonly publish image-led offers with little
         # text. A real post-media image is therefore sufficient for a normal
@@ -1011,6 +1018,8 @@ class TelegramChannelWatcher:
             signal, _evidence = error_price_signal(post.text)
             if signal in ("error", "deal"):
                 kind = signal
+                if signal == "deal" and is_voucher_post(post.text):
+                    kind = "voucher"
             elif is_relevant_deal(post.text, post.links) or bool(post.photo_url):
                 kind = "deal"
             else:
@@ -1035,12 +1044,12 @@ class TelegramChannelWatcher:
             photo_url = watcher._fetch_product_image(product_url)
 
         if kind == "error":
-            # Keep error classification internal; only a non-searchable visual marker is shown.
-            detail = "🔥"
-        elif voucher_percent is not None and voucher_percent >= 35:
-            detail = f"🎟️ Deal giảm {voucher_percent:g}%"
+            # Classification stays internal; show only the agreed visual marker.
+            detail = "💥"
+        elif kind == "voucher":
+            detail = "🎁"
         else:
-            detail = "🔥 Deal công nghệ"
+            detail = "🍀"
 
         source_label = post.channel_label or post.channel_username
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
