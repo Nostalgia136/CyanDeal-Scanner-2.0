@@ -285,7 +285,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         deal_post = ChannelPost(53001, "Tai nghe có voucher giảm 35%")
         error_post = ChannelPost(53002, "Mã giảm giá 50% cho sạc Anker")
         watcher = TelegramChannelWatcher("unused.json", channels=(CHANNEL_SOURCES[0],))
-        self.assertEqual(watcher._source_match(deal_post, CHANNEL_SOURCES[0])[0], "deal")
+        self.assertEqual(watcher._source_match(deal_post, CHANNEL_SOURCES[0])[0], "voucher")
         self.assertEqual(watcher._source_match(error_post, CHANNEL_SOURCES[0])[0], "error")
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(
@@ -298,7 +298,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             )
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "main-chat")
-        self.assertIn("Deal giảm 35%", send_text.call_args_list[0].args[2])
+        self.assertIn("🎁", send_text.call_args_list[0].args[2])
+        self.assertNotIn("Deal giảm 35%", send_text.call_args_list[0].args[2])
         self.assertEqual(send_text.call_args_list[1].args[1], "error-chat")
         self.assertIn("Mã giảm giá 50%", send_text.call_args_list[1].args[2])
 
@@ -619,7 +620,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 2)
             self.assertEqual(sent[0][0], "main-chat")
             self.assertEqual(sent[1][0], "error-chat")
-            self.assertIn("🔥", sent[1][1])
+            self.assertIn("💥", sent[1][1])
             self.assertIn("Anker Soundcore Q20i - lỗi giá 499k", sent[1][1])
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
@@ -665,8 +666,29 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         message = send_text.call_args.args[2]
         self.assertNotIn("Nhóm lỗi giá", message)
         self.assertNotIn("Cảnh báo", message)
-        self.assertIn("🔥", message)
+        self.assertIn("💥", message)
         self.assertIn("Tai nghe lỗi giá 99.000đ", message)
+
+    def test_three_display_markers_and_voucher_error_priority(self):
+        normal = ChannelPost(52010, "Tai nghe Anker giá tốt 299.000đ")
+        voucher = ChannelPost(52011, "Tai nghe có voucher giảm 35%")
+        voucher_error = ChannelPost(52012, "Tai nghe có voucher giảm 50%")
+
+        with patch("telegram_channel_watcher.send_message") as send_text:
+            TelegramChannelWatcher._relay_post(normal, "token", "main-chat")
+            TelegramChannelWatcher._relay_post(voucher, "token", "main-chat")
+            TelegramChannelWatcher._relay_post(voucher_error, "token", "main-chat")
+
+        messages = [call.args[2] for call in send_text.call_args_list]
+        self.assertIn("🍀", messages[0])
+        self.assertIn("🎁", messages[1])
+        self.assertIn("💥", messages[2])
+        for message in messages:
+            self.assertNotIn("Deal thường", message)
+            self.assertNotIn("Deal voucher", message)
+            self.assertNotIn("Deal lỗi giá", message)
+            self.assertNotIn("Nhóm lỗi giá", message)
+        self.assertIn(voucher_error.text, messages[2])
 
     def test_error_price_posts_go_to_separate_chat_and_normal_deals_stay_main(self):
         error_post = ChannelPost(
@@ -688,10 +710,12 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             ))
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "-100-error-chat")
-        self.assertIn("Nhóm lỗi giá", send_text.call_args_list[0].args[2])
+        self.assertIn("💥", send_text.call_args_list[0].args[2])
+        self.assertNotIn("Nhóm lỗi giá", send_text.call_args_list[0].args[2])
         self.assertIn(error_post.text, send_text.call_args_list[0].args[2])
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
-        self.assertIn("Deal công nghệ", send_text.call_args_list[1].args[2])
+        self.assertIn("🍀", send_text.call_args_list[1].args[2])
+        self.assertNotIn("Deal công nghệ", send_text.call_args_list[1].args[2])
         self.assertIn(deal_post.text, send_text.call_args_list[1].args[2])
 
     def test_error_price_posts_fall_back_to_main_chat_when_separate_chat_unset(self):
