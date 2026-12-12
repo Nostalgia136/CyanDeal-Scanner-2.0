@@ -881,6 +881,10 @@ class CyanDealApp:
                 if status.get("sync_enabled") and not self.sync_config_initialized:
                     merged = service.initialize_shared_config(self.cfg)
                     self._post(self._finish_cloud_config_sync, merged)
+                if status.get("sync_enabled") and not self.sync_checkpoint_initialized:
+                    self.watcher.set_state_callback(self._on_watcher_state_change)
+                    service.synchronize_watcher_state(self.watcher)
+                    self._post(self._finish_cloud_checkpoint_sync)
             except SyncError as exc:
                 self._post(
                     self._sync_log,
@@ -924,6 +928,51 @@ class CyanDealApp:
         self.sync_config_initialized = True
         self.sync_status.set("Đã đồng bộ cấu hình giữa các thiết bị.")
         self._log("Cấu hình Telegram và danh sách kênh đã được đồng bộ.")
+
+    def _finish_cloud_checkpoint_sync(self):
+        self.sync_checkpoint_initialized = True
+        self.sync_status.set("Đã đồng bộ checkpoint chống gửi trùng giữa các thiết bị.")
+        self._log("Đã đồng bộ mốc bài đã quét và dấu vết chống gửi trùng.")
+
+    def _on_watcher_state_change(self, state):
+        service = self.sync_service
+        if not service or not service.sync_enabled:
+            return
+        try:
+            service.publish_shared_checkpoint(state)
+            self._cloud_checkpoint_error = None
+        except Exception as exc:
+            self._cloud_checkpoint_error = str(exc)
+            self.stop_event.set()
+            self._post(
+                self._sync_log,
+                "Không lưu được checkpoint lên cloud; đã yêu cầu dừng quét để tránh gửi trùng: "
+                + str(exc),
+            )
+            raise RuntimeError("Cloud checkpoint sync failed; scanner stopped safely.") from exc
+
+    def _handle_checkpoint_failure(self):
+        worker = self.worker
+        if worker and worker.is_alive() and worker is not threading.current_thread():
+            worker.join(timeout=45)
+            if worker.is_alive():
+                self._sync_log(
+                    "Bộ quét chưa thoát sau lỗi checkpoint; quyền quét vẫn được giữ để tránh chạy trùng."
+                )
+                return
+        coordinator = self.sync_coordinator
+        if not coordinator:
+            return
+        try:
+            coordinator.request_stop()
+        except Exception as exc:
+            self._sync_log(f"Không gửi được lệnh dừng lên cloud: {exc}")
+            try:
+                coordinator.release_for_exit()
+            except Exception as stop_exc:
+                self._sync_log(
+                    f"Chưa xác nhận được dừng an toàn; giữ nguyên quyền quét: {stop_exc}"
+                )
 
     def _apply_remote_config(self, merged):
         self.cfg = dict(merged)
