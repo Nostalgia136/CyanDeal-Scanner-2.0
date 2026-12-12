@@ -1517,6 +1517,13 @@ class MultiDeviceAccountService:
         )
         return self.coordinator
 
+    def revoke_device(self, device_id: str) -> bool:
+        if self.client is None or self.sessions.session is None:
+            raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
+        result = self.client.revoke_device(self.sessions.session.uid, device_id)
+        self.devices = self.client.list_devices(self.sessions.session.uid)
+        return result
+
     def close(self, *, sign_out: bool = False) -> None:
         if self.coordinator:
             self.coordinator.release_for_exit()
@@ -1531,6 +1538,9 @@ class MultiDeviceAccountService:
             except SyncError:
                 pass
         if sign_out:
+            if self.client and self.sessions.session:
+                self.client.revoke_device(self.sessions.session.uid, self.device_id)
+                self.devices = self.client.list_devices(self.sessions.session.uid)
             self.sessions.sign_out()
             self.client = None
             self.role = None
