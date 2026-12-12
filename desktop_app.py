@@ -773,9 +773,13 @@ class CyanDealApp:
         merged = None
         config_error = None
         try:
-            # The old standalone admin long-poll must stop before cloud leadership
-            # can be enabled, otherwise Telegram may return 409 Conflict.
-            self._stop_admin_bot()
+            # A standalone watcher/admin bot must stop before cloud leadership
+            # is enabled, otherwise two devices can poll/send at once.
+            was_running = self.running
+            if was_running:
+                self._stop_local_scan_for_cloud()
+            else:
+                self._stop_admin_bot()
             sync_ready = not status.get("sync_enabled", False)
             if status.get("sync_enabled"):
                 try:
@@ -810,7 +814,10 @@ class CyanDealApp:
                 name="CyanDealCloudConfigListener",
                 daemon=True,
             ).start()
-            coordinator.reconcile()
+            if was_running:
+                coordinator.request_start()
+            else:
+                coordinator.reconcile()
             self._post(
                 self._sync_login_ready, status, merged, sync_ready, config_error
             )
