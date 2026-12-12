@@ -358,6 +358,41 @@ class GoogleFirebaseAuth:
         return FirebaseSession.from_auth_response(data)
 
 
+class FirebaseSessionManager:
+    """Refresh Firebase ID tokens and keep refresh credentials DPAPI-protected."""
+
+    def __init__(self, auth: GoogleFirebaseAuth, session_path: str | Path):
+        self.auth = auth
+        self.session_path = Path(session_path)
+        self.session = load_session(self.session_path)
+        self._lock = threading.RLock()
+
+    def set_session(self, session: FirebaseSession) -> None:
+        with self._lock:
+            self.session = session
+            save_session(session, self.session_path)
+
+    def get_id_token(self, force_refresh: bool = False) -> str:
+        with self._lock:
+            if self.session is None:
+                raise AuthenticationError("Chưa đăng nhập Google vào CyanDeal.")
+            if force_refresh or self.session.expires_at <= time.time() + 300:
+                previous = self.session
+                refreshed = self.auth.refresh(previous.refresh_token)
+                if refreshed.uid != previous.uid:
+                    raise AuthenticationError("Tài khoản Google sau khi làm mới phiên không khớp.")
+                refreshed.email = previous.email or refreshed.email
+                refreshed.display_name = previous.display_name or refreshed.display_name
+                self.session = refreshed
+                save_session(refreshed, self.session_path)
+            return self.session.id_token
+
+    def sign_out(self) -> None:
+        with self._lock:
+            self.session = None
+            clear_session(self.session_path)
+
+
 SHARED_CONFIG_KEYS = ("chat_id", "error_chat_id", "telegram_channels")
 
 
@@ -409,6 +444,7 @@ class FirebaseRealtimeClient:
         id_token: str,
         *,
         opener: Callable = urllib.request.urlopen,
+        token_provider: Callable[[bool], str] | None = None,
     ):
         parsed = urllib.parse.urlparse(database_url)
         if parsed.scheme != "https" or not parsed.netloc:
@@ -416,6 +452,12 @@ class FirebaseRealtimeClient:
         self.database_url = database_url.rstrip("/")
         self.id_token = id_token
         self.opener = opener
+        self.token_provider = token_provider
+
+    def _authorization_header(self) -> str:
+        if self.token_provider:
+            self.id_token = self.token_provider(False)
+        return "Bearer " + self.id_token
 
     def _url(self, path: str) -> str:
         clean = "/".join(
@@ -424,7 +466,7 @@ class FirebaseRealtimeClient:
         return f"{self.database_url}/{clean}.json"
 
     def get(self, path: str, *, with_etag: bool = False) -> tuple[Any, str | None]:
-        headers = {"Authorization": "Bearer " + self.id_token}
+        headers = {"Authorization": self._authorization_header()}
         if with_etag:
             headers["X-Firebase-ETag"] = "true"
         data, response_headers = _json_request(
@@ -433,7 +475,7 @@ class FirebaseRealtimeClient:
         return data, response_headers.get("ETag")
 
     def put(self, path: str, value: Any, *, etag: str | None = None) -> Any:
-        headers = {"Authorization": "Bearer " + self.id_token}
+        headers = {"Authorization": self._authorization_header()}
         if etag is not None:
             headers["If-Match"] = etag
         data, _ = _json_request(
@@ -443,7 +485,7 @@ class FirebaseRealtimeClient:
         return data
 
     def update(self, path: str, value: dict[str, Any]) -> Any:
-        headers = {"Authorization": "Bearer " + self.id_token}
+        headers = {"Authorization": self._authorization_header()}
         data, _ = _json_request(
             self._url(path), method="PATCH", payload=value,
             headers=headers, opener=self.opener,
@@ -540,7 +582,7 @@ class FirebaseRealtimeClient:
             request = urllib.request.Request(
                 self._url(path),
                 headers={
-                    "Authorization": "Bearer " + self.id_token,
+                    "Authorization": self._authorization_header(),
                     "Accept": "text/event-stream",
                     "Cache-Control": "no-cache",
                 },
@@ -572,9 +614,17 @@ class FirebaseRealtimeClient:
                             event_name = line[6:].strip()
                         elif line.startswith("data:"):
                             data_lines.append(line[5:].strip())
-            except AuthenticationError:
+            except AuthenticationError as exc:
+                if self.token_provider:
+                    try:
+                        self.id_token = self.token_provider(True)
+                        if on_status:
+                            on_status("Đã làm mới phiên đăng nhập; đang kết nối lại đồng bộ.")
+                        continue
+                    except AuthenticationError:
+                        pass
                 if on_status:
-                    on_status("Phiên đăng nhập không còn hợp lệ; cần đăng nhập lại.")
+                    on_status(f"Phiên đăng nhập không còn hợp lệ; cần đăng nhập lại. ({exc})")
                 return
             except (urllib.error.URLError, TimeoutError, OSError, SyncError, json.JSONDecodeError) as exc:
                 if on_status:
