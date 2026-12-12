@@ -584,7 +584,7 @@ class FirebaseRealtimeClient:
                 delay = min(max(1, int(max_backoff)), delay * 2)
 
     def list_devices(self, uid: str) -> dict[str, Any]:
-        devices = self.get(f"users/{uid}/devices")
+        devices, _etag = self.get(f"users/{uid}/devices")
         if devices is None:
             return {}
         if not isinstance(devices, dict):
@@ -672,7 +672,7 @@ class FirebaseRealtimeClient:
         return snapshot
 
     def read_control(self, uid: str) -> dict[str, Any]:
-        control = self.get(f"users/{uid}/runtime/control")
+        control, _etag = self.get(f"users/{uid}/runtime/control")
         if control is None:
             return {"desired_state": "stopped", "generation": 0}
         if not isinstance(control, dict):
@@ -712,7 +712,7 @@ class FirebaseRealtimeClient:
         raise SyncError("Lệnh điều khiển vừa bị thay đổi; anh thử lại nhé.")
 
     def read_active_lease(self, uid: str) -> dict[str, Any] | None:
-        lease = self.get(f"users/{uid}/runtime/active_lease")
+        lease, _etag = self.get(f"users/{uid}/runtime/active_lease")
         return lease if isinstance(lease, dict) else None
 
     def request_preferred_handoff(
@@ -725,7 +725,7 @@ class FirebaseRealtimeClient:
     ) -> dict[str, Any] | None:
         """Ask a lower-priority active scanner to stop before preferred takeover."""
         now = time.time() if now is None else float(now)
-        requester = self.get(f"users/{uid}/devices/{requester_device_id}")
+        requester, _requester_etag = self.get(f"users/{uid}/devices/{requester_device_id}")
         if not isinstance(requester, dict) or requester.get("role") != "preferred":
             raise SyncError("Chỉ thiết bị ưu tiên mới được yêu cầu lấy lại quyền quét.")
         lease = self.read_active_lease(uid)
@@ -734,7 +734,7 @@ class FirebaseRealtimeClient:
         owner_id = str(lease.get("device_id") or "")
         if not owner_id or owner_id == requester_device_id:
             return None
-        owner = self.get(f"users/{uid}/devices/{owner_id}")
+        owner, _owner_etag = self.get(f"users/{uid}/devices/{owner_id}")
         if isinstance(owner, dict) and owner.get("role") == "preferred":
             return None
         path = f"users/{uid}/runtime/handoff_request"
@@ -758,7 +758,7 @@ class FirebaseRealtimeClient:
             return None
 
     def read_handoff_request(self, uid: str) -> dict[str, Any] | None:
-        request = self.get(f"users/{uid}/runtime/handoff_request")
+        request, _etag = self.get(f"users/{uid}/runtime/handoff_request")
         return request if isinstance(request, dict) else None
 
     def clear_handoff_request(self, uid: str, request_id: str) -> bool:
