@@ -92,6 +92,8 @@ class CyanDealApp:
         self.sync_checkpoint_initialized = False
         self._cloud_checkpoint_error = None
         self.sync_login_busy = False
+        self._config_edit_generation = 0
+        self._config_publish_lock = threading.Lock()
 
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -1307,17 +1309,42 @@ class CyanDealApp:
             state = "ĐANG BẬT" if item.get("enabled") else "ĐÃ TẮT"
             self.channel_listbox.insert("end", f"{state}  @{item['username']} — {item['label']}")
 
+    def _publish_shared_config_async(self):
+        service = self.sync_service
+        if not service or not service.sync_enabled or not self.sync_config_ready:
+            return
+        generation = self._config_edit_generation
+        snapshot = dict(self.cfg)
+        snapshot["telegram_channels"] = [
+            dict(item) for item in self.cfg.get("telegram_channels", [])
+            if isinstance(item, dict)
+        ]
+
+        def worker():
+            with self._config_publish_lock:
+                if generation != self._config_edit_generation:
+                    return
+                try:
+                    service.publish_shared_config(snapshot)
+                    if generation == self._config_edit_generation:
+                        self._post(self.sync_status.set, "Đã đồng bộ cấu hình lên cloud.")
+                except Exception as exc:
+                    self._post(
+                        self._sync_log,
+                        f"Chưa đồng bộ được thay đổi cấu hình lên cloud: {exc}",
+                    )
+
+        threading.Thread(
+            target=worker, name="CyanDealPublishSharedConfig", daemon=True
+        ).start()
+
     def _persist_channels(self):
         self.cfg["telegram_channels"] = [dict(x) for x in self.channel_config]
         try:
             save_config(self.cfg, self.config_path)
             self.watcher.set_channels(self._enabled_sources())
-            if (
-                self.sync_service
-                and self.sync_service.sync_enabled
-                and self.sync_config_ready
-            ):
-                self.sync_service.publish_shared_config(self.cfg)
+            self._config_edit_generation += 1
+            self._publish_shared_config_async()
         except Exception as exc:
             messagebox.showerror("Không lưu được danh sách kênh", str(exc))
             return False
