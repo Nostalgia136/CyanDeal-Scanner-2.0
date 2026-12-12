@@ -1299,10 +1299,10 @@ class TelegramChannelWatcher:
         }
 
         for post in new_posts:
-            if self._literal_loi_gia(post.text):
-                self._start_error_price_reminder(token, chat_id, error_chat_id)
             match = self._source_match(post, source)
             if match:
+                if match[0] == "error" and self._literal_loi_gia(post.text):
+                    self._start_error_price_reminder(token, chat_id, error_chat_id)
                 matched += 1
                 fingerprint = self._fingerprint(post)
                 kind, _ = match
