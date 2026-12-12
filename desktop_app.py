@@ -18,7 +18,7 @@ from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 from multidevice_sync import (
     MultiDeviceAccountService, SyncError, SyncSettings,
-    load_public_sync_settings, save_public_sync_settings,
+    load_public_sync_settings, save_public_sync_settings, merge_shared_config,
 )
 
 POLL_SECONDS = 30
@@ -582,9 +582,10 @@ class CyanDealApp:
         ttk.Button(
             sync_buttons, text="Lưu thiết lập", command=self._save_sync_settings_ui
         ).pack(side="left", padx=(0, 6))
-        ttk.Button(
+        self.sync_login_button = ttk.Button(
             sync_buttons, text="Đăng nhập bằng Google", command=self._login_google
-        ).pack(side="left", padx=6)
+        )
+        self.sync_login_button.pack(side="left", padx=6)
         ttk.Button(
             sync_buttons, text="Đăng xuất đồng bộ", command=self._logout_google
         ).pack(side="left", padx=6)
