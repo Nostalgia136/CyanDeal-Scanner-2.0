@@ -812,6 +812,173 @@ class CloudConfigSynchronizer:
         )
 
 
+class MultiDeviceCoordinator:
+    """Global Start/Stop, preferred-device handoff, and one-scanner orchestration."""
+
+    PRIORITY_DELAY_SECONDS = {"preferred": 0, "standby": 2, "temporary": 4}
+
+    def __init__(
+        self,
+        client: FirebaseRealtimeClient,
+        uid: str,
+        device_id: str,
+        role: str,
+        lease: ScannerLeaseController,
+        *,
+        on_start: Callable[[], None],
+        on_stop: Callable[[], None],
+        on_status: Callable[[str], None] | None = None,
+    ):
+        if role not in self.PRIORITY_DELAY_SECONDS:
+            raise ValueError("Vai trò thiết bị không hợp lệ.")
+        self.client = client
+        self.uid = str(uid)
+        self.device_id = str(device_id)
+        self.role = role
+        self.lease = lease
+        self.on_start = on_start
+        self.on_stop = on_stop
+        self.on_status = on_status
+        self._no_lease_seen_at: float | None = None
+        self._scanner_started = False
+        self._lock = threading.RLock()
+
+    def request_start(self) -> bool:
+        self.client.set_desired_state(self.uid, self.device_id, "running")
+        return self.reconcile()
+
+    def request_stop(self) -> bool:
+        self.client.set_desired_state(self.uid, self.device_id, "stopped")
+        return self.reconcile()
+
+    def _stop_and_release(self) -> None:
+        try:
+            if self._scanner_started:
+                self.on_stop()
+        finally:
+            self._scanner_started = False
+            self.lease.release()
+            self._no_lease_seen_at = None
+
+    def reconcile(self) -> bool:
+        """Reconcile local worker with cloud intent and the exclusive lease."""
+        with self._lock:
+            control = self.client.read_control(self.uid)
+            if control.get("desired_state") != "running":
+                if self.lease.held or self._scanner_started:
+                    self._stop_and_release()
+                self._no_lease_seen_at = None
+                return False
+
+            handoff = self.client.read_handoff_request(self.uid)
+            now = time.time()
+            handoff_live = (
+                isinstance(handoff, dict)
+                and float(handoff.get("expires_at", 0) or 0) > now
+            )
+
+            if self.lease.held:
+                if not self.lease.is_valid():
+                    self._scanner_started = False
+                    return False
+                if (
+                    handoff_live
+                    and handoff.get("target_device") == self.device_id
+                    and handoff.get("requested_by") != self.device_id
+                ):
+                    self._stop_and_release()
+                    return False
+                return True
+
+            if (
+                handoff_live
+                and handoff.get("target_device") == self.device_id
+                and handoff.get("requested_by") != self.device_id
+            ):
+                # Let the preferred requester claim the released lease.
+                return False
+
+            active = self.client.read_active_lease(self.uid)
+            if active and float(active.get("expires_at", 0) or 0) > now:
+                self._no_lease_seen_at = None
+                if self.role == "preferred":
+                    self.client.request_preferred_handoff(self.uid, self.device_id)
+                return False
+
+            monotonic_now = time.monotonic()
+            if self._no_lease_seen_at is None:
+                self._no_lease_seen_at = monotonic_now
+            delay = self.PRIORITY_DELAY_SECONDS[self.role]
+            if monotonic_now - self._no_lease_seen_at < delay:
+                return False
+
+            if not self.lease.acquire():
+                return False
+
+            # Re-check global intent after the conditional lease write. A Stop
+            # command racing with acquisition must never start a new worker.
+            latest_control = self.client.read_control(self.uid)
+            latest_handoff = self.client.read_handoff_request(self.uid)
+            latest_handoff_live = (
+                isinstance(latest_handoff, dict)
+                and float(latest_handoff.get("expires_at", 0) or 0) > time.time()
+            )
+            if latest_control.get("desired_state") != "running" or (
+                latest_handoff_live
+                and latest_handoff.get("target_device") == self.device_id
+                and latest_handoff.get("requested_by") != self.device_id
+            ):
+                self.lease.release()
+                self._no_lease_seen_at = None
+                return False
+
+            if not self.lease.is_valid():
+                return False
+            try:
+                self.on_start()
+                self._scanner_started = True
+                self._no_lease_seen_at = None
+                if latest_handoff_live and latest_handoff.get("requested_by") == self.device_id:
+                    self.client.clear_handoff_request(
+                        self.uid, str(latest_handoff.get("request_id") or "")
+                    )
+                if self.on_status:
+                    self.on_status("Thiết bị này đã nhận quyền quét CyanDeal.")
+                return True
+            except Exception:
+                self.lease.release()
+                raise
+
+    def handle_runtime_event(self, event_name: str, payload: Any) -> None:
+        if event_name not in ("put", "patch"):
+            return
+        try:
+            self.reconcile()
+        except SyncError as exc:
+            if self.on_status:
+                self.on_status(f"Không đồng bộ được trạng thái quét: {exc}")
+
+    def run_monitor(self, stop_event: threading.Event) -> None:
+        """Listen to runtime changes; REST reconciliation is ETag/lease guarded."""
+        self.client.listen(
+            f"users/{self.uid}/runtime",
+            stop_event,
+            self.handle_runtime_event,
+            on_status=self.on_status,
+        )
+
+    def release_for_exit(self) -> bool:
+        """Release this device only; keep global desired_state running for failover."""
+        with self._lock:
+            if self._scanner_started:
+                try:
+                    self.on_stop()
+                finally:
+                    self._scanner_started = False
+            self._no_lease_seen_at = None
+            return self.lease.release()
+
+
 class ScannerLeaseController:
     """Fail-closed lease heartbeat wrapper; the caller starts a scanner only after acquire()."""
 
