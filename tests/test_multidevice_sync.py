@@ -234,10 +234,13 @@ class MultiDeviceSyncTests(unittest.TestCase):
         def opener(request, timeout=25):
             calls.append(request)
             if request.get_method() == "GET":
-                self.assertEqual(request.get_header("X-firebase-etag"), "true")
                 self.assertEqual(request.get_header("Authorization"), "Bearer id-token")
                 if "/devices/device-a.json" in request.full_url:
+                    # Device registration is a read-only eligibility check; only
+                    # the active-lease read needs an ETag for conditional acquire.
+                    self.assertIsNone(request.get_header("X-firebase-etag"))
                     return FakeResponse({"role": "preferred", "revoked": False}, {"ETag": '"d1"'})
+                self.assertEqual(request.get_header("X-firebase-etag"), "true")
                 return FakeResponse({"expires_at": 100}, {"ETag": '"v1"'})
             self.assertEqual(request.get_method(), "PUT")
             self.assertEqual(request.get_header("If-match"), '"v1"')
