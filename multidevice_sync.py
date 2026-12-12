@@ -393,7 +393,9 @@ class FirebaseSessionManager:
             clear_session(self.session_path)
 
 
-SHARED_CONFIG_KEYS = ("chat_id", "error_chat_id", "telegram_channels")
+SHARED_CONFIG_KEYS = (
+    "chat_id", "error_chat_id", "telegram_channels", "telegram_admin_users",
+)
 
 
 def export_shared_config(
