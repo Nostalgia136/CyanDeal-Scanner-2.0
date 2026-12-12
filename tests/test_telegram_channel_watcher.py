@@ -21,6 +21,32 @@ from telegram_channel_watcher import (
 )
 
 
+class TelegramChannelWatcherCheckpointTests(unittest.TestCase):
+    def test_state_callback_fires_for_checkpoint_writes_but_not_diagnostics(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            snapshots = []
+            watcher.set_state_callback(lambda state: snapshots.append(dict(state)))
+            watcher._save_cursor(123, "deal_channel")
+            self.assertEqual(snapshots[-1]["channels"]["deal_channel"]["last_seen_id"], 123)
+            before = len(snapshots)
+            watcher._record_diagnostics({"channels_total": 1})
+            self.assertEqual(len(snapshots), before)
+
+    def test_replace_state_restores_checkpoint_without_cloud_echo(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            snapshots = []
+            watcher.set_state_callback(lambda state: snapshots.append(dict(state)))
+            state = {
+                "channels": {"deal_channel": {"last_seen_id": 456}},
+                "sent_fingerprints": {"abc": 123.0},
+            }
+            watcher.replace_state(state)
+            self.assertEqual(watcher.export_state(), state)
+            self.assertEqual(snapshots, [])
+
+
 class TelegramChannelWatcherTests(unittest.TestCase):
     def test_context_aware_error_price_filter_avoids_false_positives(self):
         cases = (
