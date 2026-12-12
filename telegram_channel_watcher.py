@@ -1035,16 +1035,8 @@ class TelegramChannelWatcher:
             photo_url = watcher._fetch_product_image(product_url)
 
         if kind == "error":
-            if error_matches:
-                detail = f"🚨 Cảnh báo · {', '.join(error_matches)}"
-            elif hype_matches:
-                detail = f"🚨 Cảnh báo · {', '.join(hype_matches)}"
-            elif post.comment_count is not None and post.comment_count >= 50:
-                detail = f"🚨 Cảnh báo · bài có {post.comment_count} bình luận"
-            elif voucher_percent is not None and voucher_percent >= 50:
-                detail = f"🚨 Cảnh báo · mức giảm {voucher_percent:g}%"
-            else:
-                detail = "🚨 Cảnh báo"
+            # Keep error classification internal; only a non-searchable visual marker is shown.
+            detail = "🔥"
         elif voucher_percent is not None and voucher_percent >= 35:
             detail = f"🎟️ Deal giảm {voucher_percent:g}%"
         else:
