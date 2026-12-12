@@ -632,6 +632,34 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertFalse(coordinator.reconcile())
         self.assertTrue(client.requested)
 
+    def test_handoff_does_not_release_lease_if_local_worker_fails_to_stop(self):
+        class FakeClient:
+            def read_control(self, _uid):
+                return {"desired_state": "stopped"}
+
+        class FakeLease:
+            held = True
+            released = False
+            def release(self):
+                self.released = True
+                self.held = False
+                return True
+
+        lease = FakeLease()
+        def fail_to_stop():
+            raise RuntimeError("watcher is still busy")
+        coordinator = MultiDeviceCoordinator(
+            FakeClient(), "uid", "device-a", "preferred", lease,
+            on_start=lambda: None,
+            on_stop=fail_to_stop,
+        )
+        coordinator._scanner_started = True
+        with self.assertRaises(RuntimeError):
+            coordinator.reconcile()
+        self.assertTrue(lease.held)
+        self.assertFalse(lease.released)
+        self.assertTrue(coordinator._scanner_started)
+
     def test_global_stop_stops_local_scanner_and_releases_lease(self):
         class FakeClient:
             def read_control(self, _uid):
