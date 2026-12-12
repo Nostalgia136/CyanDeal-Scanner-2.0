@@ -107,10 +107,28 @@ class CyanDealApp:
         except tk.TclError:
             return
 
+    def _stop_admin_bot(self, timeout=40):
+        """Stop Telegram getUpdates polling before another device can own it."""
+        self.admin_stop_event.set()
+        thread = self.admin_thread
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=max(1, int(timeout)))
+            if thread.is_alive():
+                raise RuntimeError(
+                    "Bot quản trị Telegram chưa dừng hẳn; giữ nguyên quyền quét để tránh xung đột getUpdates."
+                )
+        self.admin_thread = None
+        self.admin_bot = None
+        self.admin_stop_event = threading.Event()
+
     def _ensure_admin_bot(self):
         """Start the Telegram command bot once a valid bot token is configured."""
         token = self.token.get().strip()
         if not token:
+            return
+        if self.sync_service and (
+            not self.sync_coordinator or not self.sync_coordinator.lease.held
+        ):
             return
         if self.admin_thread and self.admin_thread.is_alive():
             return
