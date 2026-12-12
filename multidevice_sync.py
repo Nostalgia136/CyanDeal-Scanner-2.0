@@ -309,6 +309,48 @@ class GoogleFirebaseAuth:
         return FirebaseSession.from_auth_response(data)
 
 
+SHARED_CONFIG_KEYS = ("chat_id", "error_chat_id", "telegram_channels")
+
+
+def export_shared_config(
+    local_config: dict[str, Any],
+    device_id: str,
+    *,
+    revision: int = 1,
+    updated_at: float | None = None,
+) -> dict[str, Any]:
+    """Export only safe settings; never include Telegram Bot Token or local paths."""
+    data = {
+        key: local_config[key]
+        for key in SHARED_CONFIG_KEYS
+        if key in local_config
+    }
+    return {
+        "schema_version": 1,
+        "revision": max(1, int(revision)),
+        "updated_at": time.time() if updated_at is None else float(updated_at),
+        "updated_by_device": str(device_id),
+        "data": data,
+    }
+
+
+def merge_shared_config(
+    local_config: dict[str, Any],
+    remote_snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    """Apply a validated cloud snapshot while preserving all device-local secrets."""
+    if not isinstance(remote_snapshot, dict) or remote_snapshot.get("schema_version") != 1:
+        raise SyncError("Phiên bản cấu hình đồng bộ không được hỗ trợ.")
+    data = remote_snapshot.get("data")
+    if not isinstance(data, dict):
+        raise SyncError("Dữ liệu cấu hình đồng bộ không hợp lệ.")
+    merged = dict(local_config)
+    for key in SHARED_CONFIG_KEYS:
+        if key in data:
+            merged[key] = data[key]
+    return merged
+
+
 class FirebaseRealtimeClient:
     """Small REST client; uses ETags for exclusive scanner lease updates."""
 
@@ -491,6 +533,77 @@ class FirebaseRealtimeClient:
                 if stop_event.wait(delay):
                     return
                 delay = min(max(1, int(max_backoff)), delay * 2)
+
+class ScannerLeaseController:
+    """Fail-closed lease heartbeat wrapper; the caller starts a scanner only after acquire()."""
+
+    def __init__(
+        self,
+        client: FirebaseRealtimeClient,
+        uid: str,
+        device_id: str,
+        *,
+        lease_id: str | None = None,
+        ttl_seconds: int = 45,
+        heartbeat_seconds: int = 12,
+        on_lost: Callable[[], None] | None = None,
+    ):
+        self.client = client
+        self.uid = str(uid)
+        self.device_id = str(device_id)
+        self.lease_id = lease_id or uuid.uuid4().hex
+        self.ttl_seconds = max(30, int(ttl_seconds))
+        self.heartbeat_seconds = max(5, min(int(heartbeat_seconds), self.ttl_seconds // 3))
+        self.on_lost = on_lost
+        self.held = False
+        self._lock = threading.Lock()
+
+    def acquire(self) -> bool:
+        with self._lock:
+            if self.held:
+                return True
+            self.held = self.client.acquire_lease(
+                self.uid, self.device_id, self.lease_id,
+                ttl_seconds=self.ttl_seconds,
+            )
+            return self.held
+
+    def renew(self) -> bool:
+        with self._lock:
+            if not self.held:
+                return False
+            try:
+                renewed = self.client.renew_lease(
+                    self.uid, self.device_id, self.lease_id,
+                    ttl_seconds=self.ttl_seconds,
+                )
+            except SyncError:
+                renewed = False
+            if not renewed:
+                self.held = False
+        if not renewed and self.on_lost:
+            self.on_lost()
+        return renewed
+
+    def release(self) -> bool:
+        with self._lock:
+            if not self.held:
+                return False
+            try:
+                released = self.client.release_lease(
+                    self.uid, self.device_id, self.lease_id
+                )
+            except SyncError:
+                released = False
+            self.held = False
+            return released
+
+    def run_heartbeat(self, stop_event: threading.Event) -> None:
+        """Run in a daemon thread; a lost lease invokes on_lost and exits."""
+        while not stop_event.wait(self.heartbeat_seconds):
+            if not self.renew():
+                return
+
 
     def set_presence(self, uid: str, device_id: str, presence: dict[str, Any]) -> None:
         safe_presence = {
