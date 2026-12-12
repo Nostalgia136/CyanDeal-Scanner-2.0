@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from secret_store import load_secret, save_secret
+
 
 class SyncError(RuntimeError):
     """Base error for account and cloud synchronization failures."""
