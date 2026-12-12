@@ -206,6 +206,32 @@ def _json_request(
         raise SyncError("Dữ liệu nhận từ CyanDeal Cloud không hợp lệ.") from exc
 
 
+def _form_json_request(
+    url: str,
+    payload: dict[str, Any],
+    *,
+    opener: Callable = urllib.request.urlopen,
+) -> dict[str, Any]:
+    request = urllib.request.Request(
+        url,
+        data=urllib.parse.urlencode(payload).encode("utf-8"),
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        method="POST",
+    )
+    try:
+        with opener(request, timeout=25) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:1000]
+        raise AuthenticationError(f"Dịch vụ xác thực từ chối yêu cầu ({exc.code}): {detail}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise AuthenticationError(f"Không hoàn tất xác thực: {exc}") from exc
+
+
 class GoogleFirebaseAuth:
     """Google OAuth (desktop loopback + PKCE) followed by Firebase Auth."""
 
@@ -298,17 +324,9 @@ class GoogleFirebaseAuth:
         }
         if self.settings.google_client_secret:
             token_payload["client_secret"] = self.settings.google_client_secret
-        form_request = urllib.request.Request(
-            self.GOOGLE_TOKEN_URL,
-            data=urllib.parse.urlencode(token_payload).encode("utf-8"),
-            headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
-            method="POST",
+        google_tokens = _form_json_request(
+            self.GOOGLE_TOKEN_URL, token_payload, opener=self.opener
         )
-        try:
-            with self.opener(form_request, timeout=25) as response:
-                google_tokens = json.loads(response.read().decode("utf-8"))
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-            raise AuthenticationError(f"Không hoàn tất xác thực Google: {exc}") from exc
         access_token = str(google_tokens.get("access_token") or "")
         if not access_token:
             raise AuthenticationError("Google không cấp access token.")
@@ -332,10 +350,9 @@ class GoogleFirebaseAuth:
 
     def refresh(self, refresh_token: str) -> FirebaseSession:
         url = self.FIREBASE_REFRESH_URL + "?key=" + urllib.parse.quote(self.settings.firebase_api_key)
-        data, _ = _json_request(
+        data = _form_json_request(
             url,
-            method="POST",
-            payload={"grant_type": "refresh_token", "refresh_token": refresh_token},
+            {"grant_type": "refresh_token", "refresh_token": refresh_token},
             opener=self.opener,
         )
         return FirebaseSession.from_auth_response(data)
