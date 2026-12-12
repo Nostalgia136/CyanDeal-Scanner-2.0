@@ -1050,6 +1050,8 @@ class CyanDealApp:
         self.sync_coordinator = None
         self.sync_config_ready = False
         self.sync_config_initialized = False
+        self.sync_checkpoint_initialized = False
+        self.watcher.set_state_callback(None)
         self.sync_status.set("Đã đăng xuất đồng bộ Google. Có thể dùng chế độ một máy.")
         self.sync_account_label.set("Chưa kết nối tài khoản CyanDeal.")
         self.sync_devices_listbox.delete(0, "end")
