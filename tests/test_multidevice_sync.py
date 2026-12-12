@@ -521,6 +521,89 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertFalse(controller.acquire())
         self.assertFalse(controller.release())
 
+    def test_global_start_stop_commands_increment_generation(self):
+        store = {"users/uid/runtime/control": {"desired_state": "stopped", "generation": 4}}
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                return value
+
+        client = MemoryClient()
+        start = client.set_desired_state("uid", "device-a", "running")
+        stop = client.set_desired_state("uid", "device-b", "stopped")
+        self.assertEqual(start["generation"], 5)
+        self.assertEqual(start["desired_state"], "running")
+        self.assertEqual(stop["generation"], 5)
+        self.assertEqual(stop["desired_state"], "stopped")
+
+    def test_preferred_device_can_request_handoff_from_standby(self):
+        store = {
+            "users/uid/devices/preferred": {"role": "preferred"},
+            "users/uid/devices/standby": {"role": "standby"},
+            "users/uid/runtime/active_lease": {
+                "device_id": "standby", "lease_id": "lease-b", "expires_at": 500,
+            },
+        }
+        writes = []
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+            def put(self, path, value, *, etag=None):
+                writes.append((path, value, etag))
+                store[path] = value
+                return value
+
+        client = MemoryClient()
+        request = client.request_preferred_handoff(
+            "uid", "preferred", now=200
+        )
+        self.assertEqual(request["requested_by"], "preferred")
+        self.assertEqual(request["target_device"], "standby")
+        self.assertEqual(writes[0][0], "users/uid/runtime/handoff_request")
+
+    def test_non_preferred_device_cannot_request_handoff(self):
+        store = {"users/uid/devices/standby": {"role": "standby"}}
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+        with self.assertRaises(Exception):
+            MemoryClient().request_preferred_handoff("uid", "standby", now=200)
+
+    def test_clear_handoff_request_requires_matching_request_id(self):
+        store = {
+            "users/uid/runtime/handoff_request": {"request_id": "req-a"}
+        }
+        writes = []
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+            def put(self, path, value, *, etag=None):
+                writes.append((path, value))
+                return value
+
+        client = MemoryClient()
+        self.assertFalse(client.clear_handoff_request("uid", "req-b"))
+        self.assertTrue(client.clear_handoff_request("uid", "req-a"))
+        self.assertEqual(len(writes), 1)
+
     def test_release_requires_matching_device_and_lease(self):
         def opener(request, timeout=25):
             return FakeResponse(
