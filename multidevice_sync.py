@@ -86,6 +86,38 @@ class FirebaseSession:
             raise AuthenticationError("Firebase trả về phiên đăng nhập không hợp lệ.") from exc
 
 
+def load_public_sync_settings(path: str | Path) -> dict[str, str]:
+    """Load non-secret Firebase project identifiers from a local JSON file."""
+    target = Path(path)
+    if not target.exists():
+        return {"firebase_api_key": "", "database_url": "", "google_client_id": ""}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SyncError(f"Không đọc được cấu hình đồng bộ: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SyncError("Cấu hình đồng bộ cục bộ không hợp lệ.")
+    return {
+        "firebase_api_key": str(data.get("firebase_api_key") or ""),
+        "database_url": str(data.get("database_url") or ""),
+        "google_client_id": str(data.get("google_client_id") or ""),
+    }
+
+
+def save_public_sync_settings(path: str | Path, settings: SyncSettings) -> None:
+    """Store only public Firebase project identifiers; client secret stays in DPAPI."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "firebase_api_key": settings.firebase_api_key.strip(),
+        "database_url": settings.database_url.strip(),
+        "google_client_id": settings.google_client_id.strip(),
+    }
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(target)
+
+
 def save_session(session: FirebaseSession, path: str | Path) -> None:
     """Persist Firebase tokens using the existing Windows DPAPI secret store."""
     payload = json.dumps({
