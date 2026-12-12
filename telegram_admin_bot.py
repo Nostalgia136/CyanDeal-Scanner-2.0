@@ -262,6 +262,7 @@ class TelegramAdminBot:
         self.expanded_provider = expanded_provider or (lambda _key: None)
         self.log = log or (lambda _message: None)
         self.offset = self._load_offset()
+        self.on_offset_change = None
         self._registered_commands = False
 
     def _load_offset(self) -> int:
@@ -276,6 +277,15 @@ class TelegramAdminBot:
         temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
         temp.write_text(json.dumps({"offset": self.offset}, indent=2), encoding="utf-8")
         temp.replace(self.state_path)
+        if self.on_offset_change:
+            self.on_offset_change(self.offset)
+
+    def set_offset(self, offset: int):
+        """Restore the highest processed Telegram update offset."""
+        value = max(0, int(offset or 0))
+        if value > self.offset:
+            self.offset = value
+            self._save_offset()
 
     def _api(self, method: str, payload: dict, timeout: int = 12) -> dict:
         body = urllib.parse.urlencode({
