@@ -23,6 +23,7 @@ from multidevice_sync import (
     export_shared_config,
     merge_shared_config,
     ScannerLeaseController,
+    MultiDeviceCoordinator,
     load_public_sync_settings,
     save_public_sync_settings,
 )
@@ -460,6 +461,159 @@ class MultiDeviceSyncTests(unittest.TestCase):
     def test_remote_config_rejects_unknown_schema(self):
         with self.assertRaises(Exception):
             merge_shared_config({}, {"schema_version": 99, "data": {}})
+
+    def test_preferred_device_acquires_without_priority_delay(self):
+        class FakeClient:
+            def read_control(self, _uid):
+                return {"desired_state": "running"}
+
+            def read_handoff_request(self, _uid):
+                return None
+
+            def read_active_lease(self, _uid):
+                return None
+
+        class FakeLease:
+            held = False
+            def acquire(self):
+                self.held = True
+                return True
+            def is_valid(self):
+                return self.held
+            def release(self):
+                self.held = False
+                return True
+
+        started = []
+        coordinator = MultiDeviceCoordinator(
+            FakeClient(), "uid", "preferred", "preferred", FakeLease(),
+            on_start=lambda: started.append("start"),
+            on_stop=lambda: None,
+        )
+        self.assertTrue(coordinator.reconcile())
+        self.assertEqual(started, ["start"])
+
+    def test_standby_waits_before_takeover_to_give_preferred_device_priority(self):
+        class FakeClient:
+            def read_control(self, _uid):
+                return {"desired_state": "running"}
+            def read_handoff_request(self, _uid):
+                return None
+            def read_active_lease(self, _uid):
+                return None
+
+        class FakeLease:
+            held = False
+            def acquire(self):
+                self.held = True
+                return True
+            def is_valid(self):
+                return self.held
+            def release(self):
+                self.held = False
+                return True
+
+        started = []
+        coordinator = MultiDeviceCoordinator(
+            FakeClient(), "uid", "standby", "standby", FakeLease(),
+            on_start=lambda: started.append("start"),
+            on_stop=lambda: None,
+        )
+        with patch("multidevice_sync.time.monotonic", return_value=10):
+            self.assertFalse(coordinator.reconcile())
+        with patch("multidevice_sync.time.monotonic", return_value=13):
+            self.assertTrue(coordinator.reconcile())
+        self.assertEqual(started, ["start"])
+
+    def test_active_standby_releases_lease_for_preferred_handoff(self):
+        class FakeClient:
+            def read_control(self, _uid):
+                return {"desired_state": "running"}
+            def read_handoff_request(self, _uid):
+                return {
+                    "target_device": "standby",
+                    "requested_by": "preferred",
+                    "expires_at": 500,
+                }
+            def read_active_lease(self, _uid):
+                return {"device_id": "standby", "expires_at": 500}
+
+        class FakeLease:
+            held = True
+            def is_valid(self):
+                return True
+            def release(self):
+                self.held = False
+                return True
+
+        stopped = []
+        lease = FakeLease()
+        coordinator = MultiDeviceCoordinator(
+            FakeClient(), "uid", "standby", "standby", lease,
+            on_start=lambda: None,
+            on_stop=lambda: stopped.append("stop"),
+        )
+        coordinator._scanner_started = True
+        self.assertFalse(coordinator.reconcile())
+        self.assertEqual(stopped, ["stop"])
+        self.assertFalse(lease.held)
+
+    def test_preferred_device_requests_handoff_when_standby_owns_lease(self):
+        class FakeClient:
+            def __init__(self):
+                self.requested = False
+            def read_control(self, _uid):
+                return {"desired_state": "running"}
+            def read_handoff_request(self, _uid):
+                return None
+            def read_active_lease(self, _uid):
+                return {"device_id": "standby", "expires_at": 500}
+            def request_preferred_handoff(self, *_args):
+                self.requested = True
+                return {"request_id": "r1"}
+
+        class FakeLease:
+            held = False
+            def acquire(self):
+                raise AssertionError("active lease must not be stolen")
+            def is_valid(self):
+                return False
+            def release(self):
+                return False
+
+        client = FakeClient()
+        coordinator = MultiDeviceCoordinator(
+            client, "uid", "preferred", "preferred", FakeLease(),
+            on_start=lambda: None,
+            on_stop=lambda: None,
+        )
+        self.assertFalse(coordinator.reconcile())
+        self.assertTrue(client.requested)
+
+    def test_global_stop_stops_local_scanner_and_releases_lease(self):
+        class FakeClient:
+            def read_control(self, _uid):
+                return {"desired_state": "stopped"}
+
+        class FakeLease:
+            held = True
+            def is_valid(self):
+                return True
+            def release(self):
+                self.held = False
+                return True
+
+        stopped = []
+        lease = FakeLease()
+        coordinator = MultiDeviceCoordinator(
+            FakeClient(), "uid", "device-a", "preferred", lease,
+            on_start=lambda: None,
+            on_stop=lambda: stopped.append("stop"),
+        )
+        coordinator._scanner_started = True
+        self.assertFalse(coordinator.reconcile())
+        self.assertEqual(stopped, ["stop"])
+        self.assertFalse(lease.held)
 
     def test_scanner_lease_controller_stops_when_renewal_is_lost(self):
         class FakeClient:
