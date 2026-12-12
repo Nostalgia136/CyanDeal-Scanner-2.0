@@ -245,6 +245,79 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertEqual(merged["bot_token"], "local-secret")
         self.assertEqual(merged["chat_id"], "new")
 
+    def test_device_registry_assigns_preferred_standby_and_temporary(self):
+        store = {}
+        revision = [0]
+
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                value = store.get(path)
+                return value, f'"v{revision[0]}"'
+
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                revision[0] += 1
+                return value
+
+        client = MemoryClient()
+        self.assertEqual(client.register_device("uid", "pc-home", "Máy nhà", now=1), "preferred")
+        self.assertEqual(client.register_device("uid", "pc-office", "Máy công ty", now=2), "standby")
+        self.assertEqual(client.register_device("uid", "phone", "Điện thoại", now=3), "temporary")
+        devices = store["users/uid/devices"]
+        self.assertEqual(devices["pc-home"]["role"], "preferred")
+        self.assertEqual(devices["pc-office"]["role"], "standby")
+        self.assertEqual(devices["phone"]["role"], "temporary")
+
+    def test_device_registry_refuses_fourth_device(self):
+        store = {
+            "users/uid/devices": {
+                "a": {"role": "preferred"},
+                "b": {"role": "standby"},
+                "c": {"role": "temporary"},
+            }
+        }
+
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                return value
+
+        client = MemoryClient()
+        with self.assertRaises(Exception):
+            client.register_device("uid", "fourth", "Máy thứ tư", now=4)
+
+    def test_push_shared_config_uses_etag_and_safe_projection(self):
+        writes = []
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return {"revision": 7}, '"v7"'
+
+            def put(self, path, value, *, etag=None):
+                writes.append((path, value, etag))
+                return value
+
+        client = MemoryClient()
+        snapshot = client.push_shared_config("uid", "device-a", {
+            "bot_token": "secret",
+            "chat_id": "-100123",
+            "telegram_channels": [],
+        })
+        self.assertEqual(snapshot["revision"], 8)
+        self.assertNotIn("bot_token", snapshot["data"])
+        self.assertEqual(writes[0][2], '"v7"')
+
     def test_remote_config_rejects_unknown_schema(self):
         with self.assertRaises(Exception):
             merge_shared_config({}, {"schema_version": 99, "data": {}})
