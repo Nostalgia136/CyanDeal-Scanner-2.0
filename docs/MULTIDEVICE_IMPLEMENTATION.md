@@ -21,8 +21,9 @@ Use Firebase Authentication (Google provider) and Firebase Realtime Database on 
 - The user must create and own the Firebase project and configure the Google OAuth desktop client.
 - Firebase Web API key, Realtime Database URL, and Google OAuth client ID are public project configuration, not account passwords.
 - Never embed a Firebase service-account key or admin credential in the EXE.
-- Store each device's Firebase refresh token locally using Windows DPAPI. Never upload Firebase tokens, Telegram Bot Token, Chat IDs, or DPAPI blobs to shared configuration.
-- Telegram Bot Token stays device-local and DPAPI-protected. The active scanner device must have its own configured token; the app must not copy DPAPI data between Windows profiles.
+- Store each device's Firebase refresh token locally using Windows DPAPI. Never upload Firebase refresh tokens or DPAPI blobs to shared configuration.
+- **Approved product requirement:** Telegram Bot Token must be shared across the owner's registered devices, not re-entered independently on every PC. This is not implemented yet. Before enabling it, add authenticated client-side encryption with per-device key protection; never store the token as plaintext in Realtime Database and never copy a DPAPI blob between Windows profiles.
+- Until the secure shared-token design is implemented and tested, multi-device scanning must remain a beta-only capability. Do not silently fall back to plaintext token storage or claim the shared-token requirement is complete.
 - Do not silently upgrade Firebase to a paid plan. Show a clear quota/offline warning and preserve local configuration.
 
 ## Shared data model
