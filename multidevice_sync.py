@@ -534,6 +534,16 @@ class FirebaseRealtimeClient:
                     return
                 delay = min(max(1, int(max_backoff)), delay * 2)
 
+    def set_presence(self, uid: str, device_id: str, presence: dict[str, Any]) -> None:
+        safe_presence = {
+            "online": bool(presence.get("online", True)),
+            "app_version": str(presence.get("app_version") or "")[:40],
+            "last_seen_at": float(presence.get("last_seen_at", time.time())),
+            "role": str(presence.get("role") or "secondary")[:20],
+        }
+        self.put(f"users/{uid}/devices/{device_id}/presence", safe_presence)
+
+
 class ScannerLeaseController:
     """Fail-closed lease heartbeat wrapper; the caller starts a scanner only after acquire()."""
 
@@ -545,7 +555,8 @@ class ScannerLeaseController:
         *,
         lease_id: str | None = None,
         ttl_seconds: int = 90,
-        heartbeat_seconds: int = 12,
+        heartbeat_seconds: int = 15,
+        safety_margin_seconds: int = 20,
         on_lost: Callable[[], None] | None = None,
     ):
         self.client = client
@@ -628,11 +639,3 @@ class ScannerLeaseController:
                 return
 
 
-    def set_presence(self, uid: str, device_id: str, presence: dict[str, Any]) -> None:
-        safe_presence = {
-            "online": bool(presence.get("online", True)),
-            "app_version": str(presence.get("app_version") or "")[:40],
-            "last_seen_at": float(presence.get("last_seen_at", time.time())),
-            "role": str(presence.get("role") or "secondary")[:20],
-        }
-        self.put(f"users/{uid}/devices/{device_id}/presence", safe_presence)
