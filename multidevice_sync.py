@@ -583,6 +583,14 @@ class FirebaseRealtimeClient:
                     return
                 delay = min(max(1, int(max_backoff)), delay * 2)
 
+    def list_devices(self, uid: str) -> dict[str, Any]:
+        devices = self.get(f"users/{uid}/devices")
+        if devices is None:
+            return {}
+        if not isinstance(devices, dict):
+            raise SyncError("Danh sách thiết bị trên cloud không hợp lệ.")
+        return devices
+
     def register_device(
         self,
         uid: str,
@@ -671,6 +679,34 @@ class FirebaseRealtimeClient:
             "role": str(presence.get("role") or "secondary")[:20],
         }
         self.put(f"users/{uid}/devices/{device_id}/presence", safe_presence)
+
+
+class CloudConfigSynchronizer:
+    """Initial pull/push and explicit publish for non-secret app settings."""
+
+    def __init__(self, client: FirebaseRealtimeClient, uid: str, device_id: str):
+        self.client = client
+        self.uid = str(uid)
+        self.device_id = str(device_id)
+
+    def initialize(self, local_config: dict[str, Any]) -> dict[str, Any]:
+        remote = self.client.pull_shared_config(self.uid)
+        if remote is not None:
+            return merge_shared_config(local_config, remote)
+        try:
+            self.client.push_shared_config(self.uid, self.device_id, local_config)
+            return dict(local_config)
+        except LeaseConflict:
+            # Another device initialized the first snapshot at the same time.
+            remote = self.client.pull_shared_config(self.uid)
+            if remote is None:
+                raise SyncError("Không đọc lại được cấu hình vừa khởi tạo trên cloud.")
+            return merge_shared_config(local_config, remote)
+
+    def publish(self, local_config: dict[str, Any]) -> dict[str, Any]:
+        return self.client.push_shared_config(
+            self.uid, self.device_id, local_config
+        )
 
 
 class ScannerLeaseController:
