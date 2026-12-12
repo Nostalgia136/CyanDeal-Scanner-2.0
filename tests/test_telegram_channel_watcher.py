@@ -286,6 +286,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         error_post = ChannelPost(53002, "Mã giảm giá 50% cho sạc Anker")
         watcher = TelegramChannelWatcher("unused.json", channels=(CHANNEL_SOURCES[0],))
         self.assertEqual(watcher._source_match(deal_post, CHANNEL_SOURCES[0])[0], "voucher")
+        short_code_post = ChannelPost(53003, "Húp mã 35% cho tai nghe")
+        self.assertEqual(watcher._source_match(short_code_post, CHANNEL_SOURCES[0])[0], "voucher")
         self.assertEqual(watcher._source_match(error_post, CHANNEL_SOURCES[0])[0], "error")
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(
