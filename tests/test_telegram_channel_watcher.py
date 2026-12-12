@@ -720,6 +720,48 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertNotIn("Deal công nghệ", send_text.call_args_list[1].args[2])
         self.assertIn(deal_post.text, send_text.call_args_list[1].args[2])
 
+    def test_explicit_loi_gia_post_title_first_bold_and_five_markers_at_end(self):
+        post = ChannelPost(52020, "Tai nghe Sony - LỖI GIÁ chỉ còn 199K")
+        with patch("telegram_channel_watcher.send_message") as send_text:
+            TelegramChannelWatcher._relay_post(post, "token", "main-chat", kind="error")
+        message = send_text.call_args.args[2]
+        self.assertTrue(message.startswith("Tai nghe Sony"))
+        self.assertIn("<b>LỖI GIÁ</b>", message)
+        self.assertTrue(message.rstrip().endswith("💥💥💥💥💥"))
+        self.assertNotIn("💥", message.splitlines()[0])
+
+    def test_error_price_reminder_runs_three_times_in_both_groups_and_respects_cooldown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
+            with patch("telegram_channel_watcher.send_message") as send_text:
+                self.assertTrue(watcher._start_error_price_reminder(
+                    "token", "normal-chat", "error-chat", now=1000
+                ))
+                self.assertEqual(
+                    [call.args[1] for call in send_text.call_args_list],
+                    ["normal-chat", "error-chat"],
+                )
+                self.assertFalse(watcher._start_error_price_reminder(
+                    "token", "normal-chat", "error-chat", now=1100
+                ))
+                self.assertEqual(watcher._send_due_error_price_reminders(
+                    "token", "normal-chat", "error-chat", now=1299
+                ), 0)
+                self.assertEqual(watcher._send_due_error_price_reminders(
+                    "token", "normal-chat", "error-chat", now=1300
+                ), 1)
+                self.assertEqual(watcher._send_due_error_price_reminders(
+                    "token", "normal-chat", "error-chat", now=1600
+                ), 1)
+                self.assertEqual(send_text.call_count, 6)
+                self.assertFalse(watcher._start_error_price_reminder(
+                    "token", "normal-chat", "error-chat", now=1899
+                ))
+                self.assertTrue(watcher._start_error_price_reminder(
+                    "token", "normal-chat", "error-chat", now=1900
+                ))
+                self.assertEqual(send_text.call_count, 8)
+
     def test_error_price_posts_fall_back_to_main_chat_when_separate_chat_unset(self):
         post = ChannelPost(52003, "Bug giá tai nghe 99.000đ")
         with patch("telegram_channel_watcher.send_message") as send_text:
