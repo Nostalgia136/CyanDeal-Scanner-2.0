@@ -879,6 +879,8 @@ class MultiDeviceCoordinator:
 
             if self.lease.held:
                 if not self.lease.is_valid():
+                    if self._scanner_started:
+                        self.on_stop()
                     self._scanner_started = False
                     return False
                 if (
