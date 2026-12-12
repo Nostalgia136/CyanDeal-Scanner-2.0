@@ -567,7 +567,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
             def read_handoff_request(self, _uid):
                 return None
             def read_active_lease(self, _uid):
-                return {"device_id": "standby", "expires_at": 500}
+                return {"device_id": "standby", "expires_at": time.time() + 500}
             def request_priority_handoff(self, *_args):
                 self.requested = True
                 return {"request_id": "r1"}
