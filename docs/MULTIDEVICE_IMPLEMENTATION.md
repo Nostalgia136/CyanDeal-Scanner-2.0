@@ -8,7 +8,7 @@
 - A temporary third device may be added when both regular devices are unavailable. The owner can revoke/replace devices from the device manager.
 - At most one device may hold the scanner lease and send deal alerts at a time.
 - If the active device loses connectivity, it must stop scanning when its cloud lease can no longer be renewed. A connected standby/temporary device may take over only after the previous lease expires and an ETag-conditional acquisition succeeds.
-- When the preferred device reconnects, it may reclaim the lease only after the current owner has stopped/released it or the lease expires. Never run both watchers.
+- When a higher-priority device reconnects (preferred before standby, standby before temporary), it may request a handoff from the current lower-priority owner. The owner must stop and release before takeover; otherwise the requester waits for lease expiry. Never run both watchers.
 - One-device use remains local and independent. If only one device is registered, CyanDeal keeps its configuration and watcher state local; the cloud stores only the minimum account/device registration needed to notice a second sign-in. Actual configuration/history synchronization starts only when a second device is present. The existing standalone mode does not require an account/backend.
 - The existing EXE remains the known-good release until the owner tests and approves a separate multi-device beta.
 - Android APK is a later phase, after Windows multi-device behavior is validated.
@@ -65,7 +65,7 @@ No secrets are stored under this namespace.
 5. Only the lease owner runs the Telegram channel watcher and Telegram Bot getUpdates long-polling. This prevents Telegram 409 conflicts.
 6. Start/Stop commands are versioned with a generation number. A stale device cannot undo a newer command.
 7. A standby may take over only after lease expiry and a successful conditional write. If two devices race, only one ETag write can win.
-8. A preferred device returning online does not start immediately. It requests handoff; the current owner stops and releases first. If handoff cannot complete, it waits for expiry.
+8. A higher-priority device returning online requests handoff; the current owner stops and releases first. If handoff cannot complete, it waits for expiry.
 9. On cloud partition, the current leader stops before its lease becomes unsafe. Other devices wait for lease expiry; do not risk split-brain.
 10. If every device is off, no scanning occurs. Firebase coordinates devices; it is not a hosted 24/7 scanner.
 11. Telegram send and Firebase checkpoint cannot form one atomic transaction. A crash in the narrow interval after Telegram accepts a message but before its checkpoint commits can still cause one duplicate after failover. Add idempotency guards and make this limitation visible.
