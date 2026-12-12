@@ -9,7 +9,7 @@
 - At most one device may hold the scanner lease and send deal alerts at a time.
 - If the active device loses connectivity, it must stop scanning when its cloud lease can no longer be renewed. A connected standby/temporary device may take over only after the previous lease expires and an ETag-conditional acquisition succeeds.
 - When the preferred device reconnects, it may reclaim the lease only after the current owner has stopped/released it or the lease expires. Never run both watchers.
-- One-device use remains local and independent. Cloud sync is opt-in; no account/backend is required for the existing standalone mode.
+- One-device use remains local and independent. If only one device is registered, CyanDeal keeps its configuration and watcher state local; the cloud stores only the minimum account/device registration needed to notice a second sign-in. Actual configuration/history synchronization starts only when a second device is present. The existing standalone mode does not require an account/backend.
 - The existing EXE remains the known-good release until the owner tests and approves a separate multi-device beta.
 - Android APK is a later phase, after Windows multi-device behavior is validated.
 
