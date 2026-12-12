@@ -89,6 +89,8 @@ class CyanDealApp:
         self.sync_config_listener_stop = threading.Event()
         self.sync_config_ready = False
         self.sync_config_initialized = False
+        self.sync_checkpoint_initialized = False
+        self._cloud_checkpoint_error = None
         self.sync_login_busy = False
 
         self._build()
@@ -773,6 +775,7 @@ class CyanDealApp:
     def _prepare_sync_login_worker(self, service, status):
         merged = None
         config_error = None
+        checkpoint_error = None
         try:
             # A standalone watcher/admin bot must stop before cloud leadership
             # is enabled, otherwise two devices can poll/send at once.
@@ -783,7 +786,14 @@ class CyanDealApp:
                 self._stop_admin_bot()
             sync_ready = not status.get("sync_enabled", False)
             config_initialized = False
+            checkpoint_initialized = False
             if status.get("sync_enabled"):
+                self.watcher.set_state_callback(self._on_watcher_state_change)
+                try:
+                    service.synchronize_watcher_state(self.watcher)
+                    checkpoint_initialized = True
+                except SyncError as exc:
+                    checkpoint_error = str(exc)
                 try:
                     merged = service.initialize_shared_config(self.cfg)
                     sync_ready = True
@@ -822,20 +832,30 @@ class CyanDealApp:
             else:
                 coordinator.reconcile()
             self._post(
-                self._sync_login_ready, status, merged, sync_ready, config_initialized, config_error
+                self._sync_login_ready, status, merged, sync_ready,
+                config_initialized, checkpoint_initialized, config_error, checkpoint_error
             )
         except Exception as exc:
             self._post(self._sync_login_prepare_failed, exc)
 
-    def _sync_login_ready(self, status, merged, sync_ready, config_initialized, config_error):
+    def _sync_login_ready(
+        self, status, merged, sync_ready, config_initialized,
+        checkpoint_initialized, config_error, checkpoint_error
+    ):
         if merged is not None:
             self._apply_remote_config(merged)
         self.sync_config_ready = bool(sync_ready)
         self.sync_config_initialized = bool(config_initialized)
+        self.sync_checkpoint_initialized = bool(checkpoint_initialized)
         self._update_sync_ui(status)
         if config_error:
             self.sync_status.set(
                 "Đã đăng nhập, đang chờ máy ưu tiên đồng bộ cấu hình: " + config_error
+            )
+        if checkpoint_error:
+            self.sync_status.set(
+                "Đã đăng nhập nhưng checkpoint chưa đồng bộ; tạm khóa quét để tránh gửi trùng: "
+                + checkpoint_error
             )
         self._log(
             f"Đã đăng nhập CyanDeal bằng Google · vai trò thiết bị: {status.get('role', 'chưa rõ')}."
