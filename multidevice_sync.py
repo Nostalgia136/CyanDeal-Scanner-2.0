@@ -846,6 +846,17 @@ class MultiDeviceCoordinator:
         self._no_lease_seen_at: float | None = None
         self._scanner_started = False
         self._lock = threading.RLock()
+        self.lease.on_lost = self._on_lease_lost
+
+    def _on_lease_lost(self) -> None:
+        with self._lock:
+            if self._scanner_started:
+                try:
+                    self.on_stop()
+                finally:
+                    self._scanner_started = False
+            if self.on_status:
+                self.on_status("Mất quyền quét hoặc mất kết nối cloud; CyanDeal đã dừng quét an toàn.")
 
     def request_start(self) -> bool:
         self.client.set_desired_state(self.uid, self.device_id, "running")
@@ -964,13 +975,27 @@ class MultiDeviceCoordinator:
                 self.on_status(f"Không đồng bộ được trạng thái quét: {exc}")
 
     def run_monitor(self, stop_event: threading.Event) -> None:
-        """Listen to runtime changes; REST reconciliation is ETag/lease guarded."""
-        self.client.listen(
-            f"users/{self.uid}/runtime",
-            stop_event,
-            self.handle_runtime_event,
-            on_status=self.on_status,
+        """Listen to runtime changes and renew the exclusive lease in parallel."""
+        heartbeat_stop = threading.Event()
+        heartbeat = threading.Thread(
+            target=self.lease.run_heartbeat,
+            args=(heartbeat_stop,),
+            name="CyanDealScannerLeaseHeartbeat",
+            daemon=True,
         )
+        heartbeat.start()
+        try:
+            self.client.listen(
+                f"users/{self.uid}/runtime",
+                stop_event,
+                self.handle_runtime_event,
+                on_status=self.on_status,
+            )
+        finally:
+            heartbeat_stop.set()
+            if not stop_event.is_set() and self.lease.held:
+                self._on_lease_lost()
+                self.lease.release()
 
     def release_for_exit(self) -> bool:
         """Release this device only; keep global desired_state running for failover."""
