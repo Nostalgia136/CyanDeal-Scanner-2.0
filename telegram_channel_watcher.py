@@ -1060,12 +1060,12 @@ class TelegramChannelWatcher:
 
     @staticmethod
     def _literal_loi_gia(text: str) -> bool:
-        return bool(re.search(r"lỗi\\s+giá", str(text or ""), flags=re.IGNORECASE))
+        return bool(re.search(r"lỗi\s+giá", str(text or ""), flags=re.IGNORECASE))
 
     @staticmethod
     def _error_price_reminder_text() -> str:
-        return ("**CyanDeal Scanner**\\n💥💥💥💥💥\\n"
-                "**ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!**\\nMở Telegram kiểm tra ngay nhé.")
+        return ("**CyanDeal Scanner**\n💥💥💥💥💥\n"
+                "**ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!**\nMở Telegram kiểm tra ngay nhé.")
 
     def _send_error_price_signal(self, token, main_chat_id, error_chat_id):
         destinations = []
@@ -1160,7 +1160,7 @@ class TelegramChannelWatcher:
         original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
         original_text = str(post.text or "(Bài đăng không có mô tả văn bản)")
         escaped_text = html.escape(original_text)
-        escaped_text = re.sub(r"lỗi\\s+giá", lambda m: f"<b>{m.group(0)}</b>", escaped_text, flags=re.IGNORECASE)
+        escaped_text = re.sub(r"lỗi\s+giá", lambda m: f"<b>{m.group(0)}</b>", escaped_text, flags=re.IGNORECASE)
         message_lines = [escaped_text]
         if original_link:
             message_lines.extend(["", f"🔗 Bài gốc: {html.escape(original_link)}"])
@@ -1170,11 +1170,11 @@ class TelegramChannelWatcher:
         marker = (
             "💥💥💥💥💥" if TelegramChannelWatcher._literal_loi_gia(post.text)
             else "💥" if kind == "error"
-            else "🎁" if re.search(r"voucher|coupon|mã\\s+giảm|ma\\s+giam", post.text, re.IGNORECASE)
+            else "🎁" if re.search(r"voucher|coupon|mã\s+giảm|ma\s+giam", post.text, re.IGNORECASE)
             else "🍀"
         )
         message_lines.append(marker)
-        full_message = "\\n".join(message_lines).strip()
+        full_message = "\n".join(message_lines).strip()
 
         # Only add the classification heading. Preserve the source text exactly;
         # never invent a product description or rewrite the deal.
@@ -1188,7 +1188,7 @@ class TelegramChannelWatcher:
                 send_photo(token, destination_chat_id, post.photo_url, "", parse_mode="HTML")
                 remaining = full_message
                 while len(remaining) > 3900:
-                    split_at = remaining.rfind("\\n", 0, 3900)
+                    split_at = remaining.rfind("\n", 0, 3900)
                     if split_at < 2000:
                         split_at = remaining.rfind(" ", 0, 3900)
                     if split_at < 2000:
@@ -1202,7 +1202,7 @@ class TelegramChannelWatcher:
         else:
             remaining = full_message
             while len(remaining) > 3900:
-                split_at = remaining.rfind("\\n", 0, 3900)
+                split_at = remaining.rfind("\n", 0, 3900)
                 if split_at < 2000:
                     split_at = remaining.rfind(" ", 0, 3900)
                 if split_at < 2000:
