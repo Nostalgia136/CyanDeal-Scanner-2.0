@@ -1100,7 +1100,8 @@ class ScannerLeaseController:
     def run_heartbeat(self, stop_event: threading.Event) -> None:
         """Run in a daemon thread; a lost lease invokes on_lost and exits."""
         while not stop_event.wait(self.heartbeat_seconds):
-            if not self.renew():
-                return
+            if not self.held:
+                continue
+            self.renew()
 
 
