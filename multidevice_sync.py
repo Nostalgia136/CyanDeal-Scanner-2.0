@@ -588,24 +588,6 @@ class FirebaseRealtimeClient:
                 continue
         raise SyncError("Danh sách thiết bị vừa thay đổi liên tục; chưa đăng ký được thiết bị.")
 
-    def revoke_device(self, uid: str, device_id: str, *, retries: int = 3) -> bool:
-        """Remove a non-active device with an ETag-guarded update."""
-        lease, _ = self.get(f"users/{uid}/runtime/active_lease")
-        if isinstance(lease, dict) and lease.get("device_id") == device_id:
-            raise SyncError("Không thể thu hồi thiết bị đang giữ quyền quét.")
-        path = f"users/{uid}/devices"
-        for _attempt in range(max(1, int(retries))):
-            devices, etag = self.get(path, with_etag=True)
-            if not etag or not isinstance(devices, dict) or device_id not in devices:
-                return False
-            devices.pop(device_id, None)
-            try:
-                self.put(path, devices, etag=etag)
-                return True
-            except LeaseConflict:
-                continue
-        raise SyncError("Danh sách thiết bị vừa thay đổi liên tục; chưa thu hồi được.")
-
     def pull_shared_config(self, uid: str) -> dict[str, Any] | None:
         snapshot, _etag = self.get(f"users/{uid}/config")
         if snapshot is None:
