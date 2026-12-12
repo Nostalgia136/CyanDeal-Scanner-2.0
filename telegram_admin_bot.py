@@ -26,6 +26,7 @@ class AdminUserStore:
         self.owner_id = ""
         self.admin_ids: list[str] = []
         self.users: dict[str, dict] = {}
+        self.on_change = None
         self._load()
 
     def _load(self):
@@ -70,7 +71,7 @@ class AdminUserStore:
                 "Không đọc được danh sách Owner/Admin. Hãy kiểm tra file telegram_admin_users.json."
             ) from exc
 
-    def _save(self):
+    def _save(self, notify: bool = True):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(self.path.suffix + ".tmp")
         temp.write_text(json.dumps({
@@ -79,6 +80,8 @@ class AdminUserStore:
             "users": self.users,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         temp.replace(self.path)
+        if notify and self.on_change:
+            self.on_change(self.export_state())
 
     def export_state(self) -> dict:
         with self._lock:
@@ -134,7 +137,7 @@ class AdminUserStore:
             self.owner_id = owner
             self.admin_ids = admins
             self.users = users
-            self._save()
+            self._save(notify=False)
 
     @staticmethod
     def validate_user_id(value: str) -> str:
