@@ -730,6 +730,25 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertTrue(message.rstrip().endswith("💥💥💥💥💥"))
         self.assertNotIn("💥", message.splitlines()[0])
 
+    def test_expanded_alert_keeps_classification_marker_after_product_links(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
+            post = ChannelPost(
+                52021, "Tai nghe Sony - lỗi giá chỉ còn 199K",
+                links=["https://www.lazada.vn/products/sony-earbuds"],
+            )
+            with patch.object(watcher, "_fetch_product_image", return_value=""), \
+                 patch("telegram_channel_watcher.send_message") as send_text:
+                TelegramChannelWatcher._relay_post(
+                    post, "token", "main-chat", watcher=watcher, kind="error"
+                )
+            keyboard = send_text.call_args.kwargs["keyboard"]
+            expanded_key = keyboard[-1][0]["callback_data"].split(":", 1)[1]
+            expanded = watcher.get_expanded_notification(expanded_key)
+            self.assertIsNotNone(expanded)
+            self.assertIn("🛒 Link từng sản phẩm:", expanded)
+            self.assertTrue(expanded.rstrip().endswith("💥💥💥💥💥"))
+
     def test_error_price_reminder_runs_three_times_in_both_groups_and_respects_cooldown(self):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json", channels=())
