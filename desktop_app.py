@@ -1579,10 +1579,10 @@ class CyanDealApp:
         if self.running:
             return
         self._cloud_checkpoint_error = None
-        if not self._save(publish_cloud=False):
-            raise RuntimeError("Chưa lưu được cấu hình Telegram; chưa bắt đầu quét.")
         if not self._enabled_sources():
             raise RuntimeError("Anh cần bật ít nhất một kênh Telegram.")
+        if not self._save(publish_cloud=False):
+            raise RuntimeError("Chưa lưu được cấu hình Telegram; chưa bắt đầu quét.")
         self.watcher.set_channels(self._enabled_sources())
         self.running = True
         self.stop_event.clear()
