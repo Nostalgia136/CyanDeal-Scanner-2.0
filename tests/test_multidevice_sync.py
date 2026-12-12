@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from multidevice_sync import (
     FirebaseRealtimeClient,
+    CloudConfigSynchronizer,
     FirebaseSession,
     GoogleFirebaseAuth,
     SyncNotConfigured,
@@ -418,6 +419,43 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertEqual(snapshot["revision"], 8)
         self.assertNotIn("bot_token", snapshot["data"])
         self.assertEqual(writes[0][2], '"v7"')
+
+    def test_config_synchronizer_pushes_first_device_snapshot(self):
+        class FakeClient:
+            snapshot = None
+
+            def pull_shared_config(self, _uid):
+                return self.snapshot
+
+            def push_shared_config(self, _uid, _device, local):
+                self.snapshot = export_shared_config(local, "device-a")
+                return self.snapshot
+
+        client = FakeClient()
+        sync = CloudConfigSynchronizer(client, "uid", "device-a")
+        local = {"bot_token": "local-secret", "chat_id": "-100123", "telegram_channels": []}
+        result = sync.initialize(local)
+        self.assertEqual(result["chat_id"], "-100123")
+        self.assertNotIn("bot_token", client.snapshot["data"])
+
+    def test_config_synchronizer_pulls_existing_snapshot_for_new_device(self):
+        class FakeClient:
+            snapshot = {
+                "schema_version": 1,
+                "revision": 3,
+                "data": {"chat_id": "-100999", "telegram_channels": []},
+            }
+
+            def pull_shared_config(self, _uid):
+                return self.snapshot
+
+            def push_shared_config(self, *_args):
+                raise AssertionError("existing cloud settings should be pulled")
+
+        sync = CloudConfigSynchronizer(FakeClient(), "uid", "device-b")
+        result = sync.initialize({"bot_token": "local-secret", "chat_id": "old"})
+        self.assertEqual(result["chat_id"], "-100999")
+        self.assertEqual(result["bot_token"], "local-secret")
 
     def test_remote_config_rejects_unknown_schema(self):
         with self.assertRaises(Exception):
