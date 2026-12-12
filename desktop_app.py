@@ -94,6 +94,8 @@ class CyanDealApp:
         self.sync_login_busy = False
         self._config_edit_generation = 0
         self._config_publish_lock = threading.Lock()
+        self._pending_admin_offset = 0
+        self.admin_store.on_change = lambda _state: self._publish_shared_config_async()
 
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -792,12 +794,13 @@ class CyanDealApp:
             if status.get("sync_enabled"):
                 self.watcher.set_state_callback(self._on_watcher_state_change)
                 try:
-                    service.synchronize_watcher_state(self.watcher)
+                    checkpoint_state = service.synchronize_watcher_state(self.watcher)
+                    self._pending_admin_offset = int(checkpoint_state.get("telegram_admin_offset", 0) or 0)
                     checkpoint_initialized = True
                 except SyncError as exc:
                     checkpoint_error = str(exc)
                 try:
-                    merged = service.initialize_shared_config(self.cfg)
+                    merged = service.initialize_shared_config(self._shared_config_snapshot())
                     sync_ready = True
                     config_initialized = True
                 except SyncError as exc:
@@ -835,20 +838,22 @@ class CyanDealApp:
                 coordinator.reconcile()
             self._post(
                 self._sync_login_ready, status, merged, sync_ready,
-                config_initialized, checkpoint_initialized, config_error, checkpoint_error
+                config_initialized, checkpoint_initialized, config_error,
+                checkpoint_error, self._pending_admin_offset
             )
         except Exception as exc:
             self._post(self._sync_login_prepare_failed, exc)
 
     def _sync_login_ready(
         self, status, merged, sync_ready, config_initialized,
-        checkpoint_initialized, config_error, checkpoint_error
+        checkpoint_initialized, config_error, checkpoint_error, admin_offset
     ):
         if merged is not None:
             self._apply_remote_config(merged)
         self.sync_config_ready = bool(sync_ready)
         self.sync_config_initialized = bool(config_initialized)
         self.sync_checkpoint_initialized = bool(checkpoint_initialized)
+        self._pending_admin_offset = int(admin_offset or 0)
         self._update_sync_ui(status)
         if config_error:
             self.sync_status.set(
@@ -881,12 +886,12 @@ class CyanDealApp:
                 status = service.refresh_devices()
                 self._post(self._update_sync_ui, status)
                 if status.get("sync_enabled") and not self.sync_config_initialized:
-                    merged = service.initialize_shared_config(self.cfg)
+                    merged = service.initialize_shared_config(self._shared_config_snapshot())
                     self._post(self._finish_cloud_config_sync, merged)
                 if status.get("sync_enabled") and not self.sync_checkpoint_initialized:
                     self.watcher.set_state_callback(self._on_watcher_state_change)
-                    service.synchronize_watcher_state(self.watcher)
-                    self._post(self._finish_cloud_checkpoint_sync)
+                    checkpoint_state = service.synchronize_watcher_state(self.watcher)
+                    self._post(self._finish_cloud_checkpoint_sync, checkpoint_state)
             except SyncError as exc:
                 self._post(
                     self._sync_log,
@@ -931,8 +936,11 @@ class CyanDealApp:
         self.sync_status.set("Đã đồng bộ cấu hình giữa các thiết bị.")
         self._log("Cấu hình Telegram và danh sách kênh đã được đồng bộ.")
 
-    def _finish_cloud_checkpoint_sync(self):
+    def _finish_cloud_checkpoint_sync(self, checkpoint_state):
         self.sync_checkpoint_initialized = True
+        self._pending_admin_offset = int(checkpoint_state.get("telegram_admin_offset", 0) or 0)
+        if self.admin_bot:
+            self.admin_bot.set_offset(self._pending_admin_offset)
         self.sync_status.set("Đã đồng bộ checkpoint chống gửi trùng giữa các thiết bị.")
         self._log("Đã đồng bộ mốc bài đã quét và dấu vết chống gửi trùng.")
 
@@ -978,6 +986,12 @@ class CyanDealApp:
 
     def _apply_remote_config(self, merged):
         self.cfg = dict(merged)
+        admin_state = self.cfg.get("telegram_admin_users")
+        if isinstance(admin_state, dict):
+            try:
+                self.admin_store.replace_state(admin_state)
+            except Exception as exc:
+                self._sync_log(f"Không áp dụng được danh sách Owner/Admin đồng bộ: {exc}")
         self.chat.set(str(self.cfg.get("chat_id", "") or ""))
         self.error_chat.set(str(self.cfg.get("error_chat_id", "") or ""))
         self.channel_config = [
@@ -1132,7 +1146,7 @@ class CyanDealApp:
                 and self.sync_config_ready
                 and publish_cloud
             ):
-                self.sync_service.publish_shared_config(self.cfg)
+                self.sync_service.publish_shared_config(self._shared_config_snapshot())
         except Exception as exc:
             messagebox.showerror("Không lưu được cấu hình", str(exc))
             return False
@@ -1315,7 +1329,7 @@ class CyanDealApp:
         if not service or not service.sync_enabled or not self.sync_config_ready:
             return
         generation = self._config_edit_generation
-        snapshot = dict(self.cfg)
+        snapshot = self._shared_config_snapshot()
         snapshot["telegram_channels"] = [
             dict(item) for item in self.cfg.get("telegram_channels", [])
             if isinstance(item, dict)
@@ -1537,7 +1551,7 @@ class CyanDealApp:
             if not saved:
                 raise RuntimeError("Chưa lưu được cấu hình Telegram.")
             if self.sync_service.sync_enabled and self.sync_config_ready:
-                self.sync_service.publish_shared_config(self.cfg)
+                self.sync_service.publish_shared_config(self._shared_config_snapshot())
             self.sync_coordinator.request_start()
             self._post(self.status.set, "Đã gửi yêu cầu khởi động quét cho các thiết bị.")
         except Exception as exc:
