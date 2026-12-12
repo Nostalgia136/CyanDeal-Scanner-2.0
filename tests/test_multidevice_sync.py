@@ -2,12 +2,17 @@ import json
 import tempfile
 import unittest
 import urllib.error
+import threading
+import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
 from multidevice_sync import (
     FirebaseRealtimeClient,
     FirebaseSession,
+    GoogleFirebaseAuth,
     SyncNotConfigured,
     SyncSettings,
     new_device_id,
@@ -74,6 +79,83 @@ class MultiDeviceSyncTests(unittest.TestCase):
             second = new_device_id(path)
             self.assertEqual(first, second)
             self.assertEqual(len(first), 32)
+
+    def test_google_signin_uses_pkce_and_firebase_exchange(self):
+        requests = []
+        responses = iter([
+            FakeResponse({"access_token": "google-access"}),
+            FakeResponse({
+                "localId": "google-uid",
+                "email": "person@example.com",
+                "displayName": "Cyan User",
+                "idToken": "firebase-id-token",
+                "refreshToken": "firebase-refresh-token",
+                "expiresIn": "3600",
+            }),
+        ])
+
+        def fake_browser_open(auth_url):
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(auth_url).query)
+            self.assertEqual(query["code_challenge_method"], ["S256"])
+            self.assertIn("openid email profile", query["scope"][0])
+            redirect_uri = query["redirect_uri"][0]
+            state = query["state"][0]
+
+            def callback():
+                time.sleep(0.05)
+                with urllib.request.urlopen(
+                    redirect_uri + "?" + urllib.parse.urlencode({
+                        "state": state, "code": "google-auth-code",
+                    }),
+                    timeout=5,
+                ) as response:
+                    response.read()
+
+            threading.Thread(target=callback, daemon=True).start()
+            return True
+
+        def fake_opener(request, timeout=25):
+            requests.append(request)
+            return next(responses)
+
+        auth = GoogleFirebaseAuth(
+            SyncSettings("firebase-key", "https://example-default-rtdb.firebaseio.com", "desktop-client"),
+            opener=fake_opener,
+            browser_open=fake_browser_open,
+        )
+        session = auth.sign_in(timeout=30)
+        self.assertEqual(session.uid, "google-uid")
+        self.assertEqual(session.email, "person@example.com")
+        self.assertEqual(len(requests), 2)
+        google_form = urllib.parse.parse_qs(requests[0].data.decode("utf-8"))
+        self.assertEqual(google_form["code"], ["google-auth-code"])
+        self.assertIn("code_verifier", google_form)
+        firebase_body = json.loads(requests[1].data.decode("utf-8"))
+        self.assertIn("providerId=google.com", firebase_body["postBody"])
+        self.assertIn("firebase-key", requests[1].full_url)
+
+    def test_firebase_refresh_uses_form_encoded_request(self):
+        requests = []
+
+        def fake_opener(request, timeout=25):
+            requests.append(request)
+            return FakeResponse({
+                "user_id": "uid-1",
+                "id_token": "new-id-token",
+                "refresh_token": "new-refresh-token",
+                "expires_in": "3600",
+            })
+
+        auth = GoogleFirebaseAuth(
+            SyncSettings("firebase-key", "https://example-default-rtdb.firebaseio.com", "desktop-client"),
+            opener=fake_opener,
+            browser_open=lambda _url: True,
+        )
+        session = auth.refresh("old-refresh-token")
+        self.assertEqual(session.id_token, "new-id-token")
+        form = urllib.parse.parse_qs(requests[0].data.decode("utf-8"))
+        self.assertEqual(form["grant_type"], ["refresh_token"])
+        self.assertEqual(form["refresh_token"], ["old-refresh-token"])
 
     def test_firebase_session_accepts_signin_response(self):
         session = FirebaseSession.from_auth_response({
