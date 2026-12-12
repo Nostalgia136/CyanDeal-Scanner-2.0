@@ -236,6 +236,8 @@ class MultiDeviceSyncTests(unittest.TestCase):
             if request.get_method() == "GET":
                 self.assertEqual(request.get_header("X-firebase-etag"), "true")
                 self.assertEqual(request.get_header("Authorization"), "Bearer id-token")
+                if "/devices/device-a.json" in request.full_url:
+                    return FakeResponse({"role": "preferred", "revoked": False}, {"ETag": '"d1"'})
                 return FakeResponse({"expires_at": 100}, {"ETag": '"v1"'})
             self.assertEqual(request.get_method(), "PUT")
             self.assertEqual(request.get_header("If-match"), '"v1"')
@@ -251,13 +253,15 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertTrue(client.acquire_lease(
             "uid", "device-a", "lease-a", now=200, ttl_seconds=45
         ))
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
 
     def test_lease_is_not_stolen_while_another_device_lease_is_live(self):
         calls = []
 
         def opener(request, timeout=25):
             calls.append(request)
+            if "/devices/device-b.json" in request.full_url:
+                return FakeResponse({"role": "standby", "revoked": False}, {"ETag": '"d1"'})
             return FakeResponse(
                 {"device_id": "device-a", "lease_id": "lease-a", "expires_at": 500},
                 {"ETag": '"v1"'},
@@ -271,10 +275,12 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertFalse(client.acquire_lease(
             "uid", "device-b", "lease-b", now=200
         ))
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 2)
 
     def test_lease_refuses_to_run_without_etag(self):
         def opener(request, timeout=25):
+            if "/devices/device-a.json" in request.full_url:
+                return FakeResponse({"role": "preferred", "revoked": False}, {"ETag": '"d1"'})
             return FakeResponse({"expires_at": 0}, {})
 
         client = FirebaseRealtimeClient(
@@ -287,6 +293,8 @@ class MultiDeviceSyncTests(unittest.TestCase):
 
     def test_renewal_requires_matching_device_and_lease(self):
         def opener(request, timeout=25):
+            if "/devices/device-b.json" in request.full_url:
+                return FakeResponse({"role": "standby", "revoked": False}, {"ETag": '"d1"'})
             return FakeResponse(
                 {"device_id": "device-a", "lease_id": "lease-a", "expires_at": 500},
                 {"ETag": '"v1"'},
@@ -338,6 +346,8 @@ class MultiDeviceSyncTests(unittest.TestCase):
 
         def opener(request, timeout=25):
             calls.append(request)
+            if "/devices/device-b.json" in request.full_url:
+                return FakeResponse({"role": "standby", "revoked": False}, {"ETag": '"d1"'})
             return FakeResponse(
                 {"device_id": "device-a", "lease_id": "shared-id", "expires_at": 500},
                 {"ETag": '"v1"'},
@@ -351,10 +361,12 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertFalse(client.acquire_lease(
             "uid", "device-b", "shared-id", now=200
         ))
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 2)
 
     def test_expired_lease_cannot_be_renewed(self):
         def opener(request, timeout=25):
+            if "/devices/device-a.json" in request.full_url:
+                return FakeResponse({"role": "preferred", "revoked": False}, {"ETag": '"d1"'})
             return FakeResponse(
                 {"device_id": "device-a", "lease_id": "lease-a", "expires_at": 100},
                 {"ETag": '"v1"'},
