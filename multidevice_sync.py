@@ -548,7 +548,6 @@ class FirebaseRealtimeClient:
             )
             try:
                 with self.opener(request, timeout=65) as response:
-                    delay = 1
                     if on_status:
                         on_status("Đã kết nối đồng bộ CyanDeal.")
                     event_name = "message"
@@ -564,6 +563,7 @@ class FirebaseRealtimeClient:
                                 if event_name in ("cancel", "auth_revoked"):
                                     raise AuthenticationError("Firebase đã thu hồi quyền đồng bộ.")
                                 on_event(event_name, payload)
+                                delay = 1
                             event_name = "message"
                             data_lines = []
                         elif line.startswith(":"):
