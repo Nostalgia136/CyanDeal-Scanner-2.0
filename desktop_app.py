@@ -743,26 +743,39 @@ class CyanDealApp:
         self.sync_login_busy = False
         self.sync_login_button.configure(state="normal")
         self.sync_service = service
-        self._stop_admin_bot()
-        self.sync_config_ready = not status.get("sync_enabled", False)
-        if status.get("sync_enabled"):
-            try:
-                merged = service.initialize_shared_config(self.cfg)
-                self._apply_remote_config(merged)
-                self.sync_config_ready = True
-            except SyncError as exc:
-                self.sync_status.set(
-                    f"Đã đăng nhập, đang chờ máy ưu tiên đồng bộ cấu hình: {exc}"
-                )
+        self.sync_status.set("Đã xác thực Google; đang chuẩn bị đồng bộ và quyền quét…")
+        threading.Thread(
+            target=self._prepare_sync_login_worker,
+            args=(service, status),
+            name="CyanDealPrepareMultiDevice",
+            daemon=True,
+        ).start()
+
+    def _prepare_sync_login_worker(self, service, status):
+        merged = None
+        config_error = None
         try:
-            self.sync_coordinator = service.create_coordinator(
+            # The old standalone admin long-poll must stop before cloud leadership
+            # can be enabled, otherwise Telegram may return 409 Conflict.
+            self._stop_admin_bot()
+            sync_ready = not status.get("sync_enabled", False)
+            if status.get("sync_enabled"):
+                try:
+                    merged = service.initialize_shared_config(self.cfg)
+                    sync_ready = True
+                except SyncError as exc:
+                    config_error = str(exc)
+
+            coordinator = service.create_coordinator(
                 on_start=self._coordinator_start,
                 on_stop=self._coordinator_stop,
                 on_status=lambda message: self._post(self._sync_log, message),
             )
+            self.sync_coordinator = coordinator
+            self.sync_config_ready = sync_ready
             self.sync_monitor_stop.clear()
             threading.Thread(
-                target=self.sync_coordinator.run_monitor,
+                target=coordinator.run_monitor,
                 args=(self.sync_monitor_stop,),
                 name="CyanDealCloudRuntimeMonitor",
                 daemon=True,
@@ -779,13 +792,30 @@ class CyanDealApp:
                 name="CyanDealCloudConfigListener",
                 daemon=True,
             ).start()
-            self.sync_coordinator.reconcile()
+            coordinator.reconcile()
+            self._post(
+                self._sync_login_ready, status, merged, sync_ready, config_error
+            )
         except Exception as exc:
-            self._sync_log(f"Đã đăng nhập nhưng chưa khởi tạo được điều phối thiết bị: {exc}")
+            self._post(self._sync_login_prepare_failed, exc)
+
+    def _sync_login_ready(self, status, merged, sync_ready, config_error):
+        if merged is not None:
+            self._apply_remote_config(merged)
+        self.sync_config_ready = bool(sync_ready)
         self._update_sync_ui(status)
+        if config_error:
+            self.sync_status.set(
+                "Đã đăng nhập, đang chờ máy ưu tiên đồng bộ cấu hình: " + config_error
+            )
         self._log(
             f"Đã đăng nhập CyanDeal bằng Google · vai trò thiết bị: {status.get('role', 'chưa rõ')}."
         )
+
+    def _sync_login_prepare_failed(self, error):
+        self.sync_status.set("Đã đăng nhập Google nhưng chưa khởi tạo được chế độ đa thiết bị.")
+        self._log(f"Khởi tạo đồng bộ CyanDeal thất bại: {error}")
+        messagebox.showerror("Chưa khởi tạo được đồng bộ", str(error))
 
     def _device_listener_worker(self):
         service = self.sync_service
