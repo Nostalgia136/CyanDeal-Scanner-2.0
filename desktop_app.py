@@ -1041,6 +1041,31 @@ class CyanDealApp:
         except Exception as exc:
             self._sync_log(f"Chưa làm mới được danh sách thiết bị: {exc}")
 
+    def _on_admin_offset_change(self, offset):
+        service = self.sync_service
+        if not service or not service.sync_enabled or not self.sync_checkpoint_initialized:
+            return
+        try:
+            state = self.watcher.export_state()
+            state["telegram_admin_offset"] = max(
+                int(state.get("telegram_admin_offset", 0) or 0),
+                int(offset or 0),
+            )
+            service.publish_shared_checkpoint(state)
+        except Exception as exc:
+            self._cloud_checkpoint_error = str(exc)
+            self.stop_event.set()
+            self._post(
+                self._sync_log,
+                "Không đồng bộ được Telegram admin offset; đã yêu cầu dừng quét an toàn: "
+                + str(exc),
+            )
+            threading.Thread(
+                target=self._handle_checkpoint_failure,
+                name="CyanDealAdminOffsetFailureRecovery",
+                daemon=True,
+            ).start()
+
     def _sync_log(self, message):
         self.sync_status.set(str(message))
         self._log(str(message))
@@ -1098,7 +1123,8 @@ class CyanDealApp:
     def _coordinator_start(self):
         if self.sync_service and self.sync_service.sync_enabled:
             self.watcher.set_state_callback(self._on_watcher_state_change)
-            self.sync_service.synchronize_watcher_state(self.watcher)
+            checkpoint_state = self.sync_service.synchronize_watcher_state(self.watcher)
+            self._pending_admin_offset = int(checkpoint_state.get("telegram_admin_offset", 0) or 0)
             self.sync_checkpoint_initialized = True
         else:
             self.watcher.set_state_callback(None)
@@ -1323,6 +1349,15 @@ class CyanDealApp:
         for item in self.channel_config:
             state = "ĐANG BẬT" if item.get("enabled") else "ĐÃ TẮT"
             self.channel_listbox.insert("end", f"{state}  @{item['username']} — {item['label']}")
+
+    def _shared_config_snapshot(self):
+        snapshot = dict(self.cfg)
+        snapshot["telegram_admin_users"] = self.admin_store.export_state()
+        snapshot["telegram_channels"] = [
+            dict(item) for item in self.cfg.get("telegram_channels", [])
+            if isinstance(item, dict)
+        ]
+        return snapshot
 
     def _publish_shared_config_async(self):
         service = self.sync_service
