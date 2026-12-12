@@ -907,7 +907,8 @@ class CyanDealApp:
         except Exception as exc:
             self._sync_log(f"Không lưu được cấu hình vừa đồng bộ xuống máy: {exc}")
         self._refresh_channel_list()
-        self._refresh_sync_devices()
+        if self.sync_service:
+            self._update_sync_ui(self.sync_service.account_status())
 
     def _update_sync_ui(self, status):
         role_labels = {
@@ -1031,6 +1032,12 @@ class CyanDealApp:
         try:
             save_secret(token, self.token_path)
             save_config(self.cfg, self.config_path)
+            if (
+                self.sync_service
+                and self.sync_service.sync_enabled
+                and self.sync_config_ready
+            ):
+                self.sync_service.publish_shared_config(self.cfg)
         except Exception as exc:
             messagebox.showerror("Không lưu được cấu hình", str(exc))
             return False
@@ -1213,6 +1220,12 @@ class CyanDealApp:
         try:
             save_config(self.cfg, self.config_path)
             self.watcher.set_channels(self._enabled_sources())
+            if (
+                self.sync_service
+                and self.sync_service.sync_enabled
+                and self.sync_config_ready
+            ):
+                self.sync_service.publish_shared_config(self.cfg)
         except Exception as exc:
             messagebox.showerror("Không lưu được danh sách kênh", str(exc))
             return False
@@ -1559,6 +1572,31 @@ class CyanDealApp:
         self.check_button.configure(state="normal")
 
     def _on_close(self):
+        if self.sync_service:
+            service = self.sync_service
+            self.sync_monitor_stop.set()
+            self.sync_device_listener_stop.set()
+            self.sync_config_listener_stop.set()
+            self.status.set("Đang dừng an toàn và nhường quyền quét…")
+
+            def close_worker():
+                try:
+                    service.close()
+                except Exception as exc:
+                    self._post(
+                        messagebox.showerror,
+                        "Chưa thể đóng an toàn",
+                        f"CyanDeal chưa xác nhận được rằng bộ quét đã dừng: {exc}",
+                    )
+                    return
+                self._post(self.root.destroy)
+
+            threading.Thread(
+                target=close_worker,
+                name="CyanDealSafeShutdown",
+                daemon=True,
+            ).start()
+            return
         if self.running:
             self.stop_event.set()
         self.admin_stop_event.set()
