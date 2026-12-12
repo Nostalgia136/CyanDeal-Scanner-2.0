@@ -25,6 +25,9 @@ from multidevice_sync import (
     merge_shared_config,
     ScannerLeaseController,
     MultiDeviceCoordinator,
+    ScannerCheckpointSynchronizer,
+    merge_checkpoint_states,
+    export_checkpoint_state,
     load_public_sync_settings,
     save_public_sync_settings,
 )
@@ -462,6 +465,91 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertEqual(snapshot["revision"], 8)
         self.assertNotIn("bot_token", snapshot["data"])
         self.assertEqual(writes[0][2], '"v7"')
+
+    def test_checkpoint_merge_is_monotonic_and_deduplicates(self):
+        local = {
+            "channels": {"alpha": {"last_seen_id": 100}, "beta": {"last_seen_id": 10}},
+            "sent_fingerprints": {"finger-a": 200, "finger-b": 300},
+            "sent_deal_signatures": [
+                {"tokens": ["deal"], "prices": [100], "links": [], "timestamp": 200, "kind": "deal"}
+            ],
+            "error_price_reminder": {
+                "started_at": 150, "cooldown_until": 1050,
+                "next_alerts": [450, 750], "next_index": 0,
+            },
+        }
+        remote = {
+            "channels": {"alpha": {"last_seen_id": 120}},
+            "sent_fingerprints": {"finger-a": 250},
+            "sent_deal_signatures": [
+                {"tokens": ["deal"], "prices": [100], "links": [], "timestamp": 200, "kind": "deal"}
+            ],
+            "error_price_reminder": {
+                "started_at": 150, "cooldown_until": 1050,
+                "next_alerts": [450, 750], "next_index": 1,
+            },
+        }
+        merged = merge_checkpoint_states(local, remote)
+        self.assertEqual(merged["channels"]["alpha"]["last_seen_id"], 120)
+        self.assertEqual(merged["channels"]["beta"]["last_seen_id"], 10)
+        self.assertEqual(merged["sent_fingerprints"]["finger-a"], 250)
+        self.assertEqual(len(merged["sent_deal_signatures"]), 1)
+        self.assertEqual(merged["error_price_reminder"]["next_index"], 1)
+
+    def test_checkpoint_projection_bounds_history(self):
+        state = {
+            "channels": {"alpha": {"last_seen_id": 1, "diagnostics": {"private": "omit"}}},
+            "expanded_notifications": {
+                str(i): {"timestamp": i, "text": "x" * 4000} for i in range(100)
+            },
+            "unrelated_secret": "must-not-sync",
+        }
+        projected = export_checkpoint_state(state)
+        self.assertEqual(len(projected["expanded_notifications"]), 50)
+        self.assertEqual(len(next(iter(projected["expanded_notifications"].values()))["text"]), 3900)
+        self.assertNotIn("unrelated_secret", projected)
+        self.assertNotIn("diagnostics", projected["channels"]["alpha"])
+
+    def test_checkpoint_synchronizer_publishes_with_etag_and_merges_remote(self):
+        store = {
+            "users/uid/scanner/checkpoint": {
+                "schema_version": 1,
+                "state": {"channels": {"alpha": {"last_seen_id": 120}}},
+            }
+        }
+        writes = []
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+            def put(self, path, value, *, etag=None):
+                writes.append((path, value, etag))
+                store[path] = value
+                return value
+
+        sync = ScannerCheckpointSynchronizer(MemoryClient(), "uid", "device-b")
+        merged = sync.publish({"channels": {"alpha": {"last_seen_id": 100}}})
+        self.assertEqual(merged["channels"]["alpha"]["last_seen_id"], 120)
+        self.assertEqual(writes[0][2], '"v1"')
+        self.assertEqual(writes[0][1]["updated_by_device"], "device-b")
+
+    def test_checkpoint_initialization_can_be_required_from_current_leader(self):
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                self.written = None
+            def get(self, path, *, with_etag=False):
+                return None, '"v1"'
+            def put(self, path, value, *, etag=None):
+                self.written = value
+                return value
+
+        client = MemoryClient()
+        sync = ScannerCheckpointSynchronizer(client, "uid", "device-a")
+        with self.assertRaises(Exception):
+            sync.initialize({}, allow_initialize=False)
+        self.assertEqual(sync.initialize({"channels": {"alpha": {"last_seen_id": 1}}})["channels"]["alpha"]["last_seen_id"], 1)
+        self.assertIsNotNone(client.written)
 
     def test_config_synchronizer_pushes_first_device_snapshot(self):
         class FakeClient:
