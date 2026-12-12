@@ -384,7 +384,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
             send_text.assert_called_once()
-            self.assertIn("ĐANG CÓ DEAL LỖI GIÁ KÌA ANH", send_text.call_args.args[0][2])
+            self.assertIn("ĐANG CÓ DEAL LỖI GIÁ KÌA ANH", send_text.call_args.args[2])
             self.assertIn("Lỗi giá", send_image.call_args.args[3])
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
