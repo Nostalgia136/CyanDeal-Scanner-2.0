@@ -270,6 +270,30 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertFalse(controller.held)
         self.assertEqual(lost, ["stop"])
 
+    def test_scanner_lease_controller_invalidates_after_safety_deadline(self):
+        class FakeClient:
+            def acquire_lease(self, *_args, **_kwargs):
+                return True
+
+            def renew_lease(self, *_args, **_kwargs):
+                return True
+
+            def release_lease(self, *_args, **_kwargs):
+                return True
+
+        lost = []
+        controller = ScannerLeaseController(
+            FakeClient(), "uid", "device-a",
+            ttl_seconds=90, safety_margin_seconds=20,
+            on_lost=lambda: lost.append("stop"),
+        )
+        self.assertTrue(controller.acquire())
+        controller._deadline_monotonic = 10
+        with patch("multidevice_sync.time.monotonic", return_value=11):
+            self.assertFalse(controller.is_valid())
+        self.assertFalse(controller.held)
+        self.assertEqual(lost, ["stop"])
+
     def test_scanner_lease_controller_does_not_release_unowned_lease(self):
         class FakeClient:
             def acquire_lease(self, *_args, **_kwargs):
