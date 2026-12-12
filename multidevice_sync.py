@@ -902,6 +902,7 @@ class MultiDeviceCoordinator:
         self.on_status = on_status
         self._no_lease_seen_at: float | None = None
         self._scanner_started = False
+        self._closing = False
         self._lock = threading.RLock()
         self.lease.on_lost = self._on_lease_lost
 
@@ -914,6 +915,8 @@ class MultiDeviceCoordinator:
                 self.on_status("Mất quyền quét hoặc mất kết nối cloud; CyanDeal đã dừng quét an toàn.")
 
     def request_start(self) -> bool:
+        if self._closing:
+            raise SyncError("Thiết bị đang thoát khỏi chế độ đồng bộ.")
         self.client.set_desired_state(self.uid, self.device_id, "running")
         return self.reconcile()
 
@@ -933,6 +936,8 @@ class MultiDeviceCoordinator:
     def reconcile(self) -> bool:
         """Reconcile local worker with cloud intent and the exclusive lease."""
         with self._lock:
+            if self._closing:
+                return False
             control = self.client.read_control(self.uid)
             if control.get("desired_state") != "running":
                 if self.lease.held or self._scanner_started:
@@ -1056,6 +1061,7 @@ class MultiDeviceCoordinator:
     def release_for_exit(self) -> bool:
         """Release this device only; keep global desired_state running for failover."""
         with self._lock:
+            self._closing = True
             if self._scanner_started:
                 self.on_stop()
                 self._scanner_started = False
