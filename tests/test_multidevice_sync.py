@@ -533,10 +533,10 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 return {
                     "target_device": "standby",
                     "requested_by": "preferred",
-                    "expires_at": 500,
+                    "expires_at": time.time() + 500,
                 }
             def read_active_lease(self, _uid):
-                return {"device_id": "standby", "expires_at": 500}
+                return {"device_id": "standby", "expires_at": time.time() + 500}
 
         class FakeLease:
             held = True
@@ -718,7 +718,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 return value
 
         client = MemoryClient()
-        request = client.request_preferred_handoff(
+        request = client.request_priority_handoff(
             "uid", "preferred", now=200
         )
         self.assertEqual(request["requested_by"], "preferred")
