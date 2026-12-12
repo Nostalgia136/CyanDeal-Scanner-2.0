@@ -289,7 +289,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(watcher._source_match(error_post, CHANNEL_SOURCES[0])[0], "error")
         with patch("telegram_channel_watcher.send_message") as send_text:
             TelegramChannelWatcher._relay_post(
-                deal_post, "token", "main-chat", kind="deal",
+                deal_post, "token", "main-chat", kind="voucher",
                 error_chat_id="error-chat",
             )
             TelegramChannelWatcher._relay_post(
