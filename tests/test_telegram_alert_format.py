@@ -81,7 +81,7 @@ class TelegramKeyboardTests(unittest.TestCase):
             self.assertIn("1. https://www.lazada.vn/products/headphone-a-i123.html", expanded)
             self.assertIn("2. https://shopee.vn/headphone-b", expanded)
 
-    def test_compact_notification_places_original_link_under_description(self):
+    def test_compact_notification_keeps_title_first_and_classification_at_end(self):
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
@@ -96,7 +96,11 @@ class TelegramKeyboardTests(unittest.TestCase):
             with patch("telegram_channel_watcher.send_photo", return_value={"ok": True}) as send:
                 watcher._relay_post(post, "TOKEN", "-1001", watcher=watcher, kind="deal")
             caption = send.call_args.args[3]
-            self.assertIn("Mô tả deal ngắn\n\n🔗 Bài gốc: https://t.me/dealchannel/456", caption)
+            self.assertTrue(caption.startswith("Mô tả deal ngắn"))
+            self.assertIn("🔗 Bài gốc: https://t.me/dealchannel/456", caption)
+            self.assertTrue(caption.rstrip().endswith("🍀"))
+            self.assertLess(caption.index("Mô tả deal ngắn"), caption.index("📂"))
+            self.assertLess(caption.index("📂"), caption.index("🔗 Bài gốc:"))
 
 
 if __name__ == "__main__":
