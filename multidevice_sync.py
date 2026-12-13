@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from secret_store import load_secret, save_secret
+from shared_secret import validate_shared_bot_token_payload
 
 
 class SyncError(RuntimeError):
@@ -412,6 +413,11 @@ def export_shared_config(
         for key in SHARED_CONFIG_KEYS
         if key in local_config
     }
+    if "telegram_bot_token_encrypted" in data:
+        try:
+            validate_shared_bot_token_payload(data["telegram_bot_token_encrypted"])
+        except ValueError as exc:
+            raise SyncError("Từ chối đồng bộ Bot Token vì gói mã hóa không hợp lệ.") from exc
     return {
         "schema_version": 1,
         "revision": max(1, int(revision)),
@@ -431,6 +437,11 @@ def merge_shared_config(
     data = remote_snapshot.get("data")
     if not isinstance(data, dict):
         raise SyncError("Dữ liệu cấu hình đồng bộ không hợp lệ.")
+    if "telegram_bot_token_encrypted" in data:
+        try:
+            validate_shared_bot_token_payload(data["telegram_bot_token_encrypted"])
+        except ValueError as exc:
+            raise SyncError("Gói Bot Token mã hóa trên cloud không hợp lệ.") from exc
     merged = dict(local_config)
     for key in SHARED_CONFIG_KEYS:
         if key in data:
