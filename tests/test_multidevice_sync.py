@@ -499,7 +499,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertTrue(client.revoke_device("uid", "phone", now=200))
         self.assertTrue(store["users/uid/devices"]["phone"]["revoked"])
 
-    def test_revoke_refuses_device_that_still_holds_live_lease(self):
+    def test_revoke_marks_live_lease_owner_revoked_for_safe_heartbeat_stop(self):
         store = {
             "users/uid/devices": {
                 "home": {"role": "preferred", "revoked": False},
@@ -514,9 +514,49 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 pass
             def get(self, path, *, with_etag=False):
                 return store.get(path), '"v1"'
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                return value
 
-        with self.assertRaises(Exception):
-            MemoryClient().revoke_device("uid", "home", now=200)
+        self.assertTrue(MemoryClient().revoke_device("uid", "home", now=200))
+        self.assertTrue(store["users/uid/devices"]["home"]["revoked"])
+        # The old lease remains until its owner observes revocation and stops;
+        # takeover is still blocked by the unexpired lease.
+        self.assertEqual(store["users/uid/runtime/active_lease"]["device_id"], "home")
+
+    def test_acquire_releases_lease_if_device_is_revoked_during_acquisition(self):
+        calls = []
+        device_reads = 0
+        lease = {"device_id": "device-a", "lease_id": "lease-a", "expires_at": 290}
+
+        def opener(request, timeout=25):
+            nonlocal device_reads, lease
+            calls.append(request)
+            url = request.full_url
+            method = request.get_method()
+            if "/devices/device-a.json" in url and method == "GET":
+                device_reads += 1
+                record = {"role": "preferred", "revoked": False} if device_reads == 1 else {
+                    "role": "preferred", "revoked": True
+                }
+                return FakeResponse(record, {"ETag": f'"d{device_reads}"'})
+            if "/active_lease.json" in url and method == "GET":
+                return FakeResponse(lease, {"ETag": '"lease-v1"'})
+            if "/active_lease.json" in url and method == "PUT":
+                lease = json.loads(request.data.decode("utf-8")) if request.data else None
+                return FakeResponse(lease, {"ETag": '"lease-v2"'})
+            raise AssertionError(f"Unexpected request: {method} {url}")
+
+        client = FirebaseRealtimeClient(
+            "https://example-default-rtdb.firebaseio.com",
+            "id-token",
+            opener=opener,
+        )
+        self.assertFalse(client.acquire_lease(
+            "uid", "device-a", "lease-a", now=200, ttl_seconds=90
+        ))
+        self.assertIsNone(lease)
+        self.assertEqual(device_reads, 2)
 
     def test_push_shared_config_uses_etag_and_safe_projection(self):
         writes = []
