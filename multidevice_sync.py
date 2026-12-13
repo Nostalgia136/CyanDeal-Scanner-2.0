@@ -1203,8 +1203,14 @@ class MultiDeviceCoordinator:
     def _on_lease_lost(self) -> None:
         with self._lock:
             if self._scanner_started:
+                # Stop every local polling worker before releasing the cloud
+                # lease, so a standby device can take over without overlap.
                 self.on_stop()
                 self._scanner_started = False
+            # If the lease is still ours (for example, this device was revoked),
+            # release it immediately after the worker has stopped. If another
+            # device already replaced it, release_lease safely becomes a no-op.
+            self.lease.release()
             if self.on_status:
                 self.on_status("Mất quyền quét hoặc mất kết nối cloud; CyanDeal đã dừng quét an toàn.")
 
