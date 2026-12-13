@@ -86,8 +86,8 @@ def encrypt_shared_bot_token(token: str, passphrase: str) -> dict[str, Any]:
     }
 
 
-def decrypt_shared_bot_token(payload: dict[str, Any], passphrase: str) -> str:
-    """Decrypt a cloud payload locally; fail closed on malformed/tampered data."""
+def validate_shared_bot_token_payload(payload: dict[str, Any]) -> bool:
+    """Validate the public envelope shape without attempting decryption."""
     if not isinstance(payload, dict):
         raise SharedSecretError("Dữ liệu Bot Token dùng chung không hợp lệ.")
     if (
@@ -104,6 +104,15 @@ def decrypt_shared_bot_token(payload: dict[str, Any], passphrase: str) -> str:
         raise SharedSecretError("Kích thước dữ liệu mã hóa Bot Token không hợp lệ.")
     if len(ciphertext) < 16 or len(ciphertext) > MAX_TOKEN_LENGTH + 16:
         raise SharedSecretError("Kích thước Bot Token mã hóa không hợp lệ.")
+    return True
+
+
+def decrypt_shared_bot_token(payload: dict[str, Any], passphrase: str) -> str:
+    """Decrypt a cloud payload locally; fail closed on malformed/tampered data."""
+    validate_shared_bot_token_payload(payload)
+    salt = _b64decode(payload.get("salt"), "salt")
+    nonce = _b64decode(payload.get("nonce"), "nonce")
+    ciphertext = _b64decode(payload.get("ciphertext"), "ciphertext")
     key = _derive_key(passphrase, salt)
     try:
         plaintext = AESGCM(key).decrypt(nonce, ciphertext, _ASSOCIATED_DATA)
