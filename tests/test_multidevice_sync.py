@@ -406,9 +406,19 @@ class MultiDeviceSyncTests(unittest.TestCase):
             "uid", "device-a", "lease-a", now=200
         ))
 
-    def test_shared_config_never_exports_local_bot_token(self):
+    def test_shared_config_never_exports_plaintext_bot_token(self):
+        encrypted_token = {
+            "schema_version": 1,
+            "kdf": "pbkdf2-hmac-sha256",
+            "iterations": 600000,
+            "cipher": "aes-256-gcm",
+            "salt": "c2FsdA",
+            "nonce": "bm9uY2U",
+            "ciphertext": "Y2lwaGVydGV4dA",
+        }
         exported = export_shared_config({
             "bot_token": "must-not-leak",
+            "telegram_bot_token_encrypted": encrypted_token,
             "chat_id": "-100123",
             "error_chat_id": "-100456",
             "telegram_channels": [{"username": "example", "enabled": True}],
@@ -416,19 +426,26 @@ class MultiDeviceSyncTests(unittest.TestCase):
         }, "device-a", revision=4, updated_at=123)
         self.assertEqual(exported["revision"], 4)
         self.assertNotIn("bot_token", exported["data"])
+        self.assertEqual(exported["data"]["telegram_bot_token_encrypted"], encrypted_token)
         self.assertNotIn("local_path", exported["data"])
         self.assertEqual(exported["data"]["chat_id"], "-100123")
 
-    def test_remote_config_merge_preserves_device_local_token(self):
+    def test_remote_config_merge_preserves_local_token_and_accepts_encrypted_envelope(self):
         local = {"bot_token": "local-secret", "chat_id": "old"}
+        encrypted_token = {"schema_version": 1, "ciphertext": "encrypted-only"}
         remote = {
             "schema_version": 1,
             "revision": 2,
-            "data": {"chat_id": "new", "telegram_channels": []},
+            "data": {
+                "chat_id": "new",
+                "telegram_channels": [],
+                "telegram_bot_token_encrypted": encrypted_token,
+            },
         }
         merged = merge_shared_config(local, remote)
         self.assertEqual(merged["bot_token"], "local-secret")
         self.assertEqual(merged["chat_id"], "new")
+        self.assertEqual(merged["telegram_bot_token_encrypted"], encrypted_token)
 
     def test_device_registry_assigns_preferred_standby_and_temporary(self):
         store = {}
