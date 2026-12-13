@@ -710,6 +710,31 @@ class MultiDeviceSyncTests(unittest.TestCase):
         with self.assertRaises(Exception):
             merge_shared_config({}, {"schema_version": 99, "data": {}})
 
+    def test_lost_lease_stops_worker_before_releasing_cloud_lease(self):
+        class FakeClient:
+            def read_control(self, _uid):
+                return {"desired_state": "running"}
+
+        events = []
+        class FakeLease:
+            held = True
+            def release(self):
+                events.append("release")
+                self.held = False
+                return True
+
+        lease = FakeLease()
+        coordinator = MultiDeviceCoordinator(
+            FakeClient(), "uid", "device-a", "preferred", lease,
+            on_start=lambda: None,
+            on_stop=lambda: events.append("stop"),
+        )
+        coordinator._scanner_started = True
+        coordinator._on_lease_lost()
+        self.assertEqual(events, ["stop", "release"])
+        self.assertFalse(coordinator._scanner_started)
+        self.assertFalse(lease.held)
+
     def test_preferred_device_acquires_without_priority_delay(self):
         class FakeClient:
             def read_control(self, _uid):
