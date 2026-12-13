@@ -1723,11 +1723,15 @@ class CyanDealApp:
             self.start()
 
     def start(self):
-        if self.sync_service and self.sync_coordinator:
+        # Once a second device is registered, local fallback is forbidden:
+        # every start must pass through the exclusive cloud lease coordinator.
+        if self.sync_service and self.sync_service.sync_enabled:
             if not self.sync_coordinator:
                 messagebox.showwarning(
                     "Đồng bộ chưa sẵn sàng",
-                    "Tài khoản đã đăng nhập nhưng bộ điều phối chưa sẵn sàng. Anh thử đăng xuất rồi đăng nhập lại nhé.",
+                    "Đã có từ 2 thiết bị trở lên nhưng bộ điều phối chưa sẵn sàng. "
+                    "CyanDeal tạm khóa khởi động để tránh hai máy cùng quét. "
+                    "Anh chờ kết nối đồng bộ ổn định rồi thử lại.",
                 )
                 return
             if not self.sync_config_ready:
@@ -1977,6 +1981,16 @@ class CyanDealApp:
 
             def close_worker():
                 try:
+                    # A Google-signed-in single-device installation has no
+                    # coordinator yet, but its local watcher/admin poller may
+                    # still be active. Stop both before marking this device
+                    # offline so shutdown is orderly and never overlaps a
+                    # later standby takeover.
+                    if not self.sync_coordinator:
+                        if self.running:
+                            self._stop_local_scan_for_cloud()
+                        else:
+                            self._stop_admin_bot()
                     service.close()
                 except Exception as exc:
                     self._post(
