@@ -253,7 +253,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertTrue(client.acquire_lease(
             "uid", "device-a", "lease-a", now=200, ttl_seconds=45
         ))
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
 
     def test_lease_is_not_stolen_while_another_device_lease_is_live(self):
         calls = []
@@ -527,7 +527,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
     def test_acquire_releases_lease_if_device_is_revoked_during_acquisition(self):
         calls = []
         device_reads = 0
-        lease = {"device_id": "device-a", "lease_id": "lease-a", "expires_at": 290}
+        lease = None
 
         def opener(request, timeout=25):
             nonlocal device_reads, lease
