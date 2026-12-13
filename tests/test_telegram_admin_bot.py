@@ -7,6 +7,35 @@ from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 
 
 class AdminUserStoreTests(unittest.TestCase):
+    def test_admin_bot_offset_can_be_restored_and_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = AdminUserStore(Path(folder) / "users.json")
+            bot = TelegramAdminBot(
+                token="123:abc", store=store, state_path=Path(folder) / "offset.json",
+                history_provider=lambda _window: [], status_provider=lambda: {},
+                channels_provider=lambda: [], test_provider=lambda: True,
+            )
+            changed = []
+            bot.set_offset(50)
+            bot.on_offset_change = lambda value: changed.append(value)
+            bot.set_offset(75)
+            self.assertEqual(bot.offset, 75)
+            self.assertEqual(changed, [75])
+
+    def test_owner_admin_registry_can_be_exported_and_restored(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = AdminUserStore(Path(folder) / "first.json")
+            first.record_user({"id": 12345, "first_name": "Owner"})
+            first.record_user({"id": 23456, "first_name": "Admin"})
+            first.set_owner_once("12345")
+            first.add_admin("23456", ["recent", "status"])
+
+            second = AdminUserStore(Path(folder) / "second.json")
+            second.replace_state(first.export_state())
+            self.assertEqual(second.role("12345"), "owner")
+            self.assertEqual(second.role("23456"), "admin")
+            self.assertEqual(second.users["23456"]["permissions"], ["recent", "status"])
+
     def test_owner_is_immutable_and_can_manage_admins(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AdminUserStore(Path(folder) / "users.json")

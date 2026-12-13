@@ -4,14 +4,14 @@ name: Build Windows EXE
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, master, rebuild/precision-deal-filter ]
+    branches: [ main, master, rebuild/precision-deal-filter, feature/three-deal-icons ]
     paths:
       - '**.py'
       - 'requirements.txt'
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
   push:
-    branches: [ main, master, feature/three-deal-icons ]
+    branches: [ main, master, feature/three-deal-icons, feature/google-multidevice-sync ]
     paths:
       - '**.py'
       - 'requirements.txt'
@@ -46,7 +46,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Compile Python files
-        run: python -m py_compile app_paths.py config_store.py desktop_app.py secret_store.py telegram_admin_bot.py telegram_channel_watcher.py telegram_sender.py
+        run: python -m py_compile app_paths.py config_store.py desktop_app.py multidevice_sync.py secret_store.py telegram_admin_bot.py telegram_channel_watcher.py telegram_sender.py
 
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name CyanDealScanner desktop_app.py
