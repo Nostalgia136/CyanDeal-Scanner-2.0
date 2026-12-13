@@ -20,6 +20,32 @@ class StartupModeTests(unittest.TestCase):
         }
         self.assertEqual(validate_start_mode(cfg), "telegram_only")
 
+    def test_multi_device_without_coordinator_cannot_fall_back_to_local_scan(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from desktop_app import CyanDealApp
+
+        app = object.__new__(CyanDealApp)
+        app.sync_service = SimpleNamespace(sync_enabled=True)
+        app.sync_coordinator = None
+        with patch("desktop_app.messagebox.showwarning") as warning, \\
+             patch.object(app, "_start_local_scan") as local_start:
+            app.start()
+        local_start.assert_not_called()
+        warning.assert_called_once()
+
+    def test_single_device_without_sync_still_starts_locally(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from desktop_app import CyanDealApp
+
+        app = object.__new__(CyanDealApp)
+        app.sync_service = SimpleNamespace(sync_enabled=False)
+        app.sync_coordinator = None
+        with patch.object(app, "_start_local_scan") as local_start:
+            app.start()
+        local_start.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
