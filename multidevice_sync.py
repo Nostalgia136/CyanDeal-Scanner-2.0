@@ -505,7 +505,7 @@ class FirebaseRealtimeClient:
     ) -> bool:
         """Acquire only if registered, active, and no unexpired lease exists."""
         now = time.time() if now is None else float(now)
-        device, _device_etag = self.get(f"users/{uid}/devices/{device_id}")
+        device, _device_etag = self.get(f"users/{uid}/devices/{device_id}", with_etag=True)
         if not isinstance(device, dict) or device.get("revoked", False):
             return False
         path = f"users/{uid}/runtime/active_lease"
@@ -541,7 +541,7 @@ class FirebaseRealtimeClient:
         ttl_seconds: int = 90,
     ) -> bool:
         now = time.time() if now is None else float(now)
-        device, _device_etag = self.get(f"users/{uid}/devices/{device_id}")
+        device, _device_etag = self.get(f"users/{uid}/devices/{device_id}", with_etag=True)
         if not isinstance(device, dict) or device.get("revoked", False):
             return False
         path = f"users/{uid}/runtime/active_lease"
