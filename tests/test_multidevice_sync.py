@@ -412,9 +412,9 @@ class MultiDeviceSyncTests(unittest.TestCase):
             "kdf": "pbkdf2-hmac-sha256",
             "iterations": 600000,
             "cipher": "aes-256-gcm",
-            "salt": "c2FsdA",
-            "nonce": "bm9uY2U",
-            "ciphertext": "Y2lwaGVydGV4dA",
+            "salt": "AAAAAAAAAAAAAAAAAAAAAA",
+            "nonce": "AAAAAAAAAAAAAAAA",
+            "ciphertext": "AAAAAAAAAAAAAAAAAAAAAA",
         }
         exported = export_shared_config({
             "bot_token": "must-not-leak",
@@ -432,7 +432,15 @@ class MultiDeviceSyncTests(unittest.TestCase):
 
     def test_remote_config_merge_preserves_local_token_and_accepts_encrypted_envelope(self):
         local = {"bot_token": "local-secret", "chat_id": "old"}
-        encrypted_token = {"schema_version": 1, "ciphertext": "encrypted-only"}
+        encrypted_token = {
+            "schema_version": 1,
+            "kdf": "pbkdf2-hmac-sha256",
+            "iterations": 600000,
+            "cipher": "aes-256-gcm",
+            "salt": "AAAAAAAAAAAAAAAAAAAAAA",
+            "nonce": "AAAAAAAAAAAAAAAA",
+            "ciphertext": "AAAAAAAAAAAAAAAAAAAAAA",
+        }
         remote = {
             "schema_version": 1,
             "revision": 2,
@@ -707,6 +715,19 @@ class MultiDeviceSyncTests(unittest.TestCase):
         result = sync.initialize({"bot_token": "local-secret", "chat_id": "old"})
         self.assertEqual(result["chat_id"], "-100999")
         self.assertEqual(result["bot_token"], "local-secret")
+
+    def test_remote_config_rejects_malformed_encrypted_bot_token(self):
+        remote = {
+            "schema_version": 1,
+            "data": {
+                "telegram_bot_token_encrypted": {
+                    "schema_version": 1,
+                    "ciphertext": "plaintext-is-not-an-envelope",
+                }
+            },
+        }
+        with self.assertRaises(Exception):
+            merge_shared_config({}, remote)
 
     def test_remote_config_rejects_unknown_schema(self):
         with self.assertRaises(Exception):
