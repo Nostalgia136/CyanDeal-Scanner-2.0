@@ -33,7 +33,7 @@ Firebase chỉ làm nhiệm vụ đăng nhập Google, lưu cấu hình dùng ch
 - Không mở quyền đọc/ghi công khai cho Realtime Database.
 - Không lưu Telegram Bot Token dạng văn bản thường, Firebase refresh token hoặc dữ liệu bí mật trong Firebase.
 - Mỗi Windows PC lưu phiên đăng nhập Firebase bằng Windows DPAPI riêng trên máy đó.
-- Yêu cầu sản phẩm đã chốt là chia sẻ Bot Token giữa các thiết bị; phần này chưa được triển khai. Chỉ bật khi có mã hóa đầu-cuối phía ứng dụng và khóa riêng theo từng thiết bị. Không chép tệp DPAPI giữa các PC và không lưu Bot Token dạng rõ trên Realtime Database.
+- Yêu cầu chia sẻ Bot Token đang được triển khai theo hướng mã hóa phía ứng dụng. Nhánh beta hiện có primitive AES-256-GCM + PBKDF2-HMAC-SHA256 (600.000 vòng), salt/nonce ngẫu nhiên; chỉ ciphertext được phép lên Firebase. Chủ tài khoản sẽ nhập cùng một mật khẩu dài tối thiểu 16 ký tự trên từng PC. Primitive này chưa được nối vào giao diện và đồng bộ cấu hình; chưa được xem là tính năng hoàn tất. Không chép tệp DPAPI giữa các PC và tuyệt đối không lưu Bot Token/mật khẩu dạng rõ trên Realtime Database.
 - Nếu Firebase vượt hạn mức miễn phí, ứng dụng phải báo Offline/Quota và không được âm thầm tính phí.
 
 ## Lưu ý trước khi kết nối thật
