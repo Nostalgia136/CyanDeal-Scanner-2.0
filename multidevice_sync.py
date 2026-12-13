@@ -527,9 +527,24 @@ class FirebaseRealtimeClient:
         }
         try:
             self.put(path, lease, etag=etag)
-            return True
         except LeaseConflict:
             return False
+
+        # Revocation can race with the lease write because device registration
+        # and the active lease live at different database paths. Re-check the
+        # device after acquiring; if it was revoked during that window, release
+        # the lease and never allow the coordinator to start the watcher.
+        try:
+            latest_device, _latest_device_etag = self.get(
+                f"users/{uid}/devices/{device_id}", with_etag=True
+            )
+        except Exception:
+            self.release_lease(uid, device_id, lease_id)
+            raise
+        if not isinstance(latest_device, dict) or latest_device.get("revoked", False):
+            self.release_lease(uid, device_id, lease_id)
+            return False
+        return True
 
     def renew_lease(
         self,
@@ -719,13 +734,10 @@ class FirebaseRealtimeClient:
     def revoke_device(self, uid: str, device_id: str, *, now: float | None = None) -> bool:
         """Revoke an inactive device; a current lease owner must stop first."""
         now = time.time() if now is None else float(now)
-        lease = self.read_active_lease(uid)
-        if (
-            isinstance(lease, dict)
-            and lease.get("device_id") == device_id
-            and float(lease.get("expires_at", 0) or 0) > now
-        ):
-            raise SyncError("Thiết bị đang giữ quyền quét; hãy dừng hoặc chuyển quyền trước khi thu hồi.")
+        # Mark the device revoked first. This closes the race where a lease
+        # could be acquired after an initial "no active lease" check but before
+        # the revocation write. A current lease owner will fail its next
+        # heartbeat because renew_lease validates this device record.
         path = f"users/{uid}/devices"
         devices, etag = self.get(path, with_etag=True)
         if not etag or not isinstance(devices, dict):
@@ -739,9 +751,13 @@ class FirebaseRealtimeClient:
         devices[device_id] = target
         try:
             self.put(path, devices, etag=etag)
-            return True
         except LeaseConflict:
             raise SyncError("Danh sách thiết bị vừa thay đổi; anh làm mới rồi thử thu hồi lại nhé.")
+
+        # If this device still owns a lease, it remains the only possible
+        # scanner until its next heartbeat notices revocation and stops it.
+        # Other devices must wait for that lease to expire before takeover.
+        return True
 
     def pull_shared_config(self, uid: str) -> dict[str, Any] | None:
         snapshot, _etag = self.get(f"users/{uid}/config")
