@@ -395,6 +395,7 @@ class FirebaseSessionManager:
 
 SHARED_CONFIG_KEYS = (
     "chat_id", "error_chat_id", "telegram_channels", "telegram_admin_users",
+    "telegram_bot_token_encrypted",
 )
 
 
@@ -405,7 +406,7 @@ def export_shared_config(
     revision: int = 1,
     updated_at: float | None = None,
 ) -> dict[str, Any]:
-    """Export only safe settings; never include Telegram Bot Token or local paths."""
+    """Export safe settings and an optional encrypted Bot Token envelope; never plaintext secrets or local paths."""
     data = {
         key: local_config[key]
         for key in SHARED_CONFIG_KEYS
