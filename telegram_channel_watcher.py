@@ -377,9 +377,9 @@ def voucher_alert_kind(text: str) -> str | None:
 
 ERROR_PRICE_ALERT_OFFSETS_SECONDS = (0, 12, 24, 36, 48)
 ERROR_PRICE_ALERT_TEXT = (
-    "<b>LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ</b>\\n"
-    "💥💥💥💥💥\\n"
-    "💥💥💥💥💥\\n"
+    "<b>LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ</b>\n"
+    "💥💥💥💥💥\n"
+    "💥💥💥💥💥\n"
     "💥💥💥💥💥"
 )
 
