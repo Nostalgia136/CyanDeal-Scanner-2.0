@@ -86,6 +86,23 @@ class SyntheticErrorPriceScenarioTests(unittest.TestCase):
         self.assertNotIn("LỖI GIÁ", message)
         self.assertEqual(send.call_args.args[1], "error")
 
+    def test_photo_is_sent_first_with_original_text_and_final_marker_in_caption(self):
+        post = ChannelPost(
+            post_id=324,
+            text="Tai nghe UGREEN giảm 40%",
+            photo_url="https://example.com/product.jpg",
+            channel_username="gocsandeal",
+            channel_label="Góc Săn Deal",
+        )
+        with patch("telegram_channel_watcher.send_photo") as send_photo:
+            TelegramChannelWatcher._relay_post(
+                post, "token", "main", kind="deal"
+            )
+        caption = send_photo.call_args.args[3]
+        self.assertTrue(caption.startswith("Tai nghe UGREEN giảm 40%"))
+        self.assertIn("https://t.me/gocsandeal/324", caption)
+        self.assertTrue(caption.rstrip().endswith("🍀"))
+
     def test_relay_bolds_only_phrase_that_exists_in_original_post(self):
         post = ChannelPost(
             post_id=322,
