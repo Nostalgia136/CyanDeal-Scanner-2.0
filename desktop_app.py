@@ -1119,9 +1119,9 @@ class CyanDealApp:
                 (
                     ChannelPost(
                         post_id=int(time.time()) + 2,
-                        text="Bàn phím cơ mẫu CyanDeal Demo\\nGiá tham khảo: 1.500.000đ\\nGiá sale: 750.000đ\\nGiảm 50%.\\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá tham khảo: 1.290.000đ\\nGiá sale: 645.000đ\\nGiảm 50%.\\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
                         photo_url=sample_image,
-                        links=["https://www.lazada.vn/catalog/?q=ban%20phim%20co"],
+                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
                     ),
