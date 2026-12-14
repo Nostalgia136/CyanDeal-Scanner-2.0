@@ -1075,7 +1075,7 @@ class TelegramChannelWatcher:
     @staticmethod
     @staticmethod
     def _literal_loi_gia(text: str) -> bool:
-        return bool(re.search(r"\bloi\s+gia\b", _plain_text(text)))
+        return "lỗi giá" in matching_keywords(text)
 
     @staticmethod
     def _error_price_reminder_text() -> str:
