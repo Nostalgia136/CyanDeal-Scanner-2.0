@@ -392,9 +392,9 @@ def _contains_voucher_marker(text: str) -> bool:
     ))
 
 
-def deal_marker(text: str, kind: str, links: list[str] | None = None) -> str:
+def deal_marker(text: str, kind: str, links: list[str] | None = None, has_product_image: bool = False) -> str:
     """Choose final-line icon(s): voucher-only 🎁, product 🍀/💥, product+voucher combined."""
-    has_product = classify_product(text) != "Khác" or any(
+    has_product = has_product_image or classify_product(text) != "Khác" or any(
         _is_product_url(link) for link in (links or [])
     )
     has_voucher = _contains_voucher_marker(text)
@@ -1073,6 +1073,7 @@ class TelegramChannelWatcher:
         self._write_state(state)
 
     @staticmethod
+    @staticmethod
     def _literal_loi_gia(text: str) -> bool:
         return bool(re.search(r"\bloi\s+gia\b", _plain_text(text)))
 
@@ -1198,7 +1199,7 @@ class TelegramChannelWatcher:
         message_lines.append(
             f"📣 Nguồn: {html.escape(source_label)} (@{html.escape(post.channel_username)})"
         )
-        marker = deal_marker(post.text, kind, post.links)
+        marker = deal_marker(post.text, kind, post.links, has_product_image=bool(post.photo_url))
         if marker:
             message_lines.append(marker)
         full_message = "\n".join(message_lines).strip()
