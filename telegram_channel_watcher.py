@@ -387,7 +387,7 @@ ERROR_PRICE_ALERT_TEXT = (
 def _contains_voucher_marker(text: str) -> bool:
     normalized = _plain_text(text)
     return bool(re.search(
-        r"\\b(?:voucher|coupon|ma\\s*(?:giam|sale)|code\\s*giam|ma\\s*uu\\s*dai)\\b",
+        r"\b(?:voucher|coupon|ma\s*(?:giam|sale)|code\s*giam|ma\s*uu\s*dai)\b",
         normalized,
     ))
 
@@ -1074,7 +1074,7 @@ class TelegramChannelWatcher:
 
     @staticmethod
     def _literal_loi_gia(text: str) -> bool:
-        return bool(re.search(r"\\bloi\\s+gia\\b", _plain_text(text)))
+        return bool(re.search(r"\bloi\s+gia\b", _plain_text(text)))
 
     @staticmethod
     def _error_price_reminder_text() -> str:
@@ -1082,7 +1082,7 @@ class TelegramChannelWatcher:
 
     @staticmethod
     def _telegram_retry_after(exc: Exception) -> int | None:
-        match = re.search(r'"retry_after"\\s*:\\s*(\\d+)', str(exc))
+        match = re.search(r'"retry_after"\s*:\s*(\d+)', str(exc))
         return max(1, int(match.group(1))) if match else None
 
     def _send_error_price_signal(self, token, main_chat_id, error_chat_id):
@@ -1185,7 +1185,7 @@ class TelegramChannelWatcher:
         escaped_text = html.escape(original_text)
         # Bold only the phrase already present in the source post; never insert it.
         escaped_text = re.sub(
-            r"lỗi\\s+giá",
+            r"lỗi\s+giá",
             lambda match: f"<b>{match.group(0)}</b>",
             escaped_text,
             flags=re.IGNORECASE,
@@ -1201,7 +1201,7 @@ class TelegramChannelWatcher:
         marker = deal_marker(post.text, kind, post.links)
         if marker:
             message_lines.append(marker)
-        full_message = "\\n".join(message_lines).strip()
+        full_message = "\n".join(message_lines).strip()
 
         def deliver(target):
             if post.photo_url:
@@ -1213,7 +1213,7 @@ class TelegramChannelWatcher:
                     while remaining:
                         chunk = remaining[:3900]
                         if len(remaining) > 3900:
-                            split_at = chunk.rfind("\\n")
+                            split_at = chunk.rfind("\n")
                             if split_at < 2000:
                                 split_at = chunk.rfind(" ")
                             if split_at >= 2000:
@@ -1225,7 +1225,7 @@ class TelegramChannelWatcher:
                 while remaining:
                     chunk = remaining[:3900]
                     if len(remaining) > 3900:
-                        split_at = chunk.rfind("\\n")
+                        split_at = chunk.rfind("\n")
                         if split_at < 2000:
                             split_at = chunk.rfind(" ")
                         if split_at >= 2000:
