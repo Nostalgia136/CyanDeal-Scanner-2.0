@@ -1130,6 +1130,8 @@ class CyanDealApp:
             )
             sent_count = 0
             for sample_post, kind in samples:
+                if sent_count:
+                    time.sleep(1.1)  # Respect Telegram's per-chat pacing during the manual demo.
                 sent = self.watcher._relay_post(
                     sample_post,
                     self.token.get().strip(),
@@ -1178,7 +1180,14 @@ class CyanDealApp:
         def send_next():
             number = state["sent"] + 1
             try:
-                send_message(token, destination, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
+                try:
+                    send_message(token, destination, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
+                except Exception:
+                    main_chat = self.chat.get().strip()
+                    if not error_chat or not main_chat or main_chat == destination:
+                        raise
+                    send_message(token, main_chat, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
+                    destination = main_chat
                 state["sent"] = number
                 self._log(
                     f"Đã gửi cảnh báo lỗi giá kiểm thử {number}/5 tới nhóm {destination}."
