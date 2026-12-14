@@ -18,7 +18,7 @@ FILTER_CASES = (
     FilterCase("deal_49", "Giảm 49% — deal thường", "Sạc Anker giảm 49%", "deal"),
     FilterCase("error_50", "Giảm 50% — nhóm lỗi giá, không tự kích hoạt spam", "Tai nghe giảm 50%", "error"),
     FilterCase("error_75", "Giảm 75% — nhóm lỗi giá, không tự kích hoạt spam", "Bàn phím giảm 75%", "error"),
-    FilterCase("cash_500k", "Tiết kiệm 500.000đ — deal thường", "Sạc Anker giảm tối đa 500.000đ", "deal"),
+    FilterCase("cash_500k", "Tiết kiệm 500.000đ — deal thường", "Sạc Anker tiết kiệm 500.000đ", "deal"),
     FilterCase("price_500k", "Giá sản phẩm 500K — không nhầm thành giảm 500K", "Giá sản phẩm 500K", "none"),
     FilterCase("used_90", "Mã đã dùng 90% — không nhầm là giảm 90%", "Mã đã dùng 90%", "none"),
     FilterCase("explicit_phrase", "Bài gốc có chữ lỗi giá", "LỖI GIÁ: Tai nghe UGREEN", "error"),
