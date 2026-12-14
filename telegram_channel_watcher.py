@@ -1218,6 +1218,8 @@ class TelegramChannelWatcher:
         finally:
             with self._reminder_worker_guard:
                 self._reminder_worker_active = False
+            # If a new chain was created at the worker-exit boundary, pick it up.
+            self._ensure_error_price_reminder_worker(token, main_chat_id, error_chat_id)
 
     @staticmethod
     def _relay_post(
