@@ -387,7 +387,7 @@ ERROR_PRICE_ALERT_TEXT = (
 def _contains_voucher_marker(text: str) -> bool:
     normalized = _plain_text(text)
     return bool(re.search(
-        r"\b(?:voucher|coupon|ma\s*(?:giam|sale)|code\s*giam|ma\s*uu\s*dai)\b",
+        r"\b(?:voucher|coupon|freeship|free\s*ship|ma\s*(?:giam|sale|freeship|ship)|code\s*giam|ma\s*uu\s*dai)\b",
         normalized,
     ))
 
