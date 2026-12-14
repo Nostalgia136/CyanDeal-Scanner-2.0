@@ -1101,7 +1101,9 @@ class TelegramChannelWatcher:
             state = self._load_state()
             previous = float(state.get("last_literal_error_post_at", 0) or 0)
             state["last_literal_error_post_at"] = now
-            if previous and now - previous < 60:
+            # The first phrase-bearing deal only starts the quiet-minute gate.
+            # A new phrase-bearing deal after a full minute starts the alert chain.
+            if not previous or now - previous < 60:
                 self._write_state(state)
                 return False
 
