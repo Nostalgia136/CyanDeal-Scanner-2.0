@@ -1108,13 +1108,16 @@ class TelegramChannelWatcher:
         now = time.time()
         with self._delivery_lock:
             state = self._load_state()
-            previous = float(state.get("last_literal_error_post_at", 0) or 0)
-            state["last_literal_error_post_at"] = now
-            # The first phrase-bearing deal only starts the quiet-minute gate.
-            # A new phrase-bearing deal after a full minute starts the alert chain.
-            if not previous or now - previous < 60:
+            gate_started_at = float(state.get("literal_error_gate_started_at", 0) or 0)
+            # The first phrase-bearing deal starts a fixed 60-second gate.
+            # Other phrase-bearing deals during that minute do not reset the timer.
+            if not gate_started_at:
+                state["literal_error_gate_started_at"] = now
                 self._write_state(state)
                 return False
+            if now - gate_started_at < 60:
+                return False
+            state["literal_error_gate_started_at"] = now
 
             reminder = {
                 "started_at": now,
