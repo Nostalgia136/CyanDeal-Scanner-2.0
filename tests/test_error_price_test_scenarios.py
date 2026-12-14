@@ -1,4 +1,7 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from error_price_test_scenarios import (
     ERROR_PRICE_ALERT_TEXT,
@@ -7,34 +10,60 @@ from error_price_test_scenarios import (
     filter_matrix,
     reminder_contract,
 )
-from telegram_channel_watcher import error_price_signal
+from telegram_channel_watcher import (
+    TelegramChannelWatcher,
+    deal_marker,
+    error_price_signal,
+)
 
 
 class SyntheticErrorPriceScenarioTests(unittest.TestCase):
     def test_filter_matrix_matches_agreed_thresholds(self):
         results = filter_matrix(error_price_signal)
-        self.assertEqual(len(results), 8)
+        self.assertEqual(len(results), 9)
         self.assertTrue(all(row["passed"] for row in results), results)
 
-    def test_error_price_reminder_contract_is_five_pushes_one_minute_apart(self):
+    def test_alert_chain_has_five_pushes_inside_one_minute(self):
         self.assertEqual(ERROR_PRICE_PUSH_COUNT, 5)
-        self.assertEqual(ERROR_PRICE_PUSH_OFFSETS_SECONDS, (0, 60, 120, 180, 240))
+        self.assertEqual(ERROR_PRICE_PUSH_OFFSETS_SECONDS, (0, 12, 24, 36, 48))
         self.assertEqual(reminder_contract(), {
-            "offsets_seconds": [0, 60, 120, 180, 240],
+            "offsets_seconds": [0, 12, 24, 36, 48],
             "push_count": 5,
-            "window_seconds": 300,
-            "duplicate_block_seconds": 300,
-            "new_distinct_deal_immediate": True,
+            "window_seconds": 60,
+            "first_phrase_only_starts_quiet_gate": True,
+            "next_phrase_after_60_seconds_triggers": True,
         })
 
-    def test_error_price_message_uses_html_bold_and_exact_fifteen_blast_icons(self):
-        lines = ERROR_PRICE_ALERT_TEXT.splitlines()
+    def test_error_price_message_exactly_matches_approved_text(self):
         self.assertEqual(
-            lines[0],
-            "<b>LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ</b>",
+            ERROR_PRICE_ALERT_TEXT,
+            "<b>LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ</b>\n"
+            "💥💥💥💥💥\n"
+            "💥💥💥💥💥\n"
+            "💥💥💥💥💥",
         )
-        self.assertEqual(lines[1], "💥" * 15)
-        self.assertEqual(lines[1].count("💥"), 15)
+        self.assertEqual(ERROR_PRICE_ALERT_TEXT.count("💥"), 15)
+
+    def test_final_markers_follow_product_and_voucher_content(self):
+        self.assertEqual(deal_marker("Tai nghe UGREEN giảm 40%", "deal"), "🍀")
+        self.assertEqual(deal_marker("Mã giảm 100K toàn sàn", "deal"), "🎁")
+        self.assertEqual(deal_marker("Tai nghe UGREEN có voucher giảm 100K", "deal"), "🍀🎁")
+        self.assertEqual(deal_marker("Tai nghe UGREEN có voucher", "error"), "💥🎁")
+        self.assertEqual(deal_marker("Tai nghe UGREEN", "error"), "💥")
+
+    def test_first_literal_phrase_only_starts_quiet_gate_second_after_minute_triggers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "watcher-state.json")
+            with patch.object(watcher, "_send_error_price_signal") as send_alert:
+                with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1061]):
+                    self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
+                    self.assertTrue(watcher._start_error_price_reminder("token", "main", "error"))
+                send_alert.assert_called_once()
+
+    def test_discount_percentage_alone_never_triggers_literal_phrase_gate(self):
+        self.assertFalse(TelegramChannelWatcher._literal_loi_gia("Tai nghe giảm 90%"))
+        self.assertFalse(TelegramChannelWatcher._literal_loi_gia("Có phải lỗi giá không?"))
+        self.assertTrue(TelegramChannelWatcher._literal_loi_gia("🚨 LỖI GIÁ tai nghe UGREEN"))
 
 
 if __name__ == "__main__":
