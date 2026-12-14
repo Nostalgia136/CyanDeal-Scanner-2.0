@@ -1179,18 +1179,19 @@ class CyanDealApp:
 
         def send_next():
             number = state["sent"] + 1
+            target = destination
             try:
                 try:
-                    send_message(token, destination, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
+                    send_message(token, target, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
                 except Exception:
                     main_chat = self.chat.get().strip()
-                    if not error_chat or not main_chat or main_chat == destination:
+                    if not error_chat or not main_chat or main_chat == target:
                         raise
-                    send_message(token, main_chat, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
-                    destination = main_chat
+                    target = main_chat
+                    send_message(token, target, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
                 state["sent"] = number
                 self._log(
-                    f"Đã gửi cảnh báo lỗi giá kiểm thử {number}/5 tới nhóm {destination}."
+                    f"Đã gửi cảnh báo lỗi giá kiểm thử {number}/5 tới nhóm {target}."
                 )
                 if number < len(offsets):
                     delay = offsets[number] - offsets[number - 1]
