@@ -298,7 +298,7 @@ DEAL_CUE_PATTERN = re.compile(
 
 
 PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
-DISCOUNT_CUE_PATTERN = re.compile(r"\b(?:giam|toi\s+da|den|up\s+to|max(?:imum)?)\b")
+DISCOUNT_CUE_PATTERN = re.compile(r"\b(?:giam|toi\s+da|den|tiet\s+kiem|tiet\s+duoc|save|up\s+to|max(?:imum)?)\b")
 DISCOUNT_VALUE_PATTERN = re.compile(
     r"(?<![\w.])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*"
     r"(k|nghin|ngan|tr|trieu|million|d|đ|dong)\b"
