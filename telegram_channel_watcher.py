@@ -1087,12 +1087,21 @@ class TelegramChannelWatcher:
         return max(1, int(match.group(1))) if match else None
 
     def _send_error_price_signal(self, token, main_chat_id, error_chat_id):
-        destination = str(error_chat_id or "").strip() or str(main_chat_id or "").strip()
+        main_destination = str(main_chat_id or "").strip()
+        error_destination = str(error_chat_id or "").strip()
+        destination = error_destination or main_destination
         if not destination:
             raise ValueError("Chưa cấu hình nhóm nhận cảnh báo lỗi giá.")
-        return send_message(
-            token, destination, self._error_price_reminder_text(), parse_mode="HTML"
-        )
+        try:
+            return send_message(
+                token, destination, self._error_price_reminder_text(), parse_mode="HTML"
+            )
+        except Exception:
+            if not error_destination or error_destination == main_destination:
+                raise
+            return send_message(
+                token, main_destination, self._error_price_reminder_text(), parse_mode="HTML"
+            )
 
     def _start_error_price_reminder(self, token, main_chat_id, error_chat_id):
         """A phrase-bearing source post after a quiet minute starts a 60-second alert chain."""
