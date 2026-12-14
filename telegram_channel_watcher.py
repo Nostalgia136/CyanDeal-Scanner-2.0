@@ -538,6 +538,8 @@ class TelegramChannelWatcher:
         # Cross-channel duplicate detection and state persistence must be one
         # atomic operation while channel fetches run concurrently.
         self._delivery_lock = threading.RLock()
+        self._reminder_worker_guard = threading.Lock()
+        self._reminder_worker_active = False
 
     def set_channels(self, channels):
         """Atomically replace active channels; the next poll uses this list."""
@@ -1135,10 +1137,12 @@ class TelegramChannelWatcher:
                 reminder["last_error"] = str(exc)[:500]
                 state["error_price_reminder"] = reminder
                 self._write_state(state)
+                self._ensure_error_price_reminder_worker(token, main_chat_id, error_chat_id)
                 return False
             reminder["next_index"] = 1
             state["error_price_reminder"] = reminder
             self._write_state(state)
+            self._ensure_error_price_reminder_worker(token, main_chat_id, error_chat_id)
             return True
 
     def _send_due_error_price_reminders(self, token, main_chat_id, error_chat_id):
@@ -1172,6 +1176,48 @@ class TelegramChannelWatcher:
                 state.pop("error_price_reminder", None)
             self._write_state(state)
             return 1
+
+    def _ensure_error_price_reminder_worker(self, token, main_chat_id, error_chat_id):
+        """Run reminder deadlines independently of the slower channel-poll interval."""
+        with self._reminder_worker_guard:
+            if self._reminder_worker_active:
+                return
+            state = self._load_state()
+            reminder = state.get("error_price_reminder", {})
+            if not isinstance(reminder, dict) or not reminder.get("next_due"):
+                return
+            index = int(reminder.get("next_index", 0) or 0)
+            if index >= len(reminder["next_due"]):
+                return
+            self._reminder_worker_active = True
+            threading.Thread(
+                target=self._run_error_price_reminder_worker,
+                args=(token, main_chat_id, error_chat_id),
+                name="CyanDeal-ErrorPrice-Reminder",
+                daemon=True,
+            ).start()
+
+    def _run_error_price_reminder_worker(self, token, main_chat_id, error_chat_id):
+        try:
+            while True:
+                with self._delivery_lock:
+                    state = self._load_state()
+                    reminder = state.get("error_price_reminder", {})
+                    if not isinstance(reminder, dict):
+                        return
+                    due = reminder.get("next_due", [])
+                    index = int(reminder.get("next_index", 0) or 0)
+                    if index >= len(due):
+                        return
+                    deadline = float(due[index])
+                wait = deadline - time.time()
+                if wait > 0:
+                    time.sleep(min(wait, 1.0))
+                    continue
+                self._send_due_error_price_reminders(token, main_chat_id, error_chat_id)
+        finally:
+            with self._reminder_worker_guard:
+                self._reminder_worker_active = False
 
     @staticmethod
     def _relay_post(
@@ -1401,6 +1447,7 @@ class TelegramChannelWatcher:
         if not token or not chat_id:
             raise ValueError("Cần cấu hình Telegram Bot Token và Chat ID.")
 
+        self._ensure_error_price_reminder_worker(token, chat_id, error_chat_id)
         self._send_due_error_price_reminders(token, chat_id, error_chat_id)
         with self._poll_lock:
             results = []
