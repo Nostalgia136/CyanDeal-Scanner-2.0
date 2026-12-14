@@ -490,6 +490,10 @@ class CyanDealApp:
         ttk.Button(buttons, text="Lưu & gửi tin thử", width=19, command=self.test_telegram).pack(
             side="left", padx=4
         )
+        ttk.Button(
+            buttons, text="Test lỗi giá 5 lần", width=22,
+            command=self.test_error_price_sequence,
+        ).pack(side="left", padx=4)
         ttk.Label(
             connection,
             text="Thêm bot vào nhóm và cấp quyền gửi tin. Nếu để trống nhóm lỗi giá, "
@@ -1124,6 +1128,61 @@ class CyanDealApp:
             )
         except Exception as exc:
             messagebox.showerror("Không gửi được deal mẫu", str(exc))
+
+    def test_error_price_sequence(self):
+        """Send five clearly labeled synthetic error-price alerts, one minute apart."""
+        if not self._save():
+            return
+        if not messagebox.askyesno(
+            "Xác nhận kiểm thử lỗi giá",
+            "CyanDeal sẽ gửi 5 tin KIỂM THỬ lỗi giá, mỗi tin cách nhau 1 phút, "
+            "vào nhóm chính và nhóm lỗi giá (nếu đã cấu hình). "
+            "Tin có nhãn KIỂM THỬ, không phải deal thật và không tác động bộ quét. "
+            "Bắt đầu kiểm thử?",
+        ):
+            return
+
+        token = self.token.get().strip()
+        destinations = []
+        for chat_id in (self.chat.get().strip(), self.error_chat.get().strip()):
+            if chat_id and chat_id not in destinations:
+                destinations.append(chat_id)
+        if not destinations:
+            messagebox.showwarning("Thiếu Chat ID", "Cần cấu hình ít nhất một nhóm Telegram.")
+            return
+
+        alert = (
+            "<b>LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ</b>\\n"
+            "💥💥💥💥💥💥💥💥💥💥💥💥💥💥💥"
+        )
+        state = {"sent": 0, "after_id": None}
+
+        def send_next():
+            number = state["sent"] + 1
+            message = f"🧪 KIỂM THỬ LỖI GIÁ {number}/5\\n{alert}"
+            try:
+                for destination in destinations:
+                    send_message(token, destination, message, parse_mode="HTML")
+                state["sent"] = number
+                self._log(
+                    f"Đã gửi tin kiểm thử lỗi giá {number}/5 tới "
+                    f"{len(destinations)} nhóm; không thay đổi trạng thái quét."
+                )
+                if number < 5:
+                    state["after_id"] = self.root.after(60_000, send_next)
+                else:
+                    messagebox.showinfo(
+                        "Hoàn tất kiểm thử",
+                        "Đã gửi đủ 5 tin kiểm thử lỗi giá, mỗi tin cách nhau 1 phút.",
+                    )
+            except Exception as exc:
+                self._log(f"Lỗi khi gửi tin kiểm thử {number}/5: {exc}")
+                messagebox.showerror(
+                    "Kiểm thử bị gián đoạn",
+                    f"Đã gửi {state['sent']}/5 lượt trước khi gặp lỗi: {exc}",
+                )
+
+        send_next()
 
     def toggle_scan(self):
         if self.running:
