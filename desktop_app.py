@@ -1086,45 +1086,66 @@ class CyanDealApp:
                 "Anh có thể nhập kênh khác để tiếp tục."
             )
     def test_telegram(self):
-        """Send a realistic sample deal through the exact production alert renderer."""
+        """Send normal, voucher-only and error-group samples through the production renderer."""
         if not self._save():
             return
         try:
-            sample_post = ChannelPost(
-                post_id=int(time.time()),
-                text=(
-                    "🎧 Tai nghe Bluetooth chụp tai mẫu CyanDeal Demo\n"
-                    "Giá tham khảo: 499.000đ → 274.000đ\n"
-                    "Giảm 45% · Ví dụ minh họa để kiểm tra giao diện, "
-                    "không phải ưu đãi đang diễn ra.\n"
-                    "Thiết kế chụp tai êm, kết nối Bluetooth ổn định, phù hợp nghe nhạc "
-                    "và làm việc hằng ngày. Phần đệm tai mềm giúp đeo lâu thoải mái; "
-                    "micro tích hợp hỗ trợ đàm thoại và học trực tuyến. Đây là nội dung "
-                    "mô phỏng được cố ý viết dài để anh nhìn thấy rõ phần đầu bị rút gọn "
-                    "và phần còn lại xuất hiện khi mở Xem thêm."
-                ),
-                photo_url=(
-                    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
-                    "?auto=format&fit=crop&w=900&q=85"
-                ),
-                links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
-                channel_username="kiemthunoibo",
-                channel_label="KIỂM THỬ NỘI BỘ",
+            sample_image = (
+                "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
+                "?auto=format&fit=crop&w=900&q=85"
             )
-            sent = self.watcher._relay_post(
-                sample_post,
-                self.token.get().strip(),
-                self.chat.get().strip(),
-                watcher=self.watcher,
-                kind="deal",
-                error_chat_id=self.error_chat.get().strip(),
+            samples = (
+                (
+                    ChannelPost(
+                        post_id=int(time.time()),
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá cũ: 500.000đ\\nGiá sale: 275.000đ\\nGiảm 45%.",
+                        photo_url=sample_image,
+                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                        channel_username="kiemthunoibo",
+                        channel_label="KIỂM THỬ NỘI BỘ",
+                    ),
+                    "deal",
+                ),
+                (
+                    ChannelPost(
+                        post_id=int(time.time()) + 1,
+                        text="MÃ GIẢM GIÁ TOÀN SÀN\\nMã giảm 500.000đ cho đơn đủ điều kiện.\\nVí dụ kiểm thử, không phải mã đang hoạt động.",
+                        links=[],
+                        channel_username="kiemthunoibo",
+                        channel_label="KIỂM THỬ NỘI BỘ",
+                    ),
+                    "deal",
+                ),
+                (
+                    ChannelPost(
+                        post_id=int(time.time()) + 2,
+                        text="Bàn phím cơ mẫu CyanDeal Demo\\nGiá tham khảo: 1.500.000đ\\nGiá sale: 750.000đ\\nGiảm 50%.\\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
+                        photo_url=sample_image,
+                        links=["https://www.lazada.vn/catalog/?q=ban%20phim%20co"],
+                        channel_username="kiemthunoibo",
+                        channel_label="KIỂM THỬ NỘI BỘ",
+                    ),
+                    "error",
+                ),
             )
-            if not sent:
-                raise RuntimeError("CyanDeal không tạo được tin deal mẫu.")
+            sent_count = 0
+            for sample_post, kind in samples:
+                sent = self.watcher._relay_post(
+                    sample_post,
+                    self.token.get().strip(),
+                    self.chat.get().strip(),
+                    watcher=self.watcher,
+                    kind=kind,
+                    error_chat_id=self.error_chat.get().strip(),
+                )
+                if not sent:
+                    raise RuntimeError(f"CyanDeal không tạo được mẫu {kind}.")
+                sent_count += 1
             messagebox.showinfo(
-                "Đã gửi deal mẫu",
-                "Đã gửi deal mẫu qua đúng giao diện thông báo thật của CyanDeal.\n"
-                "Ảnh và link trong mẫu chỉ dùng để kiểm tra; link MUA NGAY mở trang tìm kiếm minh họa.",
+                "Đã gửi 3 deal mẫu",
+                "Đã gửi qua đúng bộ hiển thị thật của CyanDeal: deal sản phẩm thường 🍀, "
+                "voucher-only 🎁 và deal lỗi giá 💥. Đây là dữ liệu giả lập; "
+                "mẫu giảm 50% không chứa cụm 'lỗi giá' nên không kích hoạt chuỗi cảnh báo.",
             )
         except Exception as exc:
             messagebox.showerror("Không gửi được deal mẫu", str(exc))
