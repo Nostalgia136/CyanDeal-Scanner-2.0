@@ -56,7 +56,8 @@ class SyntheticErrorPriceScenarioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "watcher-state.json")
             with patch.object(watcher, "_send_error_price_signal") as send_alert:
-                with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1061]):
+                with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1030, 1061]):
+                    self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
                     self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
                     self.assertTrue(watcher._start_error_price_reminder("token", "main", "error"))
                 send_alert.assert_called_once()
