@@ -1098,7 +1098,7 @@ class CyanDealApp:
                 (
                     ChannelPost(
                         post_id=int(time.time()),
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá cũ: 500.000đ\\nGiá sale: 275.000đ\\nGiảm 45%.",
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá cũ: 500.000đ\nGiá sale: 275.000đ\nGiảm 45%.",
                         photo_url=sample_image,
                         links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
                         channel_username="kiemthunoibo",
@@ -1109,7 +1109,7 @@ class CyanDealApp:
                 (
                     ChannelPost(
                         post_id=int(time.time()) + 1,
-                        text="MÃ GIẢM GIÁ TOÀN SÀN\\nMã giảm 500.000đ cho đơn đủ điều kiện.\\nVí dụ kiểm thử, không phải mã đang hoạt động.",
+                        text="MÃ GIẢM GIÁ TOÀN SÀN\nMã giảm 500.000đ cho đơn đủ điều kiện.\nVí dụ kiểm thử, không phải mã đang hoạt động.",
                         links=[],
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
@@ -1119,7 +1119,7 @@ class CyanDealApp:
                 (
                     ChannelPost(
                         post_id=int(time.time()) + 2,
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá tham khảo: 1.290.000đ\\nGiá sale: 645.000đ\\nGiảm 50%.\\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá tham khảo: 1.290.000đ\nGiá sale: 645.000đ\nGiảm 50%.\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
                         photo_url=sample_image,
                         links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
                         channel_username="kiemthunoibo",
