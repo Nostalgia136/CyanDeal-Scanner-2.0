@@ -12,6 +12,8 @@ from error_price_test_scenarios import (
 )
 from telegram_channel_watcher import (
     ChannelPost,
+    ERROR_PRICE_ALERT_OFFSETS_SECONDS as PRODUCTION_ALERT_OFFSETS,
+    ERROR_PRICE_ALERT_TEXT as PRODUCTION_ALERT_TEXT,
     TelegramChannelWatcher,
     deal_marker,
     error_price_signal,
@@ -26,6 +28,7 @@ class SyntheticErrorPriceScenarioTests(unittest.TestCase):
 
     def test_alert_chain_has_five_pushes_inside_one_minute(self):
         self.assertEqual(ERROR_PRICE_PUSH_COUNT, 5)
+        self.assertEqual(PRODUCTION_ALERT_OFFSETS, ERROR_PRICE_PUSH_OFFSETS_SECONDS)
         self.assertEqual(ERROR_PRICE_PUSH_OFFSETS_SECONDS, (0, 12, 24, 36, 48))
         self.assertEqual(reminder_contract(), {
             "offsets_seconds": [0, 12, 24, 36, 48],
@@ -44,6 +47,7 @@ class SyntheticErrorPriceScenarioTests(unittest.TestCase):
             "💥💥💥💥💥",
         )
         self.assertEqual(ERROR_PRICE_ALERT_TEXT.count("💥"), 15)
+        self.assertEqual(PRODUCTION_ALERT_TEXT, ERROR_PRICE_ALERT_TEXT)
 
     def test_final_markers_follow_product_and_voucher_content(self):
         self.assertEqual(deal_marker("Tai nghe UGREEN giảm 40%", "deal"), "🍀")
@@ -56,10 +60,11 @@ class SyntheticErrorPriceScenarioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "watcher-state.json")
             with patch.object(watcher, "_send_error_price_signal") as send_alert:
-                with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1030, 1061]):
-                    self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
-                    self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
-                    self.assertTrue(watcher._start_error_price_reminder("token", "main", "error"))
+                with patch.object(watcher, "_ensure_error_price_reminder_worker"):
+                    with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1030, 1061]):
+                        self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
+                        self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
+                        self.assertTrue(watcher._start_error_price_reminder("token", "main", "error"))
                 send_alert.assert_called_once()
 
 
