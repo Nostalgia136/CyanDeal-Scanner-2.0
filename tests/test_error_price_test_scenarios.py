@@ -11,6 +11,7 @@ from error_price_test_scenarios import (
     reminder_contract,
 )
 from telegram_channel_watcher import (
+    ChannelPost,
     TelegramChannelWatcher,
     deal_marker,
     error_price_signal,
@@ -59,6 +60,58 @@ class SyntheticErrorPriceScenarioTests(unittest.TestCase):
                     self.assertFalse(watcher._start_error_price_reminder("token", "main", "error"))
                     self.assertTrue(watcher._start_error_price_reminder("token", "main", "error"))
                 send_alert.assert_called_once()
+
+
+    def test_relay_keeps_source_text_link_and_marker_at_end_without_inventing_error_phrase(self):
+        post = ChannelPost(
+            post_id=321,
+            text="Tai nghe UGREEN giảm 75%",
+            channel_username="gocsandeal",
+            channel_label="Góc Săn Deal",
+        )
+        with patch("telegram_channel_watcher.send_message") as send:
+            self.assertTrue(TelegramChannelWatcher._relay_post(
+                post, "token", "main", kind="error", error_chat_id="error"
+            ))
+        message = send.call_args.args[2]
+        self.assertTrue(message.startswith("Tai nghe UGREEN giảm 75%"))
+        self.assertIn("https://t.me/gocsandeal/321", message)
+        self.assertTrue(message.rstrip().endswith("💥"))
+        self.assertNotIn("LỖI GIÁ", message)
+        self.assertEqual(send.call_args.args[1], "error")
+
+    def test_relay_bolds_only_phrase_that_exists_in_original_post(self):
+        post = ChannelPost(
+            post_id=322,
+            text="🚨 LỖI GIÁ! Tai nghe UGREEN",
+            channel_username="gocsandeal",
+            channel_label="Góc Săn Deal",
+        )
+        with patch("telegram_channel_watcher.send_message") as send:
+            TelegramChannelWatcher._relay_post(
+                post, "token", "main", kind="error", error_chat_id="error"
+            )
+        message = send.call_args.args[2]
+        self.assertIn("<b>LỖI GIÁ</b>", message)
+        self.assertTrue(message.rstrip().endswith("💥"))
+
+    def test_error_group_send_failure_falls_back_to_normal_group(self):
+        post = ChannelPost(
+            post_id=323,
+            text="Tai nghe UGREEN giảm 75%",
+            channel_username="gocsandeal",
+            channel_label="Góc Săn Deal",
+        )
+        with patch(
+            "telegram_channel_watcher.send_message",
+            side_effect=[RuntimeError("error group unavailable"), {"ok": True}],
+        ) as send:
+            self.assertTrue(TelegramChannelWatcher._relay_post(
+                post, "token", "main", kind="error", error_chat_id="error"
+            ))
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_args_list[0].args[1], "error")
+        self.assertEqual(send.call_args_list[1].args[1], "main")
 
     def test_discount_percentage_alone_never_triggers_literal_phrase_gate(self):
         self.assertFalse(TelegramChannelWatcher._literal_loi_gia("Tai nghe giảm 90%"))
