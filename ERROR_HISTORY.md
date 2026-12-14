@@ -1,12 +1,13 @@
 # CyanDeal Scanner — Error History
 
-## 2026-12-14 — Error-price reminder formatting and manual test coverage
-
-- **Status:** Investigating / test tooling added; production reminder behavior not changed.
-- **Baseline:** Build #468 (baseline/build-468, commit e6a4a0e14392e4397d98280f8b53ee2de2d86ce4).
-- **Symptom:** A real Telegram screenshot showed the older generic reminder text. The user also reported that the expected bold emphasis was not visible.
-- **Verified source finding:** Build #468's reminder helper still used the older Markdown-style message. The rich relay code had an HTML bold conversion path, but a screenshot alone did not prove the Telegram API rendered it correctly.
-- **User-approved new contract:** Five total error-price pushes at offsets 0, 60, 120, 180, and 240 seconds; same-deal repeats are suppressed for five minutes; a distinct new deal is not delayed. Reminder text is the repeated LỖI GIÁ line and fifteen 💥 symbols.
-- **Test tooling added on isolated branch:** Synthetic classifier fixtures; exact alert text contract; a confirmed manual Telegram test button that sends five clearly labeled test alerts one minute apart. It does not invoke the live watcher or mutate watcher state.
-- **Not yet verified:** Actual Telegram rendering on the user's device; Windows EXE runtime; CI result for this branch; production scheduler and duplicate suppression implementation.
-- **Prevention:** Keep synthetic test sends clearly labeled; require user confirmation; test HTML parse mode; never promote the branch or replace the Build #468 EXE without explicit user approval.
+## 2026-12-14 — Deal routing, final markers, and explicit error-price alert gate
+- **Status:** Implemented on isolated test branch; awaiting CI and manual Telegram/Windows validation.
+- **Protected baseline:** Build #468, branch `baseline/build-468`, commit `e6a4a0e14392e4397d98280f8b53ee2de2d86ce4`. Do not modify, overwrite, merge into, or replace this baseline without the user's explicit approval.
+- **User-approved deal filters:** 35% to below 50% routes to normal deals; 50% or higher routes to error-price group; explicit savings of at least 500,000 VND routes to normal deals unless the >=50% rule takes priority. Existing other explicit error signals remain error-group classification only where already supported.
+- **User-approved display:** product image first when present; original source-post text next, preserving its wording; link to the exact original Telegram post; source attribution; final marker at the bottom. Never prepend or inject a new “LỖI GIÁ” label into the original deal.
+- **Final markers:** voucher-only post = 🎁; product normal = 🍀; product error group = 💥; product + voucher = 🍀🎁 or 💥🎁. No 🎁 unless the source actually contains a voucher/coupon/code cue.
+- **Explicit phrase gate:** Only a non-negated “lỗi giá” phrase in the original source text can start the separate warning chain. Discount percentage, popularity, or other error-group classification alone must not start it. The first phrase-bearing post starts a quiet-minute gate; a later phrase-bearing post after at least 60 seconds starts the alert.
+- **Separate warning body:** exact HTML bold line `LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ`, followed by three lines of five 💥 icons. The chain is five messages at offsets 0, 12, 24, 36, and 48 seconds, in the error group with fallback to the normal group if sending fails. Telegram 429 retry_after is parsed and the reminder is deferred instead of rapidly retried.
+- **Manual test:** the GUI test button sends the exact production alert body five times inside one minute; the normal sample-deal button uses the production deal renderer.
+- **Regression coverage added:** threshold matrix; icon combinations; exact alert text; first-post quiet gate and second post after 60 seconds; percentage-only and question-form text must not trigger the special chain.
+- **Not yet verified:** GitHub Actions results, actual Telegram HTML rendering on user's device, Windows EXE runtime, and live delivery fallback behavior. No production baseline or installed EXE has been replaced.
