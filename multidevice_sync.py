@@ -934,15 +934,27 @@ def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
 
     reminder = source.get("error_price_reminder")
     if isinstance(reminder, dict):
-        result["error_price_reminder"] = {
+        projected_reminder = {
             "started_at": float(reminder.get("started_at", 0) or 0),
             "cooldown_until": float(reminder.get("cooldown_until", 0) or 0),
-            "next_alerts": [
-                float(value) for value in reminder.get("next_alerts", [])
-                if isinstance(value, (int, float))
-            ][:3],
-            "next_index": max(0, min(3, int(reminder.get("next_index", 0) or 0))),
         }
+        # Build #468 watcher stores pending reminder times as "next_due".
+        # Keep that exact field so a second device can resume the same sequence.
+        for schedule_key in ("next_due", "next_alerts"):
+            schedule = reminder.get(schedule_key)
+            if isinstance(schedule, list):
+                projected_reminder[schedule_key] = [
+                    float(value) for value in schedule
+                    if isinstance(value, (int, float))
+                ][:5]
+        schedule_length = max(
+            (len(projected_reminder.get(key, [])) for key in ("next_due", "next_alerts")),
+            default=0,
+        )
+        projected_reminder["next_index"] = max(
+            0, min(schedule_length, int(reminder.get("next_index", 0) or 0))
+        )
+        result["error_price_reminder"] = projected_reminder
 
     expanded = source.get("expanded_notifications", {})
     if isinstance(expanded, dict):
@@ -1030,6 +1042,14 @@ def merge_checkpoint_states(
         reminder["cooldown_until"] = max(
             float(item.get("cooldown_until", 0) or 0) for item in same_sequence
         )
+        # Keep the longest known schedule when two devices have the same sequence.
+        for schedule_key in ("next_due", "next_alerts"):
+            schedules = [
+                item.get(schedule_key) for item in same_sequence
+                if isinstance(item.get(schedule_key), list)
+            ]
+            if schedules:
+                reminder[schedule_key] = max(schedules, key=len)
         merged["error_price_reminder"] = reminder
 
     expanded = dict(remote.get("expanded_notifications", {}))
