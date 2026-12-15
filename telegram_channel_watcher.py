@@ -407,13 +407,15 @@ def _contains_voucher_marker(text: str) -> bool:
 
 
 def deal_marker(text: str, kind: str, links: list[str] | None = None, has_product_image: bool = False) -> str:
-    """Choose final-line icon(s): voucher-only 🎁, product 🍀/💥, product+voucher combined."""
+    """Choose final-line icon(s): voucher-only 🎁, ordinary deal 🍀, error deal 💥."""
     has_product = has_product_image or classify_product(text) != "Khác" or any(
         _is_product_url(link) for link in (links or [])
     )
     has_voucher = _contains_voucher_marker(text)
-    if not has_product:
-        return "🎁" if has_voucher else ""
+    if not has_product and has_voucher:
+        return "🎁"
+    # Text-only deal posts may not name a recognizable product. Keep a visible
+    # deal/error marker rather than silently dropping the marker altogether.
     return ("💥" if kind == "error" else "🍀") + ("🎁" if has_voucher else "")
 
 
