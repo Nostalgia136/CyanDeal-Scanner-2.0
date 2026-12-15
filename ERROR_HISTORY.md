@@ -25,7 +25,7 @@
 - **Text-only marker correction:** Ordinary text-only deal posts retain 🍀; error-group posts retain 💥; voucher-only posts use 🎁.
 - **Regression updates:** Updated legacy expectations to the approved 60-second quiet gate, single final marker, one-destination reminder chain, and new exact alert content.
 - **Additional regression coverage:** Added reminder recovery after watcher restart and Telegram 429 `retry_after` scheduling.
-- **Verified workflow:** Run #503, commit `cb22c52cf40d428cda302fbd6cc1dec120788b75`, completed successfully. 143 unit tests passed; Python compilation passed; Windows EXE build and existence verification passed; artifact upload passed.
+- **Verified workflow:** Run #507, commit `cb22c52cf40d428cda302fbd6cc1dec120788b75`, completed successfully. 143 unit tests passed; Python compilation passed; Windows EXE build and existence verification passed; artifact upload passed.
 - **Windows artifact:** `CyanDealScanner-Windows-x64`, artifact ID `16879113958`, 12,209,160-byte ZIP; available until 2026-12-29. [Download artifact](https://github.com/Nostalgia136/CyanDeal-Scanner-2.0/actions/runs/49540177374/artifacts/16879113958).
 - **Still pending:** Live Telegram delivery and interactive use on the user's Windows machine. The build is a test candidate, not yet approved as a replacement for the installed Build #468.
 - **Protected baseline:** Build #468 remains untouched. PR #21 remains Draft and unmerged.
