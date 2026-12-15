@@ -638,6 +638,24 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertNotIn("unrelated_secret", projected)
         self.assertNotIn("diagnostics", projected["channels"]["alpha"])
 
+    def test_build468_error_reminder_next_due_survives_checkpoint_projection(self):
+        source = {
+            "error_price_reminder": {
+                "started_at": 100,
+                "cooldown_until": 1000,
+                "next_due": [400, 700],
+                "next_index": 1,
+            }
+        }
+        projected = export_checkpoint_state(source)
+        reminder = projected["error_price_reminder"]
+        self.assertEqual(reminder["next_due"], [400.0, 700.0])
+        self.assertEqual(reminder["next_index"], 1)
+
+        merged = merge_checkpoint_states(source, {})
+        self.assertEqual(merged["error_price_reminder"]["next_due"], [400.0, 700.0])
+        self.assertEqual(merged["error_price_reminder"]["next_index"], 1)
+
     def test_checkpoint_synchronizer_publishes_with_etag_and_merges_remote(self):
         store = {
             "users/uid/scanner/checkpoint": {
