@@ -384,8 +384,8 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 1)
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
-            send_text.assert_called_once()
             # The first literal phrase starts the 60-second quiet gate; it does not alert yet.
+            send_text.assert_not_called()
             send_text.assert_not_called()
             self.assertIn("Lỗi giá", send_image.call_args.args[3])
             self.assertIn("literal_error_gate_started_at", watcher._load_state())
