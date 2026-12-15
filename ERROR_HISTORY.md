@@ -1,0 +1,31 @@
+# CyanDeal Scanner — Error History
+
+## 2026-12-14 — Deal routing, final markers, and explicit error-price alert gate
+- **Status:** Implemented on isolated test branch; awaiting CI and manual Telegram/Windows validation.
+- **Protected baseline:** Build #468, branch `baseline/build-468`, commit `e6a4a0e14392e4397d98280f8b53ee2de2d86ce4`. Do not modify, overwrite, merge into, or replace this baseline without the user's explicit approval.
+- **User-approved deal filters:** 35% to below 50% routes to normal deals; 50% or higher routes to error-price group; explicit savings of at least 500,000 VND routes to normal deals unless the >=50% rule takes priority. Existing other explicit error signals remain error-group classification only where already supported.
+- **User-approved display:** product image first when present; original source-post text next, preserving its wording; link to the exact original Telegram post; source attribution; final marker at the bottom. Never prepend or inject a new “LỖI GIÁ” label into the original deal.
+- **Final markers:** voucher-only post = 🎁; product normal = 🍀; product error group = 💥; product + voucher = 🍀🎁 or 💥🎁. No 🎁 unless the source actually contains a voucher/coupon/code cue.
+- **Explicit phrase gate:** Only a non-negated “lỗi giá” phrase in the original source text can start the separate warning chain. Discount percentage, popularity, or other error-group classification alone must not start it. The first phrase-bearing post starts a quiet-minute gate; a later phrase-bearing post after at least 60 seconds starts the alert.
+- **Independent reminder timer:** the 12-second repeat schedule runs on a dedicated daemon worker, not the 30-second channel-poll loop; pending state is resumed after app restart.
+- **Separate warning body:** exact HTML bold line `LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ`, followed by three lines of five 💥 icons. The chain is five messages at offsets 0, 12, 24, 36, and 48 seconds, in the error group with fallback to the normal group if sending fails. Telegram 429 retry_after is parsed and the reminder is deferred instead of rapidly retried.
+- **Manual test:** the GUI test button sends the exact production alert body five times inside one minute; the normal sample-deal button uses the production deal renderer. These tests send to the configured Telegram destination and must be clearly confirmed before use.
+- **Regression coverage added:** threshold matrix; icon combinations; exact alert text; first-post quiet gate and second post after 60 seconds; percentage-only and question-form text must not trigger the special chain.
+- **Not yet verified:** GitHub Actions results, actual Telegram HTML rendering on user's device, Windows EXE runtime, and live delivery fallback behavior. No production baseline or installed EXE has been replaced.
+
+## 2026-12-15 — Documentation formatting correction
+- **Status:** Fixed on isolated feature branch.
+- **Issue:** The independent-reminder and warning-body entries were accidentally joined by a literal `\\n` sequence, making the history difficult to read.
+- **Correction:** Restored a proper Markdown line break and made explicit that the manual test buttons send to the configured Telegram destination.
+- **Prevention:** Check rendered Markdown and review the complete history file after each update.
+
+## 2026-12-15 — CI trigger repair, classifier restoration, and verified Windows artifact
+- **CI trigger repair:** Added `integration/cyandeal-build468-next` to pull-request triggers and removed the feature branch from push triggers to avoid duplicate builds. The feature PR now runs one Windows workflow per PR update.
+- **Classifier restoration:** Restored `error_price_signal()` so Build #468's explicit keyword and high-intensity error signals remain active before the new 35% / 50% / 500,000 VND classification rules.
+- **Text-only marker correction:** Ordinary text-only deal posts retain 🍀; error-group posts retain 💥; voucher-only posts use 🎁.
+- **Regression updates:** Updated legacy expectations to the approved 60-second quiet gate, single final marker, one-destination reminder chain, and new exact alert content.
+- **Additional regression coverage:** Added reminder recovery after watcher restart and Telegram 429 `retry_after` scheduling.
+- **Verified workflow:** Run #507, commit `cb22c52cf40d428cda302fbd6cc1dec120788b75`, completed successfully. 143 unit tests passed; Python compilation passed; Windows EXE build and existence verification passed; artifact upload passed.
+- **Windows artifact:** `CyanDealScanner-Windows-x64`, artifact ID `16879113958`, 12,209,160-byte ZIP; available until 2026-12-29. [Download artifact](https://github.com/Nostalgia136/CyanDeal-Scanner-2.0/actions/runs/49540177374/artifacts/16879113958).
+- **Still pending:** Live Telegram delivery and interactive use on the user's Windows machine. The build is a test candidate, not yet approved as a replacement for the installed Build #468.
+- **Protected baseline:** Build #468 remains untouched. PR #21 remains Draft and unmerged.

@@ -182,7 +182,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertTrue(result)
         send_image.assert_called_once()
         caption = send_image.call_args.args[3]
-        self.assertIn("💥💥💥💥💥", caption)
+        self.assertTrue(caption.rstrip().endswith("💥"))
         self.assertIn("<b>Lỗi giá</b>", caption)
         self.assertIn("<b>Lỗi giá</b> tai nghe Bluetooth", caption)
         self.assertIn("https://t.me/cuongtruewireless/51047", caption)
@@ -384,9 +384,11 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertEqual(result["sent"], 1)
             self.assertEqual(result["last_seen_id"], 51046)
             send_image.assert_called_once()
-            send_text.assert_called_once()
-            self.assertIn("ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!", send_text.call_args.args[2])
+            # The first literal phrase starts the 60-second quiet gate; it does not alert yet.
+            send_text.assert_not_called()
+            send_text.assert_not_called()
             self.assertIn("Lỗi giá", send_image.call_args.args[3])
+            self.assertIn("literal_error_gate_started_at", watcher._load_state())
     def test_failed_delivery_does_not_advance_past_failed_post(self):
         with tempfile.TemporaryDirectory() as folder:
             state_path = Path(folder) / "state.json"
@@ -647,11 +649,12 @@ class TelegramChannelWatcherTests(unittest.TestCase):
                 result = watcher.poll("token", "main-chat", "error-chat")
             self.assertEqual(result["sent"], 2)
             deal_messages = [(chat, message) for chat, message in sent if "Anker Soundcore Q20i - " in message]
-            reminder_messages = [(chat, message) for chat, message in sent if "ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!" in message]
+            reminder_messages = [(chat, message) for chat, message in sent if "LỖI GIÁ, LỖI GIÁ" in message]
             self.assertEqual(len(deal_messages), 1)
             self.assertEqual(deal_messages[0][0], "error-chat")
-            self.assertEqual(len(reminder_messages), 2)
-            self.assertEqual({chat for chat, _ in reminder_messages}, {"main-chat", "error-chat"})
+            # Only one literal phrase appeared, so it starts (but does not pass) the quiet gate.
+            self.assertEqual(reminder_messages, [])
+            self.assertIn("literal_error_gate_started_at", watcher._load_state())
 
     def test_multi_channel_poll_relays_new_deal_with_source_and_product_link(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -683,25 +686,79 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             self.assertIn("https://t.me/congdongchoisacvn/201", send_text.call_args.args[2])
 
 
-    def test_literal_error_price_reminder_runs_three_times_with_fifteen_minute_cooldown(self):
-        import tempfile
+    def test_literal_error_price_gate_waits_sixty_seconds_then_sends_five_alerts(self):
+        from telegram_channel_watcher import ERROR_PRICE_ALERT_TEXT
         with tempfile.TemporaryDirectory() as folder:
             watcher = TelegramChannelWatcher(Path(folder) / "state.json")
-            with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send:
-                with patch("telegram_channel_watcher.time.time", return_value=1000):
-                    self.assertTrue(watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
-                self.assertEqual(send.call_count, 2)
-                self.assertIn("**CyanDeal Scanner**", send.call_args_list[0].args[2])
-                self.assertIn("💥💥💥💥💥", send.call_args_list[0].args[2])
-                with patch("telegram_channel_watcher.time.time", return_value=1301):
-                    self.assertEqual(watcher._send_due_error_price_reminders("token", "main-chat", "error-chat"), 1)
-                self.assertEqual(send.call_count, 4)
-                with patch("telegram_channel_watcher.time.time", return_value=1601):
-                    self.assertEqual(watcher._send_due_error_price_reminders("token", "main-chat", "error-chat"), 1)
-                self.assertEqual(send.call_count, 6)
-                with patch("telegram_channel_watcher.time.time", return_value=1700):
+            with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as send, \
+                 patch.object(watcher, "_ensure_error_price_reminder_worker"):
+                with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1030, 1061]):
                     self.assertFalse(watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
-                self.assertEqual(send.call_count, 6)
+                    self.assertFalse(watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
+                    self.assertTrue(watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
+                self.assertEqual(send.call_count, 1)
+                self.assertEqual(send.call_args.args[1], "error-chat")
+                self.assertEqual(send.call_args.args[2], ERROR_PRICE_ALERT_TEXT)
+                self.assertEqual(send.call_args.kwargs.get("parse_mode"), "HTML")
+                for due_at in (1073, 1085, 1097, 1109):
+                    with patch("telegram_channel_watcher.time.time", return_value=due_at):
+                        self.assertEqual(
+                            watcher._send_due_error_price_reminders("token", "main-chat", "error-chat"),
+                            1,
+                        )
+                self.assertEqual(send.call_count, 5)
+                self.assertTrue(all(call.args[1] == "error-chat" for call in send.call_args_list))
+                self.assertNotIn("error_price_reminder", watcher._load_state())
+
+    def test_error_price_reminder_resumes_after_watcher_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state_path = Path(folder) / "state.json"
+            first_watcher = TelegramChannelWatcher(state_path)
+            with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as first_send, \
+                 patch.object(first_watcher, "_ensure_error_price_reminder_worker"):
+                with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1061]):
+                    self.assertFalse(first_watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
+                    self.assertTrue(first_watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
+            self.assertEqual(first_send.call_count, 1)
+
+            restarted_watcher = TelegramChannelWatcher(state_path)
+            with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as resumed_send, \
+                 patch("telegram_channel_watcher.time.time", return_value=1073):
+                self.assertEqual(
+                    restarted_watcher._send_due_error_price_reminders(
+                        "token", "main-chat", "error-chat"
+                    ),
+                    1,
+                )
+            self.assertEqual(resumed_send.call_args.args[1], "error-chat")
+            self.assertEqual(
+                restarted_watcher._load_state()["error_price_reminder"]["next_index"],
+                2,
+            )
+
+    def test_error_price_reminder_respects_telegram_retry_after(self):
+        with tempfile.TemporaryDirectory() as folder:
+            watcher = TelegramChannelWatcher(Path(folder) / "state.json")
+            rate_limited = RuntimeError('{"parameters":{"retry_after":45}}')
+            with patch("telegram_channel_watcher.send_message", side_effect=[rate_limited, rate_limited]) as send, \
+                 patch.object(watcher, "_ensure_error_price_reminder_worker"):
+                with patch("telegram_channel_watcher.time.time", side_effect=[1000, 1061]):
+                    self.assertFalse(watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
+                    self.assertFalse(watcher._start_error_price_reminder("token", "main-chat", "error-chat"))
+            self.assertEqual(send.call_count, 2)
+            reminder = watcher._load_state()["error_price_reminder"]
+            self.assertEqual(reminder["next_index"], 0)
+            self.assertEqual(reminder["next_due"][0], 1106)
+
+            with patch("telegram_channel_watcher.send_message", return_value={"ok": True}) as retry_send, \
+                 patch("telegram_channel_watcher.time.time", return_value=1106):
+                self.assertEqual(
+                    watcher._send_due_error_price_reminders(
+                        "token", "main-chat", "error-chat"
+                    ),
+                    1,
+                )
+            self.assertEqual(retry_send.call_args.args[1], "error-chat")
 
     def test_error_price_posts_go_to_separate_chat_and_normal_deals_stay_main(self):
         error_post = ChannelPost(
@@ -726,7 +783,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         error_message = send_text.call_args_list[0].args[2]
         error_lines = error_message.splitlines()
         self.assertIn("<b>Lỗi giá</b>", error_message)
-        self.assertTrue(error_message.rstrip().endswith("💥💥💥💥💥"))
+        self.assertTrue(error_message.rstrip().endswith("💥"))
         self.assertIn("tai nghe 99.000đ", error_message)
         self.assertEqual(send_text.call_args_list[1].args[1], "main-chat")
         self.assertIn(deal_post.text, send_text.call_args_list[1].args[2])

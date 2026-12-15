@@ -298,7 +298,7 @@ DEAL_CUE_PATTERN = re.compile(
 
 
 PERCENT_PATTERN = re.compile(r"(?<![\w.])(\d{1,3}(?:[.,]\d+)?)\s*(?:%|phan\s+tram\b|pct\b)")
-DISCOUNT_CUE_PATTERN = re.compile(r"\b(?:giam|toi\s+da|den|up\s+to|max(?:imum)?)\b")
+DISCOUNT_CUE_PATTERN = re.compile(r"\b(?:giam|toi\s+da|den|tiet\s+kiem|tiet\s+duoc|save|up\s+to|max(?:imum)?)\b")
 DISCOUNT_VALUE_PATTERN = re.compile(
     r"(?<![\w.])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*"
     r"(k|nghin|ngan|tr|trieu|million|d|đ|dong)\b"
@@ -366,7 +366,7 @@ def discount_amount_vnd(text: str) -> int | None:
 
 
 def voucher_alert_kind(text: str) -> str | None:
-    """Route genuine discount percentages only; redemption/use percentages are ignored."""
+    """Classify deals: >=50% is error group; >=35% or >=500k savings is normal group."""
     percent = voucher_discount_percent(text)
     if percent is not None and percent >= 50:
         return "error"
@@ -376,7 +376,7 @@ def voucher_alert_kind(text: str) -> str | None:
 
 
 def error_price_signal(text: str) -> tuple[str, tuple[str, ...]]:
-    """Return classification and evidence, preferring explicit/high-intensity signals."""
+    """Preserve Build #468's explicit and high-intensity signals, then apply new deal thresholds."""
     explicit = matching_keywords(text)
     if explicit:
         return "error", explicit
@@ -387,6 +387,36 @@ def error_price_signal(text: str) -> tuple[str, tuple[str, ...]]:
     if voucher_kind:
         return voucher_kind, ()
     return "none", ()
+
+
+ERROR_PRICE_ALERT_OFFSETS_SECONDS = (0, 12, 24, 36, 48)
+ERROR_PRICE_ALERT_TEXT = (
+    "<b>LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ</b>\n"
+    "💥💥💥💥💥\n"
+    "💥💥💥💥💥\n"
+    "💥💥💥💥💥"
+)
+
+
+def _contains_voucher_marker(text: str) -> bool:
+    normalized = _plain_text(text)
+    return bool(re.search(
+        r"\b(?:voucher|coupon|freeship|free\s*ship|ma\s*(?:giam|sale|freeship|ship)|code\s*giam|ma\s*uu\s*dai)\b",
+        normalized,
+    ))
+
+
+def deal_marker(text: str, kind: str, links: list[str] | None = None, has_product_image: bool = False) -> str:
+    """Choose final-line icon(s): voucher-only 🎁, ordinary deal 🍀, error deal 💥."""
+    has_product = has_product_image or classify_product(text) != "Khác" or any(
+        _is_product_url(link) for link in (links or [])
+    )
+    has_voucher = _contains_voucher_marker(text)
+    if not has_product and has_voucher:
+        return "🎁"
+    # Text-only deal posts may not name a recognizable product. Keep a visible
+    # deal/error marker rather than silently dropping the marker altogether.
+    return ("💥" if kind == "error" else "🍀") + ("🎁" if has_voucher else "")
 
 
 def voucher_filter_self_test() -> list[dict]:
@@ -524,6 +554,8 @@ class TelegramChannelWatcher:
         # Cross-channel duplicate detection and state persistence must be one
         # atomic operation while channel fetches run concurrently.
         self._delivery_lock = threading.RLock()
+        self._reminder_worker_guard = threading.Lock()
+        self._reminder_worker_active = False
 
     def set_channels(self, channels):
         """Atomically replace active channels; the next poll uses this list."""
@@ -1059,35 +1091,74 @@ class TelegramChannelWatcher:
         self._write_state(state)
 
     @staticmethod
+    @staticmethod
     def _literal_loi_gia(text: str) -> bool:
-        return bool(re.search(r"lỗi\s+giá", str(text or ""), flags=re.IGNORECASE))
+        return "lỗi giá" in matching_keywords(text)
 
     @staticmethod
     def _error_price_reminder_text() -> str:
-        return ("**CyanDeal Scanner**\n💥💥💥💥💥\n"
-                "**ĐANG CÓ DEAL LỖI GIÁ KÌA ANH!**\nMở Telegram kiểm tra ngay nhé.")
+        return ERROR_PRICE_ALERT_TEXT
+
+    @staticmethod
+    def _telegram_retry_after(exc: Exception) -> int | None:
+        match = re.search(r'"retry_after"\s*:\s*(\d+)', str(exc))
+        return max(1, int(match.group(1))) if match else None
 
     def _send_error_price_signal(self, token, main_chat_id, error_chat_id):
-        destinations = []
-        for chat in (str(main_chat_id or "").strip(), str(error_chat_id or "").strip()):
-            if chat and chat not in destinations:
-                destinations.append(chat)
-        for destination in destinations:
-            send_message(token, destination, self._error_price_reminder_text(), parse_mode="Markdown")
+        main_destination = str(main_chat_id or "").strip()
+        error_destination = str(error_chat_id or "").strip()
+        destination = error_destination or main_destination
+        if not destination:
+            raise ValueError("Chưa cấu hình nhóm nhận cảnh báo lỗi giá.")
+        try:
+            return send_message(
+                token, destination, self._error_price_reminder_text(), parse_mode="HTML"
+            )
+        except Exception:
+            if not error_destination or error_destination == main_destination:
+                raise
+            return send_message(
+                token, main_destination, self._error_price_reminder_text(), parse_mode="HTML"
+            )
 
     def _start_error_price_reminder(self, token, main_chat_id, error_chat_id):
+        """A phrase-bearing source post after a quiet minute starts a 60-second alert chain."""
         now = time.time()
         with self._delivery_lock:
             state = self._load_state()
-            reminder = state.get("error_price_reminder", {})
-            if isinstance(reminder, dict) and now < float(reminder.get("cooldown_until", 0) or 0):
+            gate_started_at = float(state.get("literal_error_gate_started_at", 0) or 0)
+            # The first phrase-bearing deal starts a fixed 60-second gate.
+            # Other phrase-bearing deals during that minute do not reset the timer.
+            if not gate_started_at:
+                state["literal_error_gate_started_at"] = now
+                self._write_state(state)
                 return False
-            self._send_error_price_signal(token, main_chat_id, error_chat_id)
-            state["error_price_reminder"] = {
-                "started_at": now, "cooldown_until": now + 900,
-                "next_due": [now + 300, now + 600], "next_index": 0,
+            if now - gate_started_at < 60:
+                return False
+            state["literal_error_gate_started_at"] = now
+
+            reminder = {
+                "started_at": now,
+                "destination": str(error_chat_id or "").strip() or str(main_chat_id or "").strip(),
+                "next_due": [now + offset for offset in ERROR_PRICE_ALERT_OFFSETS_SECONDS],
+                "next_index": 0,
             }
+            state["error_price_reminder"] = reminder
             self._write_state(state)
+            try:
+                self._send_error_price_signal(token, main_chat_id, error_chat_id)
+            except Exception as exc:
+                retry_after = self._telegram_retry_after(exc)
+                reminder["next_due"][0] = now + (retry_after or 30)
+                reminder["last_error"] = str(exc)[:500]
+                state["error_price_reminder"] = reminder
+                self._write_state(state)
+                self._ensure_error_price_reminder_worker(token, main_chat_id, error_chat_id)
+                return False
+            reminder["next_index"] = 1
+            state["error_price_reminder"] = reminder
+            self._write_state(state)
+            self._ensure_error_price_reminder_worker(token, main_chat_id, error_chat_id)
             return True
 
     def _send_due_error_price_reminders(self, token, main_chat_id, error_chat_id):
@@ -1099,16 +1170,72 @@ class TelegramChannelWatcher:
                 return 0
             due = reminder.get("next_due", [])
             index = int(reminder.get("next_index", 0) or 0)
-            sent = 0
-            while index < len(due) and now >= float(due[index]):
+            if index >= len(due) or now < float(due[index]):
+                return 0
+            try:
                 self._send_error_price_signal(token, main_chat_id, error_chat_id)
-                index += 1
-                sent += 1
-            if sent:
-                reminder["next_index"] = index
+            except Exception as exc:
+                retry_after = self._telegram_retry_after(exc)
+                due[index] = now + (retry_after or 30)
+                reminder["next_due"] = due
+                reminder["last_error"] = str(exc)[:500]
                 state["error_price_reminder"] = reminder
                 self._write_state(state)
-            return sent
+                return 0
+            index += 1
+            reminder["next_index"] = index
+            if index < len(due):
+                due[index] = max(float(due[index]), time.time() + 12)
+                reminder["next_due"] = due
+                state["error_price_reminder"] = reminder
+            else:
+                state.pop("error_price_reminder", None)
+            self._write_state(state)
+            return 1
+
+    def _ensure_error_price_reminder_worker(self, token, main_chat_id, error_chat_id):
+        """Run reminder deadlines independently of the slower channel-poll interval."""
+        with self._reminder_worker_guard:
+            if self._reminder_worker_active:
+                return
+            state = self._load_state()
+            reminder = state.get("error_price_reminder", {})
+            if not isinstance(reminder, dict) or not reminder.get("next_due"):
+                return
+            index = int(reminder.get("next_index", 0) or 0)
+            if index >= len(reminder["next_due"]):
+                return
+            self._reminder_worker_active = True
+            threading.Thread(
+                target=self._run_error_price_reminder_worker,
+                args=(token, main_chat_id, error_chat_id),
+                name="CyanDeal-ErrorPrice-Reminder",
+                daemon=True,
+            ).start()
+
+    def _run_error_price_reminder_worker(self, token, main_chat_id, error_chat_id):
+        try:
+            while True:
+                with self._delivery_lock:
+                    state = self._load_state()
+                    reminder = state.get("error_price_reminder", {})
+                    if not isinstance(reminder, dict):
+                        return
+                    due = reminder.get("next_due", [])
+                    index = int(reminder.get("next_index", 0) or 0)
+                    if index >= len(due):
+                        return
+                    deadline = float(due[index])
+                wait = deadline - time.time()
+                if wait > 0:
+                    time.sleep(min(wait, 1.0))
+                    continue
+                self._send_due_error_price_reminders(token, main_chat_id, error_chat_id)
+        finally:
+            with self._reminder_worker_guard:
+                self._reminder_worker_active = False
+            # If a new chain was created at the worker-exit boundary, pick it up.
+            self._ensure_error_price_reminder_worker(token, main_chat_id, error_chat_id)
 
     @staticmethod
     def _relay_post(
@@ -1120,9 +1247,6 @@ class TelegramChannelWatcher:
         error_chat_id: str | int | None = None,
         diagnostics: dict | None = None,
     ):
-        error_matches = matching_keywords(post.text)
-        hype_matches = hype_error_signals(post.text)
-        voucher_percent = voucher_discount_percent(post.text)
         if kind is None:
             signal, _evidence = error_price_signal(post.text)
             if signal in ("error", "deal"):
@@ -1133,90 +1257,77 @@ class TelegramChannelWatcher:
                 return False
 
         configured_error_chat = str(error_chat_id or "").strip()
-        destination_chat_id = (
-            configured_error_chat
-            if kind == "error" and configured_error_chat
-            else chat_id
-        )
-
-        category = classify_product(post.text)
-        if kind == "error":
-            if error_matches:
-                detail = "🚨 LỖI GIÁ"
-            elif hype_matches:
-                detail = "🚨 LỖI GIÁ"
-            elif post.comment_count is not None and post.comment_count >= 50:
-                detail = "🚨 LỖI GIÁ"
-            elif voucher_percent is not None and voucher_percent >= 50:
-                detail = "🚨 LỖI GIÁ"
-            else:
-                detail = "🚨 LỖI GIÁ"
-        elif voucher_percent is not None and voucher_percent >= 35:
-            detail = "🔥 DEAL"
-        else:
-            detail = "🔥 DEAL"
-
+        main_chat = str(chat_id or "").strip()
+        destination = configured_error_chat if kind == "error" and configured_error_chat else main_chat
         source_label = post.channel_label or post.channel_username
-        original_link = "" if post.channel_label == "KIỂM THỬ NỘI BỘ" else post.url
         original_text = str(post.text or "(Bài đăng không có mô tả văn bản)")
         escaped_text = html.escape(original_text)
-        escaped_text = re.sub(r"lỗi\s+giá", lambda m: f"<b>{m.group(0)}</b>", escaped_text, flags=re.IGNORECASE)
-        message_lines = [escaped_text]
-        if original_link:
-            message_lines.extend(["", f"🔗 Bài gốc: {html.escape(original_link)}"])
-        elif post.channel_label == "KIỂM THỬ NỘI BỘ":
-            message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
-        message_lines.append(f"📣 Nguồn: {html.escape(source_label)} (@{html.escape(post.channel_username)})")
-        marker = (
-            "💥💥💥💥💥" if TelegramChannelWatcher._literal_loi_gia(post.text)
-            else "💥" if kind == "error"
-            else "🎁" if re.search(r"voucher|coupon|mã\s+giảm|ma\s+giam", post.text, re.IGNORECASE)
-            else "🍀"
+        # Bold only the phrase already present in the source post; never insert it.
+        escaped_text = re.sub(
+            r"lỗi\s+giá",
+            lambda match: f"<b>{match.group(0)}</b>",
+            escaped_text,
+            flags=re.IGNORECASE,
         )
-        message_lines.append(marker)
+        message_lines = [escaped_text]
+        if post.channel_label == "KIỂM THỬ NỘI BỘ":
+            message_lines.extend(["", "🧪 Tin giả lập nội bộ — không có bài đăng gốc."])
+        else:
+            message_lines.extend(["", f"🔗 Bài gốc: {html.escape(post.url)}"])
+        message_lines.append(
+            f"📣 Nguồn: {html.escape(source_label)} (@{html.escape(post.channel_username)})"
+        )
+        marker = deal_marker(post.text, kind, post.links, has_product_image=bool(post.photo_url))
+        if marker:
+            message_lines.append(marker)
         full_message = "\n".join(message_lines).strip()
 
-        # Only add the classification heading. Preserve the source text exactly;
-        # never invent a product description or rewrite the deal.
-        # Photo first, classification immediately below. Keep the original text
-        # in the same photo caption whenever Telegram's 1,024-char limit allows.
-        sent_text_messages = 0
-        if post.photo_url:
-            if len(full_message) <= 1024:
-                send_photo(token, destination_chat_id, post.photo_url, full_message, parse_mode="HTML")
+        def deliver(target):
+            if post.photo_url:
+                if len(full_message) <= 1024:
+                    send_photo(token, target, post.photo_url, full_message, parse_mode="HTML")
+                else:
+                    send_photo(token, target, post.photo_url, "", parse_mode="HTML")
+                    remaining = full_message
+                    while remaining:
+                        chunk = remaining[:3900]
+                        if len(remaining) > 3900:
+                            split_at = chunk.rfind("\n")
+                            if split_at < 2000:
+                                split_at = chunk.rfind(" ")
+                            if split_at >= 2000:
+                                chunk = remaining[:split_at]
+                        send_message(token, target, chunk.rstrip(), parse_mode="HTML")
+                        remaining = remaining[len(chunk):].lstrip()
             else:
-                send_photo(token, destination_chat_id, post.photo_url, "", parse_mode="HTML")
                 remaining = full_message
-                while len(remaining) > 3900:
-                    split_at = remaining.rfind("\n", 0, 3900)
-                    if split_at < 2000:
-                        split_at = remaining.rfind(" ", 0, 3900)
-                    if split_at < 2000:
-                        split_at = 3900
-                    send_message(token, destination_chat_id, remaining[:split_at].rstrip(), parse_mode="HTML")
-                    sent_text_messages += 1
-                    remaining = remaining[split_at:].lstrip()
-                if remaining:
-                    send_message(token, destination_chat_id, remaining, parse_mode="HTML")
-                    sent_text_messages += 1
-        else:
-            remaining = full_message
-            while len(remaining) > 3900:
-                split_at = remaining.rfind("\n", 0, 3900)
-                if split_at < 2000:
-                    split_at = remaining.rfind(" ", 0, 3900)
-                if split_at < 2000:
-                    split_at = 3900
-                send_message(token, destination_chat_id, remaining[:split_at].rstrip(), parse_mode="HTML")
-                sent_text_messages += 1
-                remaining = remaining[split_at:].lstrip()
-            if remaining:
-                send_message(token, destination_chat_id, remaining, parse_mode="HTML")
-                sent_text_messages += 1
+                while remaining:
+                    chunk = remaining[:3900]
+                    if len(remaining) > 3900:
+                        split_at = chunk.rfind("\n")
+                        if split_at < 2000:
+                            split_at = chunk.rfind(" ")
+                        if split_at >= 2000:
+                            chunk = remaining[:split_at]
+                    send_message(token, target, chunk.rstrip(), parse_mode="HTML")
+                    remaining = remaining[len(chunk):].lstrip()
+
+        try:
+            deliver(destination)
+        except Exception:
+            # Do not lose an error-price deal when the dedicated group rejects it.
+            if kind != "error" or not configured_error_chat or configured_error_chat == main_chat:
+                raise
+            deliver(main_chat)
+            destination = main_chat
+
         if diagnostics is not None:
-            diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + sent_text_messages
+            diagnostics["messages_sent"] = diagnostics.get("messages_sent", 0) + int(not post.photo_url or len(full_message) > 1024)
             diagnostics["photos_sent"] = diagnostics.get("photos_sent", 0) + int(bool(post.photo_url))
+            if kind == "error" and destination == main_chat and configured_error_chat:
+                diagnostics["error_group_fallbacks"] = diagnostics.get("error_group_fallbacks", 0) + 1
         return True
+
 
     def _poll_channel(
         self,
@@ -1301,8 +1412,6 @@ class TelegramChannelWatcher:
         for post in new_posts:
             match = self._source_match(post, source)
             if match:
-                if match[0] == "error" and self._literal_loi_gia(post.text):
-                    self._start_error_price_reminder(token, chat_id, error_chat_id)
                 matched += 1
                 fingerprint = self._fingerprint(post)
                 kind, _ = match
@@ -1324,6 +1433,8 @@ class TelegramChannelWatcher:
                         self._save_fingerprint(fingerprint)
                         self._save_deal_signature(post, kind)
                         self._save_recent_alert(post, kind)
+                        if self._literal_loi_gia(post.text):
+                            self._start_error_price_reminder(token, chat_id, error_chat_id)
                         fingerprints[fingerprint] = time.time()
                         sent_deals.append({
                             **self._deal_signature(post),
@@ -1354,6 +1465,7 @@ class TelegramChannelWatcher:
         if not token or not chat_id:
             raise ValueError("Cần cấu hình Telegram Bot Token và Chat ID.")
 
+        self._ensure_error_price_reminder_worker(token, chat_id, error_chat_id)
         self._send_due_error_price_reminders(token, chat_id, error_chat_id)
         with self._poll_lock:
             results = []

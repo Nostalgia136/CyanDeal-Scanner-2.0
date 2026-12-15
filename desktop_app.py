@@ -490,6 +490,10 @@ class CyanDealApp:
         ttk.Button(buttons, text="Lưu & gửi tin thử", width=19, command=self.test_telegram).pack(
             side="left", padx=4
         )
+        ttk.Button(
+            buttons, text="Test cảnh báo lỗi giá", width=22,
+            command=self.test_error_price_sequence,
+        ).pack(side="left", padx=4)
         ttk.Label(
             connection,
             text="Thêm bot vào nhóm và cấp quyền gửi tin. Nếu để trống nhóm lỗi giá, "
@@ -1082,48 +1086,129 @@ class CyanDealApp:
                 "Anh có thể nhập kênh khác để tiếp tục."
             )
     def test_telegram(self):
-        """Send a realistic sample deal through the exact production alert renderer."""
+        """Send normal, voucher-only and error-group samples through the production renderer."""
         if not self._save():
             return
         try:
-            sample_post = ChannelPost(
-                post_id=int(time.time()),
-                text=(
-                    "🎧 Tai nghe Bluetooth chụp tai mẫu CyanDeal Demo\n"
-                    "Giá tham khảo: 499.000đ → 274.000đ\n"
-                    "Giảm 45% · Ví dụ minh họa để kiểm tra giao diện, "
-                    "không phải ưu đãi đang diễn ra.\n"
-                    "Thiết kế chụp tai êm, kết nối Bluetooth ổn định, phù hợp nghe nhạc "
-                    "và làm việc hằng ngày. Phần đệm tai mềm giúp đeo lâu thoải mái; "
-                    "micro tích hợp hỗ trợ đàm thoại và học trực tuyến. Đây là nội dung "
-                    "mô phỏng được cố ý viết dài để anh nhìn thấy rõ phần đầu bị rút gọn "
-                    "và phần còn lại xuất hiện khi mở Xem thêm."
-                ),
-                photo_url=(
-                    "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
-                    "?auto=format&fit=crop&w=900&q=85"
-                ),
-                links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
-                channel_username="kiemthunoibo",
-                channel_label="KIỂM THỬ NỘI BỘ",
+            sample_image = (
+                "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
+                "?auto=format&fit=crop&w=900&q=85"
             )
-            sent = self.watcher._relay_post(
-                sample_post,
-                self.token.get().strip(),
-                self.chat.get().strip(),
-                watcher=self.watcher,
-                kind="deal",
-                error_chat_id=self.error_chat.get().strip(),
+            samples = (
+                (
+                    ChannelPost(
+                        post_id=int(time.time()),
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá cũ: 500.000đ\nGiá sale: 275.000đ\nGiảm 45%.",
+                        photo_url=sample_image,
+                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                        channel_username="kiemthunoibo",
+                        channel_label="KIỂM THỬ NỘI BỘ",
+                    ),
+                    "deal",
+                ),
+                (
+                    ChannelPost(
+                        post_id=int(time.time()) + 1,
+                        text="MÃ GIẢM GIÁ TOÀN SÀN\nMã giảm 500.000đ cho đơn đủ điều kiện.\nVí dụ kiểm thử, không phải mã đang hoạt động.",
+                        links=[],
+                        channel_username="kiemthunoibo",
+                        channel_label="KIỂM THỬ NỘI BỘ",
+                    ),
+                    "deal",
+                ),
+                (
+                    ChannelPost(
+                        post_id=int(time.time()) + 2,
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá tham khảo: 1.290.000đ\nGiá sale: 645.000đ\nGiảm 50%.\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
+                        photo_url=sample_image,
+                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                        channel_username="kiemthunoibo",
+                        channel_label="KIỂM THỬ NỘI BỘ",
+                    ),
+                    "error",
+                ),
             )
-            if not sent:
-                raise RuntimeError("CyanDeal không tạo được tin deal mẫu.")
+            sent_count = 0
+            for sample_post, kind in samples:
+                if sent_count:
+                    time.sleep(1.1)  # Respect Telegram's per-chat pacing during the manual demo.
+                sent = self.watcher._relay_post(
+                    sample_post,
+                    self.token.get().strip(),
+                    self.chat.get().strip(),
+                    watcher=self.watcher,
+                    kind=kind,
+                    error_chat_id=self.error_chat.get().strip(),
+                )
+                if not sent:
+                    raise RuntimeError(f"CyanDeal không tạo được mẫu {kind}.")
+                sent_count += 1
             messagebox.showinfo(
-                "Đã gửi deal mẫu",
-                "Đã gửi deal mẫu qua đúng giao diện thông báo thật của CyanDeal.\n"
-                "Ảnh và link trong mẫu chỉ dùng để kiểm tra; link MUA NGAY mở trang tìm kiếm minh họa.",
+                "Đã gửi 3 deal mẫu",
+                "Đã gửi qua đúng bộ hiển thị thật của CyanDeal: deal sản phẩm thường 🍀, "
+                "voucher-only 🎁 và deal lỗi giá 💥. Đây là dữ liệu giả lập; "
+                "mẫu giảm 50% không chứa cụm 'lỗi giá' nên không kích hoạt chuỗi cảnh báo.",
             )
         except Exception as exc:
             messagebox.showerror("Không gửi được deal mẫu", str(exc))
+
+    def test_error_price_sequence(self):
+        """Send the exact production alert text five times inside one minute."""
+        if not self._save():
+            return
+        if not messagebox.askyesno(
+            "Kiểm thử cảnh báo lỗi giá",
+            "CyanDeal sẽ gửi đúng nội dung cảnh báo lỗi giá 5 lần trong 1 phút "
+            "(ngay lập tức, sau 12, 24, 36 và 48 giây). "
+            "Chỉ gửi vào nhóm lỗi giá; nếu chưa cấu hình nhóm này thì dùng nhóm deal thường. "
+            "Không tác động bộ lọc hoặc trạng thái theo dõi. Bắt đầu?",
+        ):
+            return
+
+        token = self.token.get().strip()
+        error_chat = self.error_chat.get().strip()
+        destination = error_chat or self.chat.get().strip()
+        if not destination:
+            messagebox.showwarning("Thiếu Chat ID", "Cần cấu hình nhóm nhận Telegram.")
+            return
+
+        from telegram_channel_watcher import ERROR_PRICE_ALERT_TEXT
+
+        state = {"sent": 0, "after_id": None}
+        offsets = (0, 12_000, 24_000, 36_000, 48_000)
+
+        def send_next():
+            number = state["sent"] + 1
+            target = destination
+            try:
+                try:
+                    send_message(token, target, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
+                except Exception:
+                    main_chat = self.chat.get().strip()
+                    if not error_chat or not main_chat or main_chat == target:
+                        raise
+                    target = main_chat
+                    send_message(token, target, ERROR_PRICE_ALERT_TEXT, parse_mode="HTML")
+                state["sent"] = number
+                self._log(
+                    f"Đã gửi cảnh báo lỗi giá kiểm thử {number}/5 tới nhóm {target}."
+                )
+                if number < len(offsets):
+                    delay = offsets[number] - offsets[number - 1]
+                    state["after_id"] = self.root.after(delay, send_next)
+                else:
+                    messagebox.showinfo(
+                        "Hoàn tất kiểm thử",
+                        "Đã gửi đủ 5 tin cảnh báo đúng nội dung, trong khoảng 1 phút.",
+                    )
+            except Exception as exc:
+                self._log(f"Kiểm thử cảnh báo lỗi giá dừng tại lượt {number}/5: {exc}")
+                messagebox.showerror(
+                    "Kiểm thử bị gián đoạn",
+                    f"Đã gửi {state['sent']}/5 tin trước khi gặp lỗi: {exc}",
+                )
+
+        send_next()
 
     def toggle_scan(self):
         if self.running:
