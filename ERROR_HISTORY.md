@@ -18,3 +18,14 @@
 - **Issue:** The independent-reminder and warning-body entries were accidentally joined by a literal `\\n` sequence, making the history difficult to read.
 - **Correction:** Restored a proper Markdown line break and made explicit that the manual test buttons send to the configured Telegram destination.
 - **Prevention:** Check rendered Markdown and review the complete history file after each update.
+
+## 2026-12-15 — CI trigger repair, classifier restoration, and verified Windows artifact
+- **CI trigger repair:** Added `integration/cyandeal-build468-next` to pull-request triggers and removed the feature branch from push triggers to avoid duplicate builds. The feature PR now runs one Windows workflow per PR update.
+- **Classifier restoration:** Restored `error_price_signal()` so Build #468's explicit keyword and high-intensity error signals remain active before the new 35% / 50% / 500,000 VND classification rules.
+- **Text-only marker correction:** Ordinary text-only deal posts retain 🍀; error-group posts retain 💥; voucher-only posts use 🎁.
+- **Regression updates:** Updated legacy expectations to the approved 60-second quiet gate, single final marker, one-destination reminder chain, and new exact alert content.
+- **Additional regression coverage:** Added reminder recovery after watcher restart and Telegram 429 `retry_after` scheduling.
+- **Verified workflow:** Run #503, commit `cb22c52cf40d428cda302fbd6cc1dec120788b75`, completed successfully. 143 unit tests passed; Python compilation passed; Windows EXE build and existence verification passed; artifact upload passed.
+- **Windows artifact:** `CyanDealScanner-Windows-x64`, artifact ID `16879113958`, 12,209,160-byte ZIP; available until 2026-12-29. [Download artifact](https://github.com/Nostalgia136/CyanDeal-Scanner-2.0/actions/runs/49540177374/artifacts/16879113958).
+- **Still pending:** Live Telegram delivery and interactive use on the user's Windows machine. The build is a test candidate, not yet approved as a replacement for the installed Build #468.
+- **Protected baseline:** Build #468 remains untouched. PR #21 remains Draft and unmerged.
