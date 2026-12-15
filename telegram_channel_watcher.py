@@ -375,6 +375,20 @@ def voucher_alert_kind(text: str) -> str | None:
     return None
 
 
+def error_price_signal(text: str) -> tuple[str, tuple[str, ...]]:
+    """Preserve Build #468's explicit and high-intensity signals, then apply new deal thresholds."""
+    explicit = matching_keywords(text)
+    if explicit:
+        return "error", explicit
+    hype = hype_error_signals(text)
+    if hype:
+        return "error", hype
+    voucher_kind = voucher_alert_kind(text)
+    if voucher_kind:
+        return voucher_kind, ()
+    return "none", ()
+
+
 ERROR_PRICE_ALERT_OFFSETS_SECONDS = (0, 12, 24, 36, 48)
 ERROR_PRICE_ALERT_TEXT = (
     "<b>LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ, LỖI GIÁ</b>\n"
