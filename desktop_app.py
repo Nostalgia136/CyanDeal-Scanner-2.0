@@ -1326,7 +1326,13 @@ class CyanDealApp:
         if self.check_running:
             return
         self.check_running = True
-        self.check_button.configure(state="disabled")
+        # Keep the progress state readable: gray background with white text.
+        # Tk's disabled state uses disabledforeground, so set it explicitly too.
+        self.check_button.configure(
+            state="disabled", bg="#9ca3af", fg="#ffffff",
+            activebackground="#9ca3af", activeforeground="#ffffff",
+            disabledforeground="#ffffff",
+        )
         self.status.set(f"Đang kiểm tra {len(self._enabled_sources())} kênh đang bật; không gửi tin và không đổi mốc bài đã đọc.")
 
         def worker():
@@ -1343,7 +1349,12 @@ class CyanDealApp:
 
     def _finish_check(self):
         self.check_running = False
-        self.check_button.configure(state="normal")
+        # Restore the normal blue button after the check has fully finished.
+        self.check_button.configure(
+            state="normal", bg="#2563eb", fg="#ffffff",
+            activebackground="#1d4ed8", activeforeground="#ffffff",
+            disabledforeground="#ffffff",
+        )
 
     def _on_close(self):
         if self.running:
