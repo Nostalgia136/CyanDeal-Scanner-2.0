@@ -357,7 +357,7 @@ class CyanDealApp:
             action_row, text="Khởi động", command=self.toggle_scan,
             font=("Segoe UI", 14, "bold"), fg="white", bg="#dc4c4c",
             activeforeground="white", activebackground="#c83d3d",
-            relief="raised", overrelief="raised", active="!disabled",
+            relief="raised", overrelief="raised",
             highlightthickness=0, bd=0, width=13, height=1,
             padx=12, pady=6, cursor="hand2",
         )
