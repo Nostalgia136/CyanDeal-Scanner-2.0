@@ -227,6 +227,13 @@ class CyanDealApp:
             style.configure(".", font=("Segoe UI", 16))
             style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937")
             style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
+            # Hide the native dotted focus rectangle while keeping keyboard
+            # focus usable; pressed buttons get a clear sunken interaction state.
+            style.configure("TButton", focuscolor="#e5e7eb")
+            style.map(
+                "TButton",
+                relief=[("pressed", "sunken"), ("!pressed", "raised")],
+            )
             style.configure("TEntry", font=("Segoe UI", 14), padding=4)
             style.configure("Channel.TEntry", font=("Segoe UI", 14), padding=3)
             style.configure("Channel.TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
@@ -350,14 +357,18 @@ class CyanDealApp:
             action_row, text="Khởi động", command=self.toggle_scan,
             font=("Segoe UI", 14, "bold"), fg="white", bg="#dc4c4c",
             activeforeground="white", activebackground="#c83d3d",
-            relief="flat", bd=0, width=13, height=1, padx=12, pady=6, cursor="hand2",
+            relief="raised", overrelief="raised", active="!disabled",
+            highlightthickness=0, bd=0, width=13, height=1,
+            padx=12, pady=6, cursor="hand2",
         )
         self.scan_button.pack(side="left", padx=(0, 8))
         self.check_button = tk.Button(
             action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels,
             font=("Segoe UI", 14, "bold"), fg="#ffffff", bg="#2563eb",
             activeforeground="#ffffff", activebackground="#1d4ed8",
-            relief="flat", bd=0, width=25, height=1, padx=12, pady=6, cursor="hand2",
+            relief="raised", overrelief="raised", active="!disabled",
+            highlightthickness=0, bd=0, width=25, height=1,
+            padx=12, pady=6, cursor="hand2",
         )
         self.check_button.pack(side="left")
         ttk.Label(
@@ -370,9 +381,9 @@ class CyanDealApp:
             controls,
             command=self._toggle_autostart,
             font=("Segoe UI", 13, "bold"),
-            fg="#ffffff", relief="flat", bd=0,
-            width=36, padx=12, pady=8, cursor="hand2",
-            activeforeground="#ffffff",
+            fg="#ffffff", relief="raised", overrelief="raised", bd=0,
+            highlightthickness=0, width=36, padx=12, pady=8,
+            cursor="hand2", activeforeground="#ffffff",
         )
         self.autostart_button.pack(anchor="w", pady=(10, 0))
         ttk.Label(
