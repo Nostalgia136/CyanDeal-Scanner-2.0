@@ -241,7 +241,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
 
     def test_voucher_filter_self_test_matrix(self):
         results = voucher_filter_self_test()
-        self.assertEqual(len(results), 12)
+        self.assertEqual(len(results), 18)
         self.assertTrue(all(item["passed"] for item in results), results)
 
     def test_percentage_and_discount_amount_thresholds_without_voucher_keywords(self):
