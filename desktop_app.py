@@ -629,10 +629,11 @@ class CyanDealApp:
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Bài chỉ có chữ nhưng không nhận diện được sản phẩm và không có link sàn hợp lệ sẽ bị bỏ qua. "
-                 "Bài có ảnh đính kèm trong kênh đang theo dõi vẫn được nhận kể cả khi phần mô tả ít chữ. "
-                 "Vì vậy anh nên kiểm tra cả các bài ảnh không liên quan để đánh giá độ chính xác. "
-                 "Bộ lọc không có nghĩa là chuyển nguyên văn mọi bài trong kênh.",
+            text="Nếu bài không có tín hiệu lỗi giá hoặc tín hiệu giảm từ 35% trở lên, bài chỉ có chữ "
+                 "sẽ được nhận khi nhận diện được sản phẩm công nghệ/phụ kiện hoặc có link sàn hợp lệ. "
+                 "Bài có ảnh đính kèm trong kênh đang theo dõi vẫn được nhận dù phần mô tả ít chữ. "
+                 "Điều này có thể khiến ảnh không liên quan lọt qua, nên anh hãy kiểm tra cả nhóm bài ảnh "
+                 "để đánh giá tỷ lệ nhận nhầm. Bộ lọc không chuyển nguyên văn mọi bài trong kênh.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=8)
@@ -647,9 +648,10 @@ class CyanDealApp:
         ttk.Label(
             rules,
             text="Ngoài các tín hiệu trên, bài đã được nhận diện là nội dung liên quan đến sản phẩm mà có "
-                 "từ 50 bình luận trở lên cũng được xếp vào nhóm lỗi giá. Ngưỡng 35% đứng riêng lẻ không "
-                 "đủ đưa bài vào nhóm lỗi giá; bài vẫn thuộc nhóm deal thường nếu đạt điều kiện nhận bài. "
-                 "Các tín hiệu lỗi giá được xét trước bộ lọc liên quan sản phẩm.",
+                 "từ 50 bình luận trở lên cũng được xếp vào nhóm lỗi giá. Mức giảm từ 35% trở lên nhưng "
+                 "chưa đạt ngưỡng lỗi giá được xếp vào nhóm deal thường (🍀); riêng tín hiệu giảm từ 35% "
+                 "cũng có thể đưa bài vào nhóm deal thường dù chưa nhận diện được sản phẩm. "
+                 "Tín hiệu lỗi giá được xét trước điều kiện liên quan sản phẩm.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Label(
