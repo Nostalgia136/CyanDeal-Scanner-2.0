@@ -100,6 +100,34 @@ class DealScheduleStore:
         with self._lock:
             return [dict(x) for x in self._items if x["user_id"] == str(user_id)]
 
+    def update(self, user_id: str, schedule_id: str, due_text: str, title: str,
+               reminder_minutes: int = 15, now: datetime | None = None) -> dict:
+        due = self.parse_local_datetime(due_text)
+        current = (now or datetime.now().astimezone()).astimezone()
+        if due <= current:
+            raise ValueError("Thời gian săn deal phải nằm trong tương lai.")
+        title = " ".join(str(title).split()).strip()
+        if not title:
+            raise ValueError("Anh cần nhập nội dung deal muốn săn.")
+        if len(title) > 300:
+            raise ValueError("Mô tả lịch tối đa 300 ký tự.")
+        reminder_minutes = int(reminder_minutes)
+        if not 0 <= reminder_minutes <= 1440:
+            raise ValueError("Nhắc trước phải từ 0 đến 1.440 phút.")
+        with self._lock:
+            item = self._owned(user_id, schedule_id)
+            if "due" in item["sent"]:
+                raise ValueError("Lịch này đã hoàn thành, hãy tạo lịch mới nếu muốn săn lại.")
+            item.update({
+                "title": title,
+                "due_at": due.isoformat(),
+                "reminder_minutes": reminder_minutes,
+                "active": True,
+                "sent": [],
+            })
+            self._save()
+            return dict(item)
+
     def _owned(self, user_id: str, schedule_id: str) -> dict:
         for item in self._items:
             if item["id"] == str(schedule_id) and item["user_id"] == str(user_id):
