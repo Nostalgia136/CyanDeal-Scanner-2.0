@@ -54,6 +54,19 @@ CyanDeal theo dõi các kênh Telegram công khai do người dùng thêm vào d
 - /recent mặc định xem deal đã gửi trong 20 phút gần nhất; có thể dùng /recent 10, /recent 20, /recent 25 hoặc /recent 60. Mỗi trang tối đa 10 deal.
 - Có nút kiểm tra các kênh đang bật ON (chỉ đọc, không gửi tin và không thay đổi mốc bài) và nút gửi tin nhắn thử Telegram.
 
+## Lịch săn deal trực tiếp trên Telegram (thử nghiệm)
+
+Quản lý lịch ngay trong cuộc trò chuyện riêng với bot:
+
+- `/lich` — xem lịch, dùng nút bên dưới từng lịch để bật/tắt hoặc xóa.
+- `/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước` — tạo lịch. Bỏ phần phút cuối thì mặc định nhắc trước 15 phút; nhập 0 để tắt nhắc trước.
+- `/batlich ID`, `/tatlich ID`, `/xoalich ID` — thao tác theo mã lịch.
+- Ví dụ: `/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15`.
+
+Thời gian được hiểu theo múi giờ địa phương của máy Windows đang chạy CyanDeal tại lúc tạo lịch. Lịch được lưu bền vững và không mất khi khởi động lại ứng dụng. Bot gửi nhắc trước và nhắc đúng giờ vào cuộc trò chuyện Telegram nơi anh tạo lịch; sau khi gửi nhắc đúng giờ, lịch tự chuyển sang hoàn thành.
+
+**Giới hạn vận hành của bản thử nghiệm:** bộ nhận lệnh và bộ hẹn giờ hiện chạy trong tiến trình CyanDeal đang mở nền. Không cần nhìn giao diện, nhưng máy tính và tiến trình CyanDeal phải đang chạy, có mạng và Telegram truy cập được thì mới gửi được nhắc. Nếu cần nhắc khi CyanDeal đã thoát hoàn toàn hoặc máy tính tắt, phải triển khai bot thành dịch vụ chạy độc lập/host riêng; bản này chưa làm điều đó.
+
 ## Cấu hình
 
 1. Nhập Bot Token.
