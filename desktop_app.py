@@ -1109,7 +1109,7 @@ class CyanDealApp:
                 "Anh có thể nhập kênh khác để tiếp tục."
             )
     def test_telegram(self):
-        """Send normal, voucher-only and error-group samples through the production renderer."""
+        """Run fake posts through the production source matcher before sending them."""
         if not self._save():
             return
         try:
@@ -1117,42 +1117,70 @@ class CyanDealApp:
                 "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
                 "?auto=format&fit=crop&w=900&q=85"
             )
+            source = ChannelSource("kiemthunoibo", "KIỂM THỬ NỘI BỘ")
+            now_id = int(time.time())
             samples = (
                 (
+                    "Deal thường — sản phẩm không cần giảm giá",
                     ChannelPost(
-                        post_id=int(time.time()),
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá cũ: 500.000đ\nGiá sale: 275.000đ\nGiảm 45%.",
-                        photo_url=sample_image,
-                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                        post_id=now_id,
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá tham khảo: 500.000đ. "
+                             "Bài thử không có phần trăm giảm hay từ khóa sale.",
+                        links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
                     ),
                     "deal",
                 ),
                 (
+                    "Voucher-only — ảnh voucher, không có sản phẩm",
                     ChannelPost(
-                        post_id=int(time.time()) + 1,
-                        text="MÃ GIẢM GIÁ TOÀN SÀN\nMã giảm 500.000đ cho đơn đủ điều kiện.\nVí dụ kiểm thử, không phải mã đang hoạt động.",
-                        links=[],
+                        post_id=now_id + 1,
+                        text="MÃ GIẢM GIÁ TOÀN SÀN\\nMã giảm 10% cho đơn đủ điều kiện. "
+                             "Ví dụ kiểm thử, không phải mã đang hoạt động.",
+                        photo_url=sample_image,
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
                     ),
                     "deal",
                 ),
                 (
+                    "Lỗi giá — giảm 70%",
                     ChannelPost(
-                        post_id=int(time.time()) + 2,
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá tham khảo: 1.290.000đ\nGiá sale: 645.000đ\nGiảm 50%.\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
-                        photo_url=sample_image,
-                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                        post_id=now_id + 2,
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\n"
+                             "Giá tham khảo: 1.290.000đ\\nGiá thử: 387.000đ\\n"
+                             "Giảm 70%. Ví dụ kiểm thử, không phải ưu đãi đang diễn ra.",
+                        links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
                     ),
                     "error",
                 ),
             )
+            rejected_post = ChannelPost(
+                post_id=now_id + 3,
+                text="Bài trò chuyện không liên quan sản phẩm, không có link hoặc ảnh.",
+                channel_username="kiemthunoibo",
+                channel_label="KIỂM THỬ NỘI BỘ",
+            )
+            rejected_kind = self.watcher._source_match(rejected_post, source)
+            if rejected_kind is not None:
+                raise RuntimeError(
+                    "Bộ lọc đang nhận nhầm mẫu không liên quan; dừng gửi test để anh không bị đánh giá sai."
+                )
+
             sent_count = 0
-            for sample_post, kind in samples:
+            for label, sample_post, expected_kind in samples:
+                actual = self.watcher._source_match(sample_post, source)
+                if actual is None:
+                    raise RuntimeError(f"Bộ lọc loại nhầm mẫu kiểm thử: {label}.")
+                actual_kind, _evidence = actual
+                if actual_kind != expected_kind:
+                    raise RuntimeError(
+                        f"Mẫu '{label}' đáng lẽ là {expected_kind} nhưng bộ lọc trả về {actual_kind}; "
+                        "đã dừng trước khi gửi để tránh hiển thị kết quả sai."
+                    )
                 if sent_count:
                     time.sleep(1.1)  # Respect Telegram's per-chat pacing during the manual demo.
                 sent = self.watcher._relay_post(
@@ -1160,20 +1188,24 @@ class CyanDealApp:
                     self.token.get().strip(),
                     self.chat.get().strip(),
                     watcher=self.watcher,
-                    kind=kind,
+                    kind=actual_kind,
                     error_chat_id=self.error_chat.get().strip(),
                 )
                 if not sent:
-                    raise RuntimeError(f"CyanDeal không tạo được mẫu {kind}.")
+                    raise RuntimeError(f"Không gửi được mẫu đã qua lọc: {label}.")
                 sent_count += 1
+
             messagebox.showinfo(
-                "Đã gửi 3 deal mẫu",
-                "Đã gửi qua đúng bộ hiển thị thật của CyanDeal: deal sản phẩm thường 🍀, "
-                "voucher-only 🎁 và deal lỗi giá 💥. Đây là dữ liệu giả lập; "
-                "mẫu giảm 50% không chứa cụm 'lỗi giá' nên không kích hoạt chuỗi cảnh báo.",
+                "Đã kiểm tra bộ lọc và gửi 3 mẫu",
+                "Cả 3 mẫu hợp lệ đã đi qua bộ lọc thật trước khi gửi:\\n"
+                "• Deal thường không cần giảm giá → 🍀\\n"
+                "• Voucher-only có ảnh → 🎁\\n"
+                "• Giảm 70% → 💥\\n\\n"
+                "Mẫu trò chuyện không liên quan đã bị bộ lọc loại đúng, không gửi thành deal. "
+                "Đây là dữ liệu giả lập; không phải ưu đãi đang hoạt động.",
             )
         except Exception as exc:
-            messagebox.showerror("Không gửi được deal mẫu", str(exc))
+            messagebox.showerror("Kiểm thử bộ lọc không đạt", str(exc))
 
     def test_error_price_sequence(self):
         """Send the exact production alert text five times inside one minute."""
