@@ -1,0 +1,149 @@
+"""Persistent Telegram deal-hunting reminders using the machine's local timezone."""
+from __future__ import annotations
+
+import json
+import threading
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+
+
+class DealScheduleStore:
+    """Small atomic JSON store for one-shot Telegram reminders."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self._lock = threading.RLock()
+        self._items: list[dict] = []
+        self._load()
+
+    def _load(self):
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Không đọc được dữ liệu Lịch săn deal.") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
+            raise RuntimeError("Dữ liệu Lịch săn deal không đúng định dạng.")
+        for item in data.get("items", []):
+            if not isinstance(item, dict):
+                continue
+            try:
+                due = datetime.fromisoformat(str(item["due_at"]))
+                if due.tzinfo is None:
+                    continue
+                reminder = int(item.get("reminder_minutes", 15))
+                if not 0 <= reminder <= 1440:
+                    continue
+                self._items.append({
+                    "id": str(item["id"])[:12],
+                    "user_id": str(item["user_id"]),
+                    "chat_id": str(item["chat_id"]),
+                    "title": str(item["title"])[:300],
+                    "due_at": due.isoformat(),
+                    "reminder_minutes": reminder,
+                    "active": bool(item.get("active", True)),
+                    "sent": [x for x in item.get("sent", []) if x in ("before", "due")],
+                })
+            except (KeyError, TypeError, ValueError):
+                continue
+
+    def _save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(self.path.suffix + ".tmp")
+        temp.write_text(json.dumps({"items": self._items}, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(self.path)
+
+    @staticmethod
+    def parse_local_datetime(value: str) -> datetime:
+        """Parse a wall-clock time and attach the Windows machine's current local timezone."""
+        try:
+            naive = datetime.strptime(value.strip(), "%Y-%m-%d %H:%M")
+        except ValueError as exc:
+            raise ValueError("Thời gian phải theo dạng YYYY-MM-DD HH:MM, ví dụ 2026-12-19 00:00.") from exc
+        return naive.astimezone()
+
+    def add(self, user_id: str, chat_id: str, due_text: str, title: str,
+            reminder_minutes: int = 15, now: datetime | None = None) -> dict:
+        due = self.parse_local_datetime(due_text)
+        current = (now or datetime.now().astimezone()).astimezone()
+        if due <= current:
+            raise ValueError("Thời gian săn deal phải nằm trong tương lai.")
+        title = " ".join(str(title).split()).strip()
+        if not title:
+            raise ValueError("Anh cần nhập nội dung deal muốn săn.")
+        if len(title) > 300:
+            raise ValueError("Mô tả lịch tối đa 300 ký tự.")
+        reminder_minutes = int(reminder_minutes)
+        if not 0 <= reminder_minutes <= 1440:
+            raise ValueError("Nhắc trước phải từ 0 đến 1.440 phút.")
+        with self._lock:
+            owned = [x for x in self._items if x["user_id"] == str(user_id) and x["active"]]
+            if len(owned) >= 50:
+                raise ValueError("Mỗi tài khoản chỉ được có tối đa 50 lịch đang bật.")
+            item = {
+                "id": uuid.uuid4().hex[:8],
+                "user_id": str(user_id),
+                "chat_id": str(chat_id),
+                "title": title,
+                "due_at": due.isoformat(),
+                "reminder_minutes": reminder_minutes,
+                "active": True,
+                "sent": [],
+            }
+            self._items.append(item)
+            self._save()
+            return dict(item)
+
+    def list_for_user(self, user_id: str) -> list[dict]:
+        with self._lock:
+            return [dict(x) for x in self._items if x["user_id"] == str(user_id)]
+
+    def _owned(self, user_id: str, schedule_id: str) -> dict:
+        for item in self._items:
+            if item["id"] == str(schedule_id) and item["user_id"] == str(user_id):
+                return item
+        raise ValueError("Không tìm thấy lịch này trong tài khoản của anh.")
+
+    def delete(self, user_id: str, schedule_id: str):
+        with self._lock:
+            item = self._owned(user_id, schedule_id)
+            self._items.remove(item)
+            self._save()
+
+    def set_active(self, user_id: str, schedule_id: str, active: bool) -> dict:
+        with self._lock:
+            item = self._owned(user_id, schedule_id)
+            if item["sent"] and "due" in item["sent"]:
+                raise ValueError("Lịch này đã hoàn thành, hãy tạo lịch mới nếu muốn săn lại.")
+            item["active"] = bool(active)
+            self._save()
+            return dict(item)
+
+    def due_notifications(self, now: datetime | None = None) -> list[tuple[dict, str]]:
+        current = (now or datetime.now().astimezone()).astimezone()
+        found = []
+        with self._lock:
+            for item in self._items:
+                if not item["active"] or "due" in item["sent"]:
+                    continue
+                due = datetime.fromisoformat(item["due_at"]).astimezone()
+                reminder_at = due - timedelta(minutes=item["reminder_minutes"])
+                if current >= due:
+                    found.append((dict(item), "due"))
+                elif item["reminder_minutes"] > 0 and current >= reminder_at and "before" not in item["sent"]:
+                    found.append((dict(item), "before"))
+        return found
+
+    def mark_sent(self, schedule_id: str, phase: str):
+        if phase not in ("before", "due"):
+            raise ValueError("Trạng thái nhắc lịch không hợp lệ.")
+        with self._lock:
+            item = next((x for x in self._items if x["id"] == str(schedule_id)), None)
+            if item is None or phase in item["sent"]:
+                return
+            item["sent"].append(phase)
+            if phase == "due":
+                item["active"] = False
+            self._save()
