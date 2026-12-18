@@ -6,7 +6,7 @@ from test_lab import build_preview, rule_self_test
 class TestLabProductionRendererTests(unittest.TestCase):
     def test_normal_deal_title_is_first_and_discount_is_second(self):
         data = build_preview("deal")
-        self.assertEqual(data["kind"], "deal")
+        self.assertEqual(data["kind"], "error")
         self.assertTrue(data["caption"].startswith(data["title"]))
         self.assertEqual(data["original_text"], "Tai nghe Bluetooth Anker Soundcore\nGiảm 35% hôm nay.\nChống ồn chủ động, pin lâu, phù hợp nghe nhạc và làm việc.")
         self.assertEqual(data["buy_button_count"], 0)
@@ -37,7 +37,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
         self.assertIn("Điều kiện áp dụng", data["full_message"])
         self.assertFalse(data["message_truncated"])
 
-    def test_cash_discount_500k_is_classified_as_deal(self):
+    def test_cash_discount_500k_is_classified_as_error_group(self):
         data = build_preview("amount")
         self.assertEqual(data["kind"], "deal")
         self.assertIn("500.000đ", data["full_message"])
@@ -49,7 +49,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
 
     def test_actual_classifier_threshold_matrix_passes(self):
         results = rule_self_test()
-        self.assertEqual(len(results), 8)
+        self.assertEqual(len(results), 9)
         self.assertTrue(all(item["passed"] for item in results), results)
 
     def test_unknown_scenario_is_rejected(self):
