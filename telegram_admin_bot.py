@@ -336,6 +336,9 @@ class TelegramAdminBot:
             {"command": "removeadmin", "description": "Owner: thu hồi quyền Admin"},
             {"command": "lich", "description": "Xem và quản lý lịch săn deal"},
             {"command": "taolich", "description": "Tạo lịch săn deal mới"},
+            {"command": "batlich", "description": "Bật một lịch săn deal"},
+            {"command": "tatlich", "description": "Tắt một lịch săn deal"},
+            {"command": "xoalich", "description": "Xóa một lịch săn deal"},
         ]})
         self._registered_commands = True
 
