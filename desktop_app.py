@@ -583,7 +583,6 @@ class CyanDealApp:
             "channels": "Xem tình trạng kênh (/channels)",
             "test": "Gửi tin thử (/test)",
             "admins": "Xem danh sách quyền (/admins)",
-            "schedule": "Quản lý lịch săn deal (/lich, /taolich...)",
         }
         for key, label in permission_labels.items():
             var = tk.BooleanVar(value=False)
@@ -622,38 +621,35 @@ class CyanDealApp:
         rules.pack(fill="both", expand=True)
         ttk.Label(
             rules,
-            text="NHÓM DEAL CYAN: Chuyển bài khi nhận diện được sản phẩm công nghệ/phụ kiện "
-                 "hoặc có link sản phẩm từ sàn được hỗ trợ.",
+            text="NHÓM DEAL CYAN (🍀): Trong các kênh Telegram đang bật, nhận bài khi có ít nhất một dấu hiệu: "
+                 "nhận diện được sản phẩm thuộc danh mục công nghệ/phụ kiện; có đường dẫn sản phẩm từ sàn "
+                 "được hỗ trợ; hoặc bài có ảnh đính kèm. Vì vậy bài không cần ghi giá, phần trăm giảm, "
+                 "voucher hay từ khóa sale/deal mới được nhận.",
             wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Điều kiện nhận diện sản phẩm của nhóm này độc lập với mức giảm giá: "
-                 "không bắt buộc bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal.",
-            wraplength=1050, justify="left",
-        ).pack(anchor="w", pady=(5, 0))
-        ttk.Label(
-            rules,
-            text="Khi bài có tín hiệu giảm giá, mức giảm từ 35% trở lên được xếp vào diện deal thường "
-                 "(🍀), trừ khi đồng thời đạt điều kiện nhóm lỗi giá bên dưới. "
-                 "Bài viral không liên quan vẫn bị loại; sản phẩm ngoài nhóm công nghệ/phụ kiện "
-                 "chỉ được nhận khi có link sản phẩm sàn hợp lệ.",
+            text="Bài chỉ có chữ nhưng không nhận diện được sản phẩm và không có link sàn hợp lệ sẽ bị bỏ qua. "
+                 "Bài có ảnh đính kèm trong kênh đang theo dõi vẫn được nhận kể cả khi phần mô tả ít chữ. "
+                 "Vì vậy anh nên kiểm tra cả các bài ảnh không liên quan để đánh giá độ chính xác. "
+                 "Bộ lọc không có nghĩa là chuyển nguyên văn mọi bài trong kênh.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=8)
         ttk.Label(
             rules,
-            text="NHÓM LỖI GIÁ (💥): Chuyển vào nhóm này nếu có ít nhất một điều kiện: "
-                 "giảm từ 70% trở lên; mức tiết kiệm từ 500.000đ trở lên; "
-                 "hoặc vừa giảm từ 35% trở lên vừa tiết kiệm từ 200.000đ trở lên.",
+            text="NHÓM LỖI GIÁ (💥): Bài được chuyển vào nhóm này nếu có ít nhất một tín hiệu: "
+                 "có từ khóa lỗi giá đã cấu hình; có cụm từ/kèo mạnh như kèo quỷ, kèo hủy diệt, "
+                 "giá không tưởng, rẻ sập sàn, đáy lịch sử; giảm từ 70% trở lên; tiết kiệm từ 500.000đ "
+                 "trở lên; hoặc đồng thời giảm từ 35% trở lên và tiết kiệm từ 200.000đ trở lên.",
             wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Ngoài ngưỡng số liệu, các cụm từ/kèo cực mạnh (ví dụ: kèo quỷ, kèo hủy diệt, "
-                 "giá không tưởng, rẻ sập sàn, đáy lịch sử...) và từ khóa lỗi giá đã cấu hình "
-                 "cũng được chuyển vào nhóm lỗi giá. Nếu không đạt điều kiện lỗi giá nhưng có "
-                 "mức giảm từ 35% trở lên thì xếp nhóm deal thường (🍀).",
+            text="Ngoài các tín hiệu trên, bài đã được nhận diện là nội dung liên quan đến sản phẩm mà có "
+                 "từ 50 bình luận trở lên cũng được xếp vào nhóm lỗi giá. Ngưỡng 35% đứng riêng lẻ không "
+                 "đủ đưa bài vào nhóm lỗi giá; bài vẫn thuộc nhóm deal thường nếu đạt điều kiện nhận bài. "
+                 "Các tín hiệu lỗi giá được xét trước bộ lọc liên quan sản phẩm.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Label(
