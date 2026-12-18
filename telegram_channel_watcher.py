@@ -438,7 +438,7 @@ def voucher_filter_self_test() -> list[dict]:
     cases = (
         ("35% không cần từ voucher", "Tai nghe Bluetooth giảm 35%", "deal"),
         ("49% vẫn là deal", "Sạc Anker giảm 49%", "deal"),
-        ("50% chuyển lỗi giá", "Tai nghe Bluetooth giảm 50%", "error"),
+        ("50% chưa đủ điều kiện 💥", "Tai nghe Bluetooth giảm 50%", "deal"),
         ("Mã đã dùng 90%", "Mã đã dùng 90%", "none"),
         ("Voucher đã sử dụng 95%", "Voucher đã sử dụng 95%", "none"),
         ("Giảm 50%, mã đã dùng 90%", "Giảm 50%, mã đã dùng 90%", "deal"),
