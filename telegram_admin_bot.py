@@ -491,30 +491,7 @@ class TelegramAdminBot:
                 lines.append(f"{mark} @{item.get('username')} {health}")
             self._send(chat_id, "\n".join(lines)[:3900] if len(lines) > 1 else "Chưa có kênh nào.")
         elif command == "/recent":
-            if data.startswith("sched|"):
-            if not self.store.is_allowed(user_id, "schedule"):
-                self._answer_callback(str(callback.get("id") or ""), "Không có quyền quản lý lịch.")
-                return
-            try:
-                _, action, schedule_id = data.split("|", 2)
-                if action == "delete":
-                    self.schedule_store.delete(user_id, schedule_id)
-                    result_text = f"Đã xóa lịch {schedule_id}."
-                elif action == "toggle":
-                    current = next((x for x in self.schedule_store.list_for_user(user_id) if x["id"] == schedule_id), None)
-                    if current is None:
-                        raise ValueError("Không tìm thấy lịch này.")
-                    updated = self.schedule_store.set_active(user_id, schedule_id, not current["active"])
-                    result_text = f"Đã {'bật' if updated['active'] else 'tắt'} lịch {schedule_id}."
-                else:
-                    raise ValueError("Nút thao tác không hợp lệ.")
-                body, keyboard = self._schedule_list_text(user_id)
-                self._edit(chat_id, message_id, body, keyboard)
-                self._answer_callback(str(callback.get("id") or ""), result_text)
-            except Exception as exc:
-                self._answer_callback(str(callback.get("id") or ""), str(exc))
-            return
-        if not self.store.is_allowed(user_id, "recent"):
+            if not self.store.is_allowed(user_id, "recent"):
                 self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /recent.")
                 return
             window = 20
@@ -657,6 +634,29 @@ class TelegramAdminBot:
                     self.log(f"Không thể mở rộng cảnh báo Telegram tại chỗ: {exc}")
             else:
                 self._answer_callback(str(callback.get("id") or ""), "Nội dung chi tiết đã hết hạn.")
+            return
+        if data.startswith("sched|"):
+            if not self.store.is_allowed(user_id, "schedule"):
+                self._answer_callback(str(callback.get("id") or ""), "Không có quyền quản lý lịch.")
+                return
+            try:
+                _, action, schedule_id = data.split("|", 2)
+                if action == "delete":
+                    self.schedule_store.delete(user_id, schedule_id)
+                    result_text = f"Đã xóa lịch {schedule_id}."
+                elif action == "toggle":
+                    current = next((x for x in self.schedule_store.list_for_user(user_id) if x["id"] == schedule_id), None)
+                    if current is None:
+                        raise ValueError("Không tìm thấy lịch này.")
+                    updated = self.schedule_store.set_active(user_id, schedule_id, not current["active"])
+                    result_text = f"Đã {'bật' if updated['active'] else 'tắt'} lịch {schedule_id}."
+                else:
+                    raise ValueError("Nút thao tác không hợp lệ.")
+                body, keyboard = self._schedule_list_text(user_id)
+                self._edit(chat_id, message_id, body, keyboard)
+                self._answer_callback(str(callback.get("id") or ""), result_text)
+            except Exception as exc:
+                self._answer_callback(str(callback.get("id") or ""), str(exc))
             return
         if not self.store.is_allowed(user_id, "recent"):
             self._answer_callback(str(callback.get("id") or ""), "Không có quyền xem trang này.")
