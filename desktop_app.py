@@ -366,7 +366,7 @@ class CyanDealApp:
             action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels,
             font=("Segoe UI", 14, "bold"), fg="#ffffff", bg="#2563eb",
             activeforeground="#ffffff", activebackground="#1d4ed8",
-            relief="raised", overrelief="raised", active="!disabled",
+            relief="raised", overrelief="raised",
             highlightthickness=0, bd=0, width=25, height=1,
             padx=12, pady=6, cursor="hand2",
         )
