@@ -308,6 +308,11 @@ USAGE_PERCENT_PREFIX = re.compile(
     r"(?:da dung|da su dung|su dung|da ap dung|ap dung|da doi|da nhan)\b"
     r"|\b(?:da dung|da su dung|su dung|da ap dung|ap dung)\b)\s*$"
 )
+NON_DISCOUNT_PERCENT_PREFIX = re.compile(
+    r"(?:\b(?:pin|battery|dung luong|hoan thanh|da hoan thanh|"
+    r"tien do|do chai|danh gia|rating|ty le|phan tram su dung|"
+    r"muc su dung|con lai)\b.{0,24})$"
+)
 HYPE_ERROR_PHRASES = (
     "keo quy", "keo huy diet", "keo diet", "keo dien", "keo khung",
     "keo khong tuong", "gia khong tuong", "re sap san", "gia sap san",
@@ -328,7 +333,7 @@ def voucher_discount_percent(text: str) -> float | None:
     values = []
     for match in PERCENT_PATTERN.finditer(normalized):
         left = normalized[max(0, match.start() - 42):match.start()]
-        if USAGE_PERCENT_PREFIX.search(left):
+        if USAGE_PERCENT_PREFIX.search(left) or NON_DISCOUNT_PERCENT_PREFIX.search(left):
             continue
         try:
             value = float(match.group(1).replace(",", "."))
