@@ -366,11 +366,20 @@ def discount_amount_vnd(text: str) -> int | None:
 
 
 def voucher_alert_kind(text: str) -> str | None:
-    """Classify deals: >=50% is error group; >=35% or >=500k savings is normal group."""
+    """Route standout deals to 💥 using the approved OR/AND thresholds."""
     percent = voucher_discount_percent(text)
-    if percent is not None and percent >= 50:
+    savings = discount_amount_vnd(text) or 0
+
+    # Any one of these is sufficient:
+    # 1) discount >= 70%; 2) savings >= 500,000 VND;
+    # 3) discount >= 35% AND savings >= 200,000 VND.
+    if (
+        (percent is not None and percent >= 70)
+        or savings >= 500_000
+        or (percent is not None and percent >= 35 and savings >= 200_000)
+    ):
         return "error"
-    if (percent is not None and percent >= 35) or (discount_amount_vnd(text) or 0) >= 500_000:
+    if percent is not None and percent >= 35:
         return "deal"
     return None
 
