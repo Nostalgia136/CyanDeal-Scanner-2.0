@@ -412,29 +412,29 @@ class TelegramAdminBot:
     def _schedule_list_text(self, user_id: str) -> tuple[str, list[list[dict]] | None]:
         items = self.schedule_store.list_for_user(user_id)
         if not items:
-            return ("⏰ ANH CHƯA CÓ LỊCH SĂN DEAL NÀO.\\n\\n"
-                    "Tạo lịch bằng lệnh:\\n"
-                    "/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15\\n\\n"
+            return ("⏰ ANH CHƯA CÓ LỊCH SĂN DEAL NÀO.\n\n"
+                    "Tạo lịch bằng lệnh:\n"
+                    "/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15\n\n"
                     "Số 15 cuối là nhắc trước 15 phút; nhập 0 nếu không cần nhắc trước."), None
         lines = ["⏰ LỊCH SĂN DEAL CỦA ANH"]
         for item in sorted(items, key=lambda x: x["due_at"]):
             due = datetime.fromisoformat(item["due_at"]).astimezone()
             state = "🟢 ĐANG BẬT" if item["active"] else ("✅ HOÀN THÀNH" if "due" in item["sent"] else "⚪ ĐANG TẮT")
             reminder = f"nhắc trước {item['reminder_minutes']} phút" if item["reminder_minutes"] else "không nhắc trước"
-            lines.append(f"\\n🆔 {item['id']} · {state}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 {reminder}")
+            lines.append(f"\n🆔 {item['id']} · {state}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 {reminder}")
         if len(items) > 20:
-            lines.append("\\nChỉ hiển thị nút thao tác cho 20 lịch đầu tiên; dùng lệnh ID để quản lý lịch khác.")
-        return "\\n".join(lines), self._schedule_keyboard(items)
+            lines.append("\nChỉ hiển thị nút thao tác cho 20 lịch đầu tiên; dùng lệnh ID để quản lý lịch khác.")
+        return "\n".join(lines), self._schedule_keyboard(items)
 
     def _dispatch_due_schedules(self):
         for item, phase in self.schedule_store.due_notifications():
             due = datetime.fromisoformat(item["due_at"]).astimezone()
             when = due.strftime("%d/%m/%Y lúc %H:%M")
             if phase == "before":
-                message = (f"🔔 SẮP ĐẾN GIỜ SĂN DEAL!\\n\\nCòn {item['reminder_minutes']} phút nữa.\\n"
-                           f"⏰ {when}\\n🎯 {item['title']}\\n\\nChuẩn bị săn deal nhé anh!")
+                message = (f"🔔 SẮP ĐẾN GIỜ SĂN DEAL!\n\nCòn {item['reminder_minutes']} phút nữa.\n"
+                           f"⏰ {when}\n🎯 {item['title']}\n\nChuẩn bị săn deal nhé anh!")
             else:
-                message = (f"🚨 ĐẾN GIỜ SĂN DEAL!\\n\\n⏰ {when}\\n🎯 {item['title']}\\n\\n"
+                message = (f"🚨 ĐẾN GIỜ SĂN DEAL!\n\n⏰ {when}\n🎯 {item['title']}\n\n"
                            "Anh kiểm tra deal ngay nhé!")
             try:
                 self._send(item["chat_id"], message)
@@ -548,13 +548,13 @@ class TelegramAdminBot:
             raw = text[len(parts[0]):].strip()
             fields = [x.strip() for x in raw.split("|", 2)]
             if len(fields) < 2:
-                self._send(chat_id, "Cú pháp:\\n/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước\\n\\nVí dụ:\\n/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15")
+                self._send(chat_id, "Cú pháp:\n/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước\n\nVí dụ:\n/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15")
                 return
             try:
                 reminder = int(fields[2]) if len(fields) == 3 else 15
                 item = self.schedule_store.add(user_id, chat_id, fields[0], fields[1], reminder)
                 due = datetime.fromisoformat(item["due_at"]).astimezone()
-                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\\n\\n🆔 {item['id']}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 Nhắc trước: {reminder} phút\\n\\nDùng /lich để xem và quản lý lịch.")
+                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\n\n🆔 {item['id']}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Nhắc trước: {reminder} phút\n\nDùng /lich để xem và quản lý lịch.")
             except Exception as exc:
                 self._send(chat_id, "❌ " + str(exc))
         elif command in ("/xoalich", "/batlich", "/tatlich"):
