@@ -382,8 +382,8 @@ def voucher_alert_kind(text: str) -> str | None:
     for line in str(text or "").splitlines():
         # Also separate two explicitly introduced offers written on one line.
         parts = re.split(
-            r",\\s*(?=(?:back\\s+ma|ma(?:\\s+giam)?|voucher|coupon|"
-            r"cao\\s+xu|x\\d+\\s+ma)\\b)",
+            r",\s*(?=(?:back\s+ma|ma(?:\s+giam)?|voucher|coupon|"
+            r"cao\s+xu|x\d+\s+ma)\b)",
             line,
             flags=re.IGNORECASE,
         )
