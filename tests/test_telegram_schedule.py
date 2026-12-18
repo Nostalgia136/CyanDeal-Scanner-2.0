@@ -51,13 +51,13 @@ class DealScheduleStoreTests(unittest.TestCase):
         self.assertIn("due", saved["sent"])
 
     def test_update_changes_due_title_and_reminder(self):
-        item = self.store.add("1001", "1001", self.future(60), "Deal cũ", 15, now=self.now)
-        updated = self.store.update("1001", item["id"], self.future(120), "Deal mới", 5, now=self.now)
+        item = self.store.add("1001", "1001", self.future_text(60), "Deal cũ", 15, now=self.now)
+        updated = self.store.update("1001", item["id"], self.future_text(120), "Deal mới", 5, now=self.now)
         self.assertEqual(updated["title"], "Deal mới")
         self.assertEqual(updated["reminder_minutes"], 5)
         self.assertEqual(updated["sent"], [])
         with self.assertRaises(ValueError):
-            self.store.update("2002", item["id"], self.future(180), "Không được sửa", 5, now=self.now)
+            self.store.update("2002", item["id"], self.future_text(180), "Không được sửa", 5, now=self.now)
 
     def test_pause_resume_delete_and_prevent_cross_user_changes(self):
         item = self.store.add("1001", "1001", self.future_text(), "Deal", 0, now=self.now)
