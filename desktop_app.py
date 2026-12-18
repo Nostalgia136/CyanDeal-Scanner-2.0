@@ -583,6 +583,7 @@ class CyanDealApp:
             "channels": "Xem tình trạng kênh (/channels)",
             "test": "Gửi tin thử (/test)",
             "admins": "Xem danh sách quyền (/admins)",
+            "schedule": "Quản lý lịch săn deal (/lich, /taolich...)",
         }
         for key, label in permission_labels.items():
             var = tk.BooleanVar(value=False)
@@ -627,26 +628,39 @@ class CyanDealApp:
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Không yêu cầu bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal.",
+            text="Điều kiện nhận diện sản phẩm của nhóm này độc lập với mức giảm giá: "
+                 "không bắt buộc bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Label(
             rules,
-            text="Loại bài viral không liên quan; sản phẩm ngoài nhóm công nghệ/phụ kiện chỉ được nhận "
-                 "khi có link sản phẩm sàn hợp lệ.",
+            text="Khi bài có tín hiệu giảm giá, mức giảm từ 35% trở lên được xếp vào diện deal thường "
+                 "(🍀), trừ khi đồng thời đạt điều kiện nhóm lỗi giá bên dưới. "
+                 "Bài viral không liên quan vẫn bị loại; sản phẩm ngoài nhóm công nghệ/phụ kiện "
+                 "chỉ được nhận khi có link sản phẩm sàn hợp lệ.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=8)
         ttk.Label(
             rules,
-            text="NHÓM LỖI GIÁ: Giữ bộ lọc riêng — giảm từ 50% hoặc có cụm từ/kèo cực mạnh; "
-                 "bài sản phẩm phù hợp có từ 50 bình luận cũng được xem xét.",
+            text="NHÓM LỖI GIÁ (💥): Chuyển vào nhóm này nếu có ít nhất một điều kiện: "
+                 "giảm từ 70% trở lên; mức tiết kiệm từ 500.000đ trở lên; "
+                 "hoặc vừa giảm từ 35% trở lên vừa tiết kiệm từ 200.000đ trở lên.",
             wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Phần trăm mã/voucher đã sử dụng không tính là phần trăm giảm giá. "
-                 "Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính.",
+            text="Ngoài ngưỡng số liệu, các cụm từ/kèo cực mạnh (ví dụ: kèo quỷ, kèo hủy diệt, "
+                 "giá không tưởng, rẻ sập sàn, đáy lịch sử...) và từ khóa lỗi giá đã cấu hình "
+                 "cũng được chuyển vào nhóm lỗi giá. Nếu không đạt điều kiện lỗi giá nhưng có "
+                 "mức giảm từ 35% trở lên thì xếp nhóm deal thường (🍀).",
+            wraplength=1050, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
+        ttk.Label(
+            rules,
+            text="Phần trăm mã/voucher đã sử dụng, phần trăm pin/dung lượng/tiến độ/đánh giá "
+                 "không được tính là phần trăm giảm giá; giá bán sản phẩm không bị nhầm thành "
+                 "mức tiền tiết kiệm. Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
 
