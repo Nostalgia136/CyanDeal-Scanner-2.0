@@ -23,7 +23,7 @@ from telegram_channel_watcher import (
 class SyntheticErrorPriceScenarioTests(unittest.TestCase):
     def test_filter_matrix_matches_agreed_thresholds(self):
         results = filter_matrix(error_price_signal)
-        self.assertEqual(len(results), 9)
+        self.assertEqual(len(results), 12)
         self.assertTrue(all(row["passed"] for row in results), results)
 
     def test_alert_chain_has_five_pushes_inside_one_minute(self):
@@ -141,6 +141,16 @@ class SyntheticErrorPriceScenarioTests(unittest.TestCase):
         self.assertFalse(TelegramChannelWatcher._literal_loi_gia("Có phải lỗi giá không?"))
         self.assertTrue(TelegramChannelWatcher._literal_loi_gia("🚨 LỖI GIÁ tai nghe UGREEN"))
 
+
+
+    def test_usage_and_product_spec_percentages_are_not_discounts(self):
+        from telegram_channel_watcher import voucher_discount_percent
+        self.assertEqual(voucher_discount_percent("Giảm 50%, mã đã dùng 90%"), 50)
+        self.assertEqual(voucher_discount_percent("Mã đã dùng 90%"), None)
+        self.assertEqual(voucher_discount_percent("Đã sử dụng 80% voucher"), None)
+        self.assertEqual(voucher_discount_percent("Pin còn 80%"), None)
+        self.assertEqual(voucher_discount_percent("Dung lượng pin 90%"), None)
+        self.assertEqual(voucher_discount_percent("Hoàn thành 75%"), None)
 
 if __name__ == "__main__":
     unittest.main()
