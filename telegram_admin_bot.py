@@ -5,16 +5,19 @@ import json
 import re
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 import urllib.parse
 import urllib.request
 
+from telegram_schedule import DealScheduleStore
+
 
 USER_ID_RE = re.compile(r"^[0-9]{1,20}$")
 RECENT_WINDOWS = {10, 20, 25, 60}
 PAGE_SIZE = 10
-COMMAND_PERMISSIONS = ("status", "channels", "recent", "test", "admins")
+COMMAND_PERMISSIONS = ("status", "channels", "recent", "test", "admins", "schedule")
 
 
 class AdminUserStore:
@@ -205,6 +208,7 @@ class TelegramAdminBot:
         self.log = log or (lambda _message: None)
         self.offset = self._load_offset()
         self._registered_commands = False
+        self.schedule_store = DealScheduleStore(self.state_path.with_name("deal_schedules.json"))
 
     def _load_offset(self) -> int:
         try:
@@ -330,6 +334,8 @@ class TelegramAdminBot:
             {"command": "admins", "description": "Danh sách Owner/Admin"},
             {"command": "addadmin", "description": "Owner: cấp quyền Admin"},
             {"command": "removeadmin", "description": "Owner: thu hồi quyền Admin"},
+            {"command": "lich", "description": "Xem và quản lý lịch săn deal"},
+            {"command": "taolich", "description": "Tạo lịch săn deal mới"},
         ]})
         self._registered_commands = True
 
@@ -341,6 +347,7 @@ class TelegramAdminBot:
             "recent": "/recent — deal đã gửi gần đây; thêm 10, 20, 25 hoặc 60 để chọn khoảng thời gian",
             "test": "/test — gửi tin thử đến nhóm thông báo",
             "admins": "/admins — xem Owner/Admin",
+            "schedule": "/lich — xem, bật/tắt hoặc xóa lịch săn deal",
         }
         allowed = list(COMMAND_PERMISSIONS) if role == "owner" else list(permissions or [])
         lines = ["🤖 CyanDeal — lệnh anh/chị được cấp quyền"]
@@ -353,6 +360,9 @@ class TelegramAdminBot:
         if not allowed and role != "owner":
             lines.append("Chưa được cấp quyền chạy lệnh vận hành.")
         lines.append("Mỗi trang /recent hiển thị tối đa 10 deal.")
+        if "schedule" in allowed or role == "owner":
+            lines.append("/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước (mặc định 15)")
+            lines.append("/xoalich ID — xóa lịch; /batlich ID hoặc /tatlich ID — bật/tắt lịch.")
         return "\n".join(lines)
 
     def _recent_page(self, chat_id: str, window: int, page: int, message_id=None):
@@ -388,6 +398,50 @@ class TelegramAdminBot:
             self._send(chat_id, body, keyboard or None)
         else:
             self._edit(chat_id, message_id, body, keyboard or None)
+
+    def _schedule_keyboard(self, items: list[dict]):
+        keyboard = []
+        for item in items[:20]:
+            toggle_text = "⏸ Tắt" if item.get("active") else "▶ Bật"
+            keyboard.append([
+                {"text": f"{toggle_text} · {item['id']}", "callback_data": f"sched|toggle|{item['id']}"},
+                {"text": f"🗑 Xóa · {item['id']}", "callback_data": f"sched|delete|{item['id']}"},
+            ])
+        return keyboard
+
+    def _schedule_list_text(self, user_id: str) -> tuple[str, list[list[dict]] | None]:
+        items = self.schedule_store.list_for_user(user_id)
+        if not items:
+            return ("⏰ ANH CHƯA CÓ LỊCH SĂN DEAL NÀO.\\n\\n"
+                    "Tạo lịch bằng lệnh:\\n"
+                    "/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15\\n\\n"
+                    "Số 15 cuối là nhắc trước 15 phút; nhập 0 nếu không cần nhắc trước."), None
+        lines = ["⏰ LỊCH SĂN DEAL CỦA ANH"]
+        for item in sorted(items, key=lambda x: x["due_at"]):
+            due = datetime.fromisoformat(item["due_at"]).astimezone()
+            state = "🟢 ĐANG BẬT" if item["active"] else ("✅ HOÀN THÀNH" if "due" in item["sent"] else "⚪ ĐANG TẮT")
+            reminder = f"nhắc trước {item['reminder_minutes']} phút" if item["reminder_minutes"] else "không nhắc trước"
+            lines.append(f"\\n🆔 {item['id']} · {state}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 {reminder}")
+        if len(items) > 20:
+            lines.append("\\nChỉ hiển thị nút thao tác cho 20 lịch đầu tiên; dùng lệnh ID để quản lý lịch khác.")
+        return "\\n".join(lines), self._schedule_keyboard(items)
+
+    def _dispatch_due_schedules(self):
+        for item, phase in self.schedule_store.due_notifications():
+            due = datetime.fromisoformat(item["due_at"]).astimezone()
+            when = due.strftime("%d/%m/%Y lúc %H:%M")
+            if phase == "before":
+                message = (f"🔔 SẮP ĐẾN GIỜ SĂN DEAL!\\n\\nCòn {item['reminder_minutes']} phút nữa.\\n"
+                           f"⏰ {when}\\n🎯 {item['title']}\\n\\nChuẩn bị săn deal nhé anh!")
+            else:
+                message = (f"🚨 ĐẾN GIỜ SĂN DEAL!\\n\\n⏰ {when}\\n🎯 {item['title']}\\n\\n"
+                           "Anh kiểm tra deal ngay nhé!")
+            try:
+                self._send(item["chat_id"], message)
+                self.schedule_store.mark_sent(item["id"], phase)
+                self.log(f"Đã gửi nhắc lịch săn deal {item['id']} ({phase}).")
+            except Exception as exc:
+                self.log(f"Chưa gửi được lịch săn deal {item['id']}; sẽ thử lại: {exc}")
 
     def _handle_command(self, message: dict):
         chat = message.get("chat") or {}
@@ -437,7 +491,30 @@ class TelegramAdminBot:
                 lines.append(f"{mark} @{item.get('username')} {health}")
             self._send(chat_id, "\n".join(lines)[:3900] if len(lines) > 1 else "Chưa có kênh nào.")
         elif command == "/recent":
-            if not self.store.is_allowed(user_id, "recent"):
+            if data.startswith("sched|"):
+            if not self.store.is_allowed(user_id, "schedule"):
+                self._answer_callback(str(callback.get("id") or ""), "Không có quyền quản lý lịch.")
+                return
+            try:
+                _, action, schedule_id = data.split("|", 2)
+                if action == "delete":
+                    self.schedule_store.delete(user_id, schedule_id)
+                    result_text = f"Đã xóa lịch {schedule_id}."
+                elif action == "toggle":
+                    current = next((x for x in self.schedule_store.list_for_user(user_id) if x["id"] == schedule_id), None)
+                    if current is None:
+                        raise ValueError("Không tìm thấy lịch này.")
+                    updated = self.schedule_store.set_active(user_id, schedule_id, not current["active"])
+                    result_text = f"Đã {'bật' if updated['active'] else 'tắt'} lịch {schedule_id}."
+                else:
+                    raise ValueError("Nút thao tác không hợp lệ.")
+                body, keyboard = self._schedule_list_text(user_id)
+                self._edit(chat_id, message_id, body, keyboard)
+                self._answer_callback(str(callback.get("id") or ""), result_text)
+            except Exception as exc:
+                self._answer_callback(str(callback.get("id") or ""), str(exc))
+            return
+        if not self.store.is_allowed(user_id, "recent"):
                 self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền /recent.")
                 return
             window = 20
@@ -481,6 +558,45 @@ class TelegramAdminBot:
                 permissions = ", ".join(user.get("permissions", [])) or "chưa cấp lệnh"
                 lines.append(f"🛡 Admin: {name or user_id}{username} · {user_id} · {permissions}")
             self._send(chat_id, "\n".join(lines))
+        elif command == "/lich":
+            if not self.store.is_allowed(user_id, "schedule"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền quản lý lịch săn deal.")
+                return
+            body, keyboard = self._schedule_list_text(user_id)
+            self._send(chat_id, body, keyboard)
+        elif command == "/taolich":
+            if not self.store.is_allowed(user_id, "schedule"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền quản lý lịch săn deal.")
+                return
+            raw = text[len(parts[0]):].strip()
+            fields = [x.strip() for x in raw.split("|", 2)]
+            if len(fields) < 2:
+                self._send(chat_id, "Cú pháp:\\n/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước\\n\\nVí dụ:\\n/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15")
+                return
+            try:
+                reminder = int(fields[2]) if len(fields) == 3 else 15
+                item = self.schedule_store.add(user_id, chat_id, fields[0], fields[1], reminder)
+                due = datetime.fromisoformat(item["due_at"]).astimezone()
+                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\\n\\n🆔 {item['id']}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 Nhắc trước: {reminder} phút\\n\\nDùng /lich để xem và quản lý lịch.")
+            except Exception as exc:
+                self._send(chat_id, "❌ " + str(exc))
+        elif command in ("/xoalich", "/batlich", "/tatlich"):
+            if not self.store.is_allowed(user_id, "schedule"):
+                self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền quản lý lịch săn deal.")
+                return
+            if len(args) != 1:
+                self._send(chat_id, f"Cú pháp: {command} ID (xem ID bằng /lich).")
+                return
+            try:
+                if command == "/xoalich":
+                    self.schedule_store.delete(user_id, args[0])
+                    self._send(chat_id, f"🗑 Đã xóa lịch {args[0]}.")
+                else:
+                    active = command == "/batlich"
+                    self.schedule_store.set_active(user_id, args[0], active)
+                    self._send(chat_id, f"{'🟢 Đã bật' if active else '⚪ Đã tắt'} lịch {args[0]}.")
+            except Exception as exc:
+                self._send(chat_id, "❌ " + str(exc))
         elif command == "/addadmin":
             if role != "owner":
                 self._send(chat_id, "🔒 Chỉ Owner mới được cấp quyền Admin.")
@@ -584,6 +700,7 @@ class TelegramAdminBot:
             try:
                 self._set_commands()
                 self.poll_once()
+                self._dispatch_due_schedules()
                 if was_disconnected:
                     self.log("Bot quản trị Telegram đã kết nối lại.")
                     was_disconnected = False
