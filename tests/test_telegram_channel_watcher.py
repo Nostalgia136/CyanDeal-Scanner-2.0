@@ -26,15 +26,21 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         cases = (
             ("Mã đã dùng 90%", "none"),
             ("Voucher đã sử dụng 95%", "none"),
-            ("Giảm 50%", "error"),
-            ("Giảm 50%, mã đã dùng 90%", "error"),
+            ("Giảm 50%", "deal"),
+            ("Giảm 50%, mã đã dùng 90%", "deal"),
+            ("Giảm 70%", "error"),
+            ("Tiết kiệm 500.000đ", "error"),
+            ("Giảm 35%, tiết kiệm 200.000đ", "error"),
+            ("Giảm 35%, tiết kiệm 199.000đ", "deal"),
+            ("Giảm 50%, tiết kiệm 199.000đ", "deal"),
+            ("Đã sử dụng 80% voucher", "none"),
             ("Đã dùng 90%, giảm 30%", "none"),
             ("Kèo quỷ tai nghe Anker", "error"),
             ("Giá đáy lịch sử của SSD", "error"),
             ("Có phải lỗi giá không?", "none"),
             ("Không phải lỗi giá, chỉ là giá sale", "none"),
             ("Sạc giảm 35%", "deal"),
-            ("Sạc giảm tối đa 500.000đ", "deal"),
+            ("Sạc giảm tối đa 500.000đ", "error"),
             ("Tai nghe giá sản phẩm 500K", "none"),
         )
         for sample, expected in cases:
@@ -235,7 +241,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
 
     def test_voucher_filter_self_test_matrix(self):
         results = voucher_filter_self_test()
-        self.assertEqual(len(results), 12)
+        self.assertEqual(len(results), 18)
         self.assertTrue(all(item["passed"] for item in results), results)
 
     def test_percentage_and_discount_amount_thresholds_without_voucher_keywords(self):
@@ -244,19 +250,19 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(voucher_discount_percent("Giảm 35 phần trăm"), 35)
         self.assertEqual(voucher_discount_percent("Sale 35 %"), 35)
         self.assertEqual(voucher_alert_kind("Mã giảm giá 49%"), "deal")
-        self.assertEqual(voucher_alert_kind("Voucher 50%"), "error")
+        self.assertEqual(voucher_alert_kind("Voucher 50%"), "deal")
         self.assertEqual(voucher_alert_kind("Coupon 70%"), "error")
         self.assertEqual(voucher_alert_kind("Sản phẩm giảm giá 70%"), "error")
-        self.assertEqual(voucher_alert_kind("Húp mã giảm tối đa 500K"), "deal")
-        self.assertEqual(voucher_alert_kind("Giảm tối đa 500.000đ"), "deal")
-        self.assertEqual(voucher_alert_kind("Mã 25%, giảm tối đa 2 triệu"), "deal")
-        self.assertEqual(voucher_alert_kind("Voucher 25%, giảm đến 1.5tr"), "deal")
+        self.assertEqual(voucher_alert_kind("Húp mã giảm tối đa 500K"), "error")
+        self.assertEqual(voucher_alert_kind("Giảm tối đa 500.000đ"), "error")
+        self.assertEqual(voucher_alert_kind("Mã 25%, giảm tối đa 2 triệu"), "error")
+        self.assertEqual(voucher_alert_kind("Voucher 25%, giảm đến 1.5tr"), "error")
         self.assertIsNone(voucher_alert_kind("Giá sản phẩm 500K"))
         self.assertIsNone(voucher_alert_kind("Giảm giá 20%"))
 
     def test_voucher_threshold_routes_to_correct_chat(self):
         deal_post = ChannelPost(53001, "Tai nghe có voucher giảm 35%")
-        error_post = ChannelPost(53002, "Mã giảm giá 50% cho sạc Anker")
+        error_post = ChannelPost(53002, "Mã giảm giá 70% cho sạc Anker")
         watcher = TelegramChannelWatcher("unused.json", channels=(CHANNEL_SOURCES[0],))
         self.assertEqual(watcher._source_match(deal_post, CHANNEL_SOURCES[0])[0], "deal")
         self.assertEqual(watcher._source_match(error_post, CHANNEL_SOURCES[0])[0], "error")
@@ -272,7 +278,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         self.assertEqual(send_text.call_count, 2)
         self.assertEqual(send_text.call_args_list[0].args[1], "main-chat")
         self.assertEqual(send_text.call_args_list[1].args[1], "error-chat")
-        self.assertIn("Mã giảm giá 50%", send_text.call_args_list[1].args[2])
+        self.assertIn("Mã giảm giá 70%", send_text.call_args_list[1].args[2])
 
     def test_manual_check_reads_channel_without_sending_or_advancing_cursor(self):
         with tempfile.TemporaryDirectory() as folder:

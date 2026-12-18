@@ -37,9 +37,9 @@ class TestLabProductionRendererTests(unittest.TestCase):
         self.assertIn("Điều kiện áp dụng", data["full_message"])
         self.assertFalse(data["message_truncated"])
 
-    def test_cash_discount_500k_is_classified_as_deal(self):
+    def test_cash_discount_500k_is_classified_as_error_group(self):
         data = build_preview("amount")
-        self.assertEqual(data["kind"], "deal")
+        self.assertEqual(data["kind"], "error")
         self.assertIn("500.000đ", data["full_message"])
 
     def test_preview_does_not_claim_a_fixed_number_of_active_channels(self):
@@ -49,7 +49,7 @@ class TestLabProductionRendererTests(unittest.TestCase):
 
     def test_actual_classifier_threshold_matrix_passes(self):
         results = rule_self_test()
-        self.assertEqual(len(results), 8)
+        self.assertEqual(len(results), 10)
         self.assertTrue(all(item["passed"] for item in results), results)
 
     def test_unknown_scenario_is_rejected(self):

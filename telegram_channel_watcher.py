@@ -308,6 +308,11 @@ USAGE_PERCENT_PREFIX = re.compile(
     r"(?:da dung|da su dung|su dung|da ap dung|ap dung|da doi|da nhan)\b"
     r"|\b(?:da dung|da su dung|su dung|da ap dung|ap dung)\b)\s*$"
 )
+NON_DISCOUNT_PERCENT_PREFIX = re.compile(
+    r"(?:\b(?:pin|battery|dung luong|hoan thanh|da hoan thanh|"
+    r"tien do|do chai|danh gia|rating|ty le|phan tram su dung|"
+    r"muc su dung|con lai)\b.{0,24})$"
+)
 HYPE_ERROR_PHRASES = (
     "keo quy", "keo huy diet", "keo diet", "keo dien", "keo khung",
     "keo khong tuong", "gia khong tuong", "re sap san", "gia sap san",
@@ -328,7 +333,7 @@ def voucher_discount_percent(text: str) -> float | None:
     values = []
     for match in PERCENT_PATTERN.finditer(normalized):
         left = normalized[max(0, match.start() - 42):match.start()]
-        if USAGE_PERCENT_PREFIX.search(left):
+        if USAGE_PERCENT_PREFIX.search(left) or NON_DISCOUNT_PERCENT_PREFIX.search(left):
             continue
         try:
             value = float(match.group(1).replace(",", "."))
@@ -366,11 +371,20 @@ def discount_amount_vnd(text: str) -> int | None:
 
 
 def voucher_alert_kind(text: str) -> str | None:
-    """Classify deals: >=50% is error group; >=35% or >=500k savings is normal group."""
+    """Route standout deals to 💥 using the approved OR/AND thresholds."""
     percent = voucher_discount_percent(text)
-    if percent is not None and percent >= 50:
+    savings = discount_amount_vnd(text) or 0
+
+    # Any one of these is sufficient:
+    # 1) discount >= 70%; 2) savings >= 500,000 VND;
+    # 3) discount >= 35% AND savings >= 200,000 VND.
+    if (
+        (percent is not None and percent >= 70)
+        or savings >= 500_000
+        or (percent is not None and percent >= 35 and savings >= 200_000)
+    ):
         return "error"
-    if (percent is not None and percent >= 35) or (discount_amount_vnd(text) or 0) >= 500_000:
+    if percent is not None and percent >= 35:
         return "deal"
     return None
 
@@ -424,15 +438,21 @@ def voucher_filter_self_test() -> list[dict]:
     cases = (
         ("35% không cần từ voucher", "Tai nghe Bluetooth giảm 35%", "deal"),
         ("49% vẫn là deal", "Sạc Anker giảm 49%", "deal"),
-        ("50% chuyển lỗi giá", "Tai nghe Bluetooth giảm 50%", "error"),
+        ("50% chưa đủ điều kiện 💥", "Tai nghe Bluetooth giảm 50%", "deal"),
         ("Mã đã dùng 90%", "Mã đã dùng 90%", "none"),
         ("Voucher đã sử dụng 95%", "Voucher đã sử dụng 95%", "none"),
-        ("Giảm 50%, mã đã dùng 90%", "Giảm 50%, mã đã dùng 90%", "error"),
+        ("Giảm 50%, mã đã dùng 90%", "Giảm 50%, mã đã dùng 90%", "deal"),
+        ("Giảm 70%", "Tai nghe giảm 70%", "error"),
+        ("Tiết kiệm 500K", "Sạc Anker tiết kiệm 500.000đ", "error"),
+        ("Giảm 35% + tiết kiệm 200K", "Tai nghe giảm 35%, tiết kiệm 200.000đ", "error"),
+        ("Giảm 35% + tiết kiệm 199K", "Tai nghe giảm 35%, tiết kiệm 199.000đ", "deal"),
+        ("Giảm 50% + tiết kiệm 199K", "Tai nghe giảm 50%, tiết kiệm 199.000đ", "deal"),
+        ("Đã sử dụng 80% voucher", "Đã sử dụng 80% voucher", "none"),
         ("Đã dùng 90%, giảm 30%", "Đã dùng 90%, giảm 30%", "none"),
         ("Kèo quỷ", "Kèo quỷ tai nghe Anker", "error"),
         ("Đáy lịch sử", "Giá đáy lịch sử của SSD", "error"),
         ("Hỏi về lỗi giá", "Có phải lỗi giá không?", "none"),
-        ("Giảm tối đa 500K", "Sạc Anker giảm tối đa 500.000đ", "deal"),
+        ("Giảm tối đa 500K", "Sạc Anker giảm tối đa 500.000đ", "error"),
         ("Giá sản phẩm 500K", "Tai nghe giá sản phẩm 500K", "none"),
     )
     results = []
