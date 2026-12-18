@@ -4,7 +4,7 @@ name: Build Windows EXE
 on:
   workflow_dispatch:
   pull_request:
-    branches: [ main, master, rebuild/precision-deal-filter, baseline/build-250, integration/cyandeal-build468-next ]
+    branches: [ main, master, rebuild/precision-deal-filter, baseline/build-250, integration/cyandeal-build468-next, feature/cyandeal-multidevice-sync-build507 ]
     paths:
       - '**.py'
       - 'requirements.txt'
