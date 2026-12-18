@@ -33,7 +33,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             ("Giảm 35%, tiết kiệm 200.000đ", "error"),
             ("Giảm 35%, tiết kiệm 199.000đ", "deal"),
             ("Giảm 50%, tiết kiệm 199.000đ", "deal"),
-            ("Bài tổng hợp nhiều mã:\\nMã VIP giảm 25% tối đa 200K\\nMã MXH giảm 50% tối đa 50K", "deal"),
+            ("Bài tổng hợp nhiều mã:\nMã VIP giảm 25% tối đa 200K\nMã MXH giảm 50% tối đa 50K", "deal"),
             ("Mã VIP giảm 25% tối đa 200K, mã MXH giảm 50% tối đa 50K", "deal"),
             ("Đã sử dụng 80% voucher", "none"),
             ("Đã dùng 90%, giảm 30%", "none"),
@@ -184,7 +184,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
         )
 
     def test_relay_sends_source_image_and_original_text_without_buttons(self):
-        post = ChannelPost(51047, "Lỗi giá tai nghe Bluetooth\\nMô tả đầy đủ.", "https://cdn.example/post.jpg", ["https://www.lazada.vn/products/earbuds"])
+        post = ChannelPost(51047, "Lỗi giá tai nghe Bluetooth\nMô tả đầy đủ.", "https://cdn.example/post.jpg", ["https://www.lazada.vn/products/earbuds"])
         with patch("telegram_channel_watcher.send_photo") as send_image, patch("telegram_channel_watcher.send_message") as send_text:
             result = TelegramChannelWatcher._relay_post(post, "token", "123")
         self.assertTrue(result)
