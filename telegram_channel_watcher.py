@@ -371,22 +371,41 @@ def discount_amount_vnd(text: str) -> int | None:
 
 
 def voucher_alert_kind(text: str) -> str | None:
-    """Route standout deals to 💥 using the approved OR/AND thresholds."""
-    percent = voucher_discount_percent(text)
-    savings = discount_amount_vnd(text) or 0
+    """Classify each voucher offer independently; never combine figures from different lines."""
+    # A channel post may list several unrelated vouchers. Pairing the highest
+    # percentage in the whole post with the highest cap from another voucher
+    # creates false error-price alerts (e.g. 50% + a separate 200K cap).
+    # Telegram's formatted voucher lists put each offer on its own line.
+    # Keep each line independent while allowing comma-separated details of
+    # the same offer (e.g. "Giảm 35%, tiết kiệm 200K").
+    segments = []
+    for line in str(text or "").splitlines():
+        # Also separate two explicitly introduced offers written on one line.
+        parts = re.split(
+            r",\\s*(?=(?:back\\s+ma|ma(?:\\s+giam)?|voucher|coupon|"
+            r"cao\\s+xu|x\\d+\\s+ma)\\b)",
+            line,
+            flags=re.IGNORECASE,
+        )
+        segments.extend(part for part in parts if part.strip())
+    if not segments:
+        segments = [str(text or "")]
 
-    # Any one of these is sufficient:
-    # 1) discount >= 70%; 2) savings >= 500,000 VND;
-    # 3) discount >= 35% AND savings >= 200,000 VND.
-    if (
-        (percent is not None and percent >= 70)
-        or savings >= 500_000
-        or (percent is not None and percent >= 35 and savings >= 200_000)
-    ):
-        return "error"
-    if percent is not None and percent >= 35:
-        return "deal"
-    return None
+    found_deal = False
+    for segment in segments:
+        percent = voucher_discount_percent(segment)
+        savings = discount_amount_vnd(segment) or 0
+
+        # Apply the thresholds only to values belonging to this one offer.
+        if (
+            (percent is not None and percent >= 70)
+            or savings >= 500_000
+            or (percent is not None and percent >= 35 and savings >= 200_000)
+        ):
+            return "error"
+        if percent is not None and percent >= 35:
+            found_deal = True
+    return "deal" if found_deal else None
 
 
 def error_price_signal(text: str) -> tuple[str, tuple[str, ...]]:
