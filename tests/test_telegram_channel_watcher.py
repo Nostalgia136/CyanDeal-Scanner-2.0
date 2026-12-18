@@ -33,6 +33,7 @@ class TelegramChannelWatcherTests(unittest.TestCase):
             ("Giảm 35%, tiết kiệm 200.000đ", "error"),
             ("Giảm 35%, tiết kiệm 199.000đ", "deal"),
             ("Giảm 50%, tiết kiệm 199.000đ", "deal"),
+            ("Bài tổng hợp nhiều mã: 25% tối đa 200K ở mã VIP, 50% tối đa 50K ở mã MXH", "deal"),
             ("Đã sử dụng 80% voucher", "none"),
             ("Đã dùng 90%, giảm 30%", "none"),
             ("Kèo quỷ tai nghe Anker", "error"),
