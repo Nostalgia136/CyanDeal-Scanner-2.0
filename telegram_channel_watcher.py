@@ -379,8 +379,11 @@ def voucher_alert_kind(text: str) -> str | None:
     # Keep each line independent while allowing comma-separated details of
     # the same offer (e.g. "Giảm 35%, tiết kiệm 200K").
     segments = []
-    for line in str(text or "").splitlines():
-        # Also separate two explicitly introduced offers written on one line.
+    for raw_line in str(text or "").splitlines():
+        # Normalize Vietnamese accents before matching offer labels such as
+        # "mã MXH"; otherwise the split misses accented "mã" and combines
+        # the percentage of one voucher with the cap of another.
+        line = _plain_text(raw_line)
         parts = re.split(
             r",\s*(?=(?:back\s+ma|ma(?:\s+giam)?|voucher|coupon|"
             r"cao\s+xu|x\d+\s+ma)\b)",
