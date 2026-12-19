@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from telegram_schedule import DealScheduleStore
+from telegram_schedule import DealScheduleStore, parse_schedule_message
 
 
 class DealScheduleStoreTests(unittest.TestCase):
@@ -18,6 +18,28 @@ class DealScheduleStoreTests(unittest.TestCase):
 
     def future_text(self, minutes=60):
         return (self.now + timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M")
+
+    def test_parse_short_schedule_defaults_to_five_minutes_and_current_year(self):
+        now = datetime(2026, 12, 18, 9, 0).astimezone()
+        due_text, title, reminder = parse_schedule_message("19/12 9:00 Săn deal 100%", now)
+        self.assertEqual(due_text, "2026-12-19 09:00")
+        self.assertEqual(title, "Săn deal 100%")
+        self.assertEqual(reminder, 5)
+
+    def test_parse_short_schedule_accepts_explicit_reminder(self):
+        now = datetime(2026, 12, 18, 9, 0).astimezone()
+        due_text, title, reminder = parse_schedule_message("19/12 12:00 Săn deal 100%, 1p", now)
+        self.assertEqual(due_text, "2026-12-19 12:00")
+        self.assertEqual(title, "Săn deal 100%")
+        self.assertEqual(reminder, 1)
+
+    def test_parse_short_schedule_validates_date_and_time(self):
+        now = datetime(2026, 12, 18, 9, 0).astimezone()
+        with self.assertRaises(ValueError):
+            parse_schedule_message("32/12 25:00 Deal", now)
+        with self.assertRaises(ValueError):
+            parse_schedule_message("19/12 Deal", now)
+
 
     def test_add_persists_local_timezone_and_user_scope(self):
         item = self.store.add("1001", "1001", self.future_text(), "Deal giảm 50%", 15, now=self.now)
