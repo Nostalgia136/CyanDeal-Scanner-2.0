@@ -93,15 +93,21 @@ class CyanDealApp:
         self.root.after(3000, self._periodic_refresh_admin_users)
 
     def _on_workspace_mousewheel(self, event):
-        """Scroll the current workspace vertically with the mouse wheel."""
+        """Route the wheel to the active tab's sole vertical scroll container."""
         try:
-            if self.page_canvas.winfo_exists():
-                self.page_canvas.yview_scroll(int(-event.delta / 120), "units")
-        except tk.TclError:
+            if getattr(self, "_active_tab", "") == "rules":
+                target = self.rules_canvas
+            else:
+                target = self.page_canvas
+            if target.winfo_exists():
+                units = int(-event.delta / 120)
+                if units:
+                    target.yview_scroll(units, "units")
+        except (tk.TclError, AttributeError):
             pass
 
     def _on_workspace_horizontal_wheel(self, event):
-        """Allow Shift+wheel to move the workspace horizontally."""
+        """Keep horizontal workspace scrolling unchanged outside the rules tab."""
         try:
             if self.page_canvas.winfo_exists():
                 self.page_canvas.xview_scroll(int(-event.delta / 120), "units")
@@ -224,8 +230,15 @@ class CyanDealApp:
             # The native Vista theme can ignore custom selected-tab colors on some Windows builds.
             if "clam" in style.theme_names():
                 style.theme_use("clam")
+            app_bg = "#f3f4f6"
             style.configure(".", font=("Segoe UI", 16))
-            style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937")
+            # Keep all structural ttk frames and labels on the same workspace
+            # surface as the Tk canvases; otherwise theme defaults show white bands.
+            style.configure("TFrame", background=app_bg)
+            style.configure("Workspace.TFrame", background=app_bg)
+            style.configure("TLabelframe", background=app_bg)
+            style.configure("Section.TLabelframe", background=app_bg)
+            style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937", background=app_bg)
             style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
             # Hide the native dotted focus rectangle while keeping keyboard
             # focus usable; pressed buttons get a clear sunken interaction state.
@@ -244,10 +257,11 @@ class CyanDealApp:
         except tk.TclError:
             pass
 
-        shell = ttk.Frame(self.root, padding=12)
+        self.root.configure(bg=app_bg)
+        shell = ttk.Frame(self.root, padding=12, style="Workspace.TFrame")
         shell.pack(fill="both", expand=True)
 
-        header = ttk.Frame(shell)
+        header = ttk.Frame(shell, style="Workspace.TFrame")
         header.pack(fill="x", pady=(0, 8))
         ttk.Label(header, text="CyanDeal Scanner 2.0", style="Header.TLabel").pack(side="left")
         ttk.Label(
@@ -258,55 +272,41 @@ class CyanDealApp:
 
         # Focus-free navigation labels avoid the dotted Windows focus rectangle
         # entirely. Each tab is a flat clickable surface with explicit selected colors.
-        app_bg = "#f3f4f6"
         nav = tk.Frame(shell, bg=app_bg, bd=0, highlightthickness=0)
         nav.pack(fill="x", pady=(0, 8))
         # Scrollable workspace: vertical scrolling is always available and
         # horizontal scrolling appears when the window is narrower than the
         # readable content width. The page itself still expands with the window.
-        workspace = ttk.Frame(shell)
+        workspace = ttk.Frame(shell, style="Workspace.TFrame")
         workspace.pack(fill="both", expand=True)
         self.page_canvas = tk.Canvas(
             workspace, bg="#f3f4f6", bd=0, highlightthickness=0,
             xscrollincrement=24, yscrollincrement=24,
         )
-        vertical_scroll = ttk.Scrollbar(
+        self.vertical_scroll = ttk.Scrollbar(
             workspace, orient="vertical", command=self.page_canvas.yview
         )
         horizontal_scroll = ttk.Scrollbar(
             workspace, orient="horizontal", command=self.page_canvas.xview
         )
         self.page_canvas.configure(
-            yscrollcommand=vertical_scroll.set,
+            yscrollcommand=self.vertical_scroll.set,
             xscrollcommand=horizontal_scroll.set,
         )
         self.page_canvas.grid(row=0, column=0, sticky="nsew")
-        vertical_scroll.grid(row=0, column=1, sticky="ns")
+        self.vertical_scroll.grid(row=0, column=1, sticky="ns")
         horizontal_scroll.grid(row=1, column=0, sticky="ew")
         workspace.rowconfigure(0, weight=1)
         workspace.columnconfigure(0, weight=1)
-        # place()-managed tab pages do not contribute to their parent's
-        # requested geometry. Give the canvas host a real scrollable size;
-        # otherwise its height collapses to ~1 px and every tab looks blank.
-        page_host = ttk.Frame(self.page_canvas, width=1100, height=1100)
-        page_host.configure(width=1100, height=1100)
+        # Tab pages are place-managed, so size the host from the active page
+        # instead of forcing every tab to 1100 px tall. This removes the large
+        # empty tail on short tabs while preserving scrolling for long pages.
+        page_host = ttk.Frame(self.page_canvas, style="Workspace.TFrame")
         self._page_window = self.page_canvas.create_window(
-            (0, 0), window=page_host, anchor="nw", width=1100, height=1100
+            (0, 0), window=page_host, anchor="nw"
         )
-        page_host.bind(
-            "<Configure>",
-            lambda _event: self.page_canvas.configure(
-                scrollregion=self.page_canvas.bbox("all")
-            ),
-        )
-        self.page_canvas.bind(
-            "<Configure>",
-            lambda event: self.page_canvas.itemconfigure(
-                self._page_window,
-                width=max(event.width, 1100),
-                height=1100,
-            ),
-        )
+        self.page_host = page_host
+        self.page_canvas.bind("<Configure>", lambda _event: self.root.after_idle(self._resize_workspace))
         self.page_canvas.bind_all("<MouseWheel>", self._on_workspace_mousewheel)
         self.page_canvas.bind_all("<Shift-MouseWheel>", self._on_workspace_horizontal_wheel)
 
@@ -332,11 +332,11 @@ class CyanDealApp:
             nav.columnconfigure(column, weight=1, uniform="tabs")
             self._tab_buttons[key] = button
 
-        overview = ttk.Frame(page_host, padding=10)
-        channels_tab = ttk.Frame(page_host, padding=10)
-        rules_tab = ttk.Frame(page_host, padding=10)
-        users_tab = ttk.Frame(page_host, padding=10)
-        log_tab = ttk.Frame(page_host, padding=10)
+        overview = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        channels_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        rules_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        users_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        log_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         self._tab_frames = {
             "overview": overview,
             "channels": channels_tab,
@@ -366,7 +366,7 @@ class CyanDealApp:
             action_row, text="Kiểm tra các kênh đang bật", command=self.check_channels,
             font=("Segoe UI", 14, "bold"), fg="#ffffff", bg="#2563eb",
             activeforeground="#ffffff", activebackground="#1d4ed8",
-            relief="raised", overrelief="raised", active="!disabled",
+            relief="raised", overrelief="raised",
             highlightthickness=0, bd=0, width=25, height=1,
             padx=12, pady=6, cursor="hand2",
         )
@@ -485,9 +485,38 @@ class CyanDealApp:
         manager.columnconfigure(0, weight=1)
         self._refresh_channel_list()
 
+        # Give this long settings tab its own scrollable content area. The
+        # other tabs retain their existing workspace scrolling unchanged.
+        rules_viewport = ttk.Frame(rules_tab)
+        rules_viewport.pack(fill="both", expand=True)
+        self.rules_canvas = tk.Canvas(
+            rules_viewport, bd=0, highlightthickness=0, background="#f3f4f6",
+            yscrollincrement=24,
+        )
+        rules_scrollbar = ttk.Scrollbar(
+            rules_viewport, orient="vertical", command=self.rules_canvas.yview
+        )
+        rules_content = ttk.Frame(self.rules_canvas, padding=(2, 2, 12, 12))
+        rules_window = self.rules_canvas.create_window(
+            (0, 0), window=rules_content, anchor="nw"
+        )
+        self.rules_canvas.configure(yscrollcommand=rules_scrollbar.set)
+        self.rules_canvas.pack(side="left", fill="both", expand=True)
+        rules_scrollbar.pack(side="right", fill="y")
+        rules_content.bind(
+            "<Configure>",
+            lambda _event: self.rules_canvas.configure(
+                scrollregion=self.rules_canvas.bbox("all")
+            ),
+        )
+        self.rules_canvas.bind(
+            "<Configure>",
+            lambda event: self.rules_canvas.itemconfigure(rules_window, width=event.width),
+        )
+
         # Connection and filtering rules are secondary settings.
         connection = ttk.LabelFrame(
-            rules_tab, text="Kết nối Telegram", padding=10
+            rules_content, text="Kết nối Telegram", padding=10
         )
         connection.pack(fill="x", pady=(0, 8))
         self._field(connection, "Bot Token", self.token, 0, secret=True)
@@ -583,32 +612,33 @@ class CyanDealApp:
             "channels": "Xem tình trạng kênh (/channels)",
             "test": "Gửi tin thử (/test)",
             "admins": "Xem danh sách quyền (/admins)",
+            "schedule": "Tạo và quản lý lịch cá nhân (/taolich, /lich...)",
         }
         for key, label in permission_labels.items():
             var = tk.BooleanVar(value=False)
             self.permission_vars[key] = var
-            check = ttk.Checkbutton(access_inner, text=label, variable=var)
+            check = ttk.Checkbutton(access_inner, text=label, variable=var, takefocus=0)
             check.pack(anchor="w", fill="x", pady=3)
             self.permission_checkbuttons[key] = check
         ttk.Separator(access_inner).pack(fill="x", pady=8)
         self.set_owner_button = ttk.Button(
-            access_inner, text="Đặt người này làm Owner", command=self._set_owner_from_ui
+            access_inner, text="Đặt người này làm Owner", command=self._set_owner_from_ui, takefocus=0
         )
         self.set_owner_button.pack(fill="x", pady=3)
         self.grant_admin_button = ttk.Button(
-            access_inner, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui
+            access_inner, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui, takefocus=0
         )
         self.grant_admin_button.pack(fill="x", pady=3)
         self.save_permissions_button = ttk.Button(
-            access_inner, text="Lưu quyền từng lệnh", command=self._save_admin_permissions
+            access_inner, text="Lưu các quyền đã chọn", command=self._save_admin_permissions, takefocus=0
         )
         self.save_permissions_button.pack(fill="x", pady=3)
         self.remove_admin_button = ttk.Button(
-            access_inner, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui
+            access_inner, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui, takefocus=0
         )
         self.remove_admin_button.pack(fill="x", pady=3)
         ttk.Button(
-            access_inner, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True)
+            access_inner, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True), takefocus=0
         ).pack(fill="x", pady=(8, 3))
         ttk.Label(
             access_inner,
@@ -617,36 +647,48 @@ class CyanDealApp:
         ).pack(anchor="w", fill="x", pady=(8, 0))
         self._refresh_admin_users()
 
-        rules = ttk.LabelFrame(rules_tab, text="Quy tắc nhận deal hiện tại", padding=10)
+        rules = ttk.LabelFrame(rules_content, text="Quy tắc nhận deal hiện tại", padding=10)
         rules.pack(fill="both", expand=True)
         ttk.Label(
             rules,
-            text="NHÓM DEAL CYAN: Chuyển bài khi nhận diện được sản phẩm công nghệ/phụ kiện "
-                 "hoặc có link sản phẩm từ sàn được hỗ trợ.",
+            text="NHÓM DEAL CYAN (🍀): Trong các kênh Telegram đang bật, nhận bài khi có ít nhất một dấu hiệu: "
+                 "nhận diện được sản phẩm thuộc danh mục công nghệ/phụ kiện; có đường dẫn sản phẩm từ sàn "
+                 "được hỗ trợ; hoặc bài có ảnh đính kèm. Vì vậy bài không cần ghi giá, phần trăm giảm, "
+                 "voucher hay từ khóa sale/deal mới được nhận.",
             wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Không yêu cầu bài phải có phần trăm giảm, giá tiền, voucher hay từ khóa sale/deal.",
-            wraplength=1050, justify="left",
-        ).pack(anchor="w", pady=(5, 0))
-        ttk.Label(
-            rules,
-            text="Loại bài viral không liên quan; sản phẩm ngoài nhóm công nghệ/phụ kiện chỉ được nhận "
-                 "khi có link sản phẩm sàn hợp lệ.",
+            text="Nếu bài không có tín hiệu lỗi giá hoặc tín hiệu giảm từ 35% trở lên, bài chỉ có chữ "
+                 "sẽ được nhận khi nhận diện được sản phẩm công nghệ/phụ kiện hoặc có link sàn hợp lệ. "
+                 "Bài có ảnh đính kèm trong kênh đang theo dõi vẫn được nhận dù phần mô tả ít chữ. "
+                 "Điều này có thể khiến ảnh không liên quan lọt qua, nên anh hãy kiểm tra cả nhóm bài ảnh "
+                 "để đánh giá tỷ lệ nhận nhầm. Bộ lọc không chuyển nguyên văn mọi bài trong kênh.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
         ttk.Separator(rules, orient="horizontal").pack(fill="x", pady=8)
         ttk.Label(
             rules,
-            text="NHÓM LỖI GIÁ: Giữ bộ lọc riêng — giảm từ 50% hoặc có cụm từ/kèo cực mạnh; "
-                 "bài sản phẩm phù hợp có từ 50 bình luận cũng được xem xét.",
+            text="NHÓM LỖI GIÁ (💥): Bài được chuyển vào nhóm này nếu có ít nhất một tín hiệu: "
+                 "có từ khóa lỗi giá đã cấu hình; có cụm từ/kèo mạnh như kèo quỷ, kèo hủy diệt, "
+                 "giá không tưởng, rẻ sập sàn, đáy lịch sử; giảm từ 70% trở lên; tiết kiệm từ 500.000đ "
+                 "trở lên; hoặc đồng thời giảm từ 35% trở lên và tiết kiệm từ 200.000đ trở lên.",
             wraplength=1050, justify="left",
         ).pack(anchor="w")
         ttk.Label(
             rules,
-            text="Phần trăm mã/voucher đã sử dụng không tính là phần trăm giảm giá. "
-                 "Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính.",
+            text="Ngoài các tín hiệu trên, bài đã được nhận diện là nội dung liên quan đến sản phẩm mà có "
+                 "từ 50 bình luận trở lên cũng được xếp vào nhóm lỗi giá. Mức giảm từ 35% trở lên nhưng "
+                 "chưa đạt ngưỡng lỗi giá được xếp vào nhóm deal thường (🍀); riêng tín hiệu giảm từ 35% "
+                 "cũng có thể đưa bài vào nhóm deal thường dù chưa nhận diện được sản phẩm. "
+                 "Tín hiệu lỗi giá được xét trước điều kiện liên quan sản phẩm.",
+            wraplength=1050, justify="left",
+        ).pack(anchor="w", pady=(5, 0))
+        ttk.Label(
+            rules,
+            text="Phần trăm mã/voucher đã sử dụng, phần trăm pin/dung lượng/tiến độ/đánh giá "
+                 "không được tính là phần trăm giảm giá; giá bán sản phẩm không bị nhầm thành "
+                 "mức tiền tiết kiệm. Nếu chưa cấu hình Chat ID lỗi giá, cảnh báo sẽ gửi về nhóm chính.",
             wraplength=1050, justify="left",
         ).pack(anchor="w", pady=(5, 0))
 
@@ -677,7 +719,7 @@ class CyanDealApp:
         ).pack(anchor="w", pady=(8, 0))
 
     def _show_tab(self, selected):
-        """Show one page and update the focus-free flat navigation colors."""
+        """Show one page, expose only its relevant scrollbar, and resize the host."""
         for name, button in self._tab_buttons.items():
             active = name == selected
             button.configure(
@@ -685,7 +727,37 @@ class CyanDealApp:
                 fg="#ffffff" if active else "#475569",
                 relief="flat", bd=0, highlightthickness=0,
             )
+        self._active_tab = selected
         self._tab_frames[selected].tkraise()
+        # The rules tab owns its own vertical scroll area. Hide the outer
+        # scrollbar there so users never see two competing vertical bars.
+        if selected == "rules":
+            self.vertical_scroll.grid_remove()
+        else:
+            self.vertical_scroll.grid()
+        self.root.after_idle(self._resize_workspace)
+
+    def _resize_workspace(self):
+        """Fit short tabs to the viewport and let only genuinely long tabs scroll."""
+        try:
+            if not self.page_canvas.winfo_exists():
+                return
+            page = self._tab_frames.get(getattr(self, "_active_tab", "overview"))
+            if page is None:
+                return
+            viewport_w = max(1, self.page_canvas.winfo_width())
+            viewport_h = max(1, self.page_canvas.winfo_height())
+            requested_h = max(1, page.winfo_reqheight())
+            host_w = max(viewport_w, 1100)
+            host_h = max(viewport_h, requested_h)
+            self.page_canvas.itemconfigure(
+                self._page_window, width=host_w, height=host_h
+            )
+            self.page_canvas.configure(scrollregion=(0, 0, host_w, host_h))
+            self.page_canvas.xview_moveto(0)
+            self.page_canvas.yview_moveto(0)
+        except (tk.TclError, AttributeError):
+            return
 
     @staticmethod
     def _field(parent, label, variable, row, secret=False):
@@ -1097,7 +1169,7 @@ class CyanDealApp:
                 "Anh có thể nhập kênh khác để tiếp tục."
             )
     def test_telegram(self):
-        """Send normal, voucher-only and error-group samples through the production renderer."""
+        """Run fake posts through the production source matcher before sending them."""
         if not self._save():
             return
         try:
@@ -1105,42 +1177,70 @@ class CyanDealApp:
                 "https://images.unsplash.com/photo-1505740420928-5e560c06d30e"
                 "?auto=format&fit=crop&w=900&q=85"
             )
+            source = ChannelSource("kiemthunoibo", "KIỂM THỬ NỘI BỘ")
+            now_id = int(time.time())
             samples = (
                 (
+                    "Deal thường — sản phẩm không cần giảm giá",
                     ChannelPost(
-                        post_id=int(time.time()),
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá cũ: 500.000đ\nGiá sale: 275.000đ\nGiảm 45%.",
-                        photo_url=sample_image,
-                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                        post_id=now_id,
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá tham khảo: 500.000đ. "
+                             "Bài thử không có phần trăm giảm hay từ khóa sale.",
+                        links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
                     ),
                     "deal",
                 ),
                 (
+                    "Voucher-only — ảnh voucher, không có sản phẩm",
                     ChannelPost(
-                        post_id=int(time.time()) + 1,
-                        text="MÃ GIẢM GIÁ TOÀN SÀN\nMã giảm 500.000đ cho đơn đủ điều kiện.\nVí dụ kiểm thử, không phải mã đang hoạt động.",
-                        links=[],
+                        post_id=now_id + 1,
+                        text="MÃ GIẢM GIÁ TOÀN SÀN\\nMã giảm 10% cho đơn đủ điều kiện. "
+                             "Ví dụ kiểm thử, không phải mã đang hoạt động.",
+                        photo_url=sample_image,
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
                     ),
                     "deal",
                 ),
                 (
+                    "Lỗi giá — giảm 70%",
                     ChannelPost(
-                        post_id=int(time.time()) + 2,
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá tham khảo: 1.290.000đ\nGiá sale: 645.000đ\nGiảm 50%.\nVí dụ kiểm thử, không phải ưu đãi đang diễn ra.",
-                        photo_url=sample_image,
-                        links=["https://www.lazada.vn/catalog/?q=tai%20nghe%20bluetooth"],
+                        post_id=now_id + 2,
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\n"
+                             "Giá tham khảo: 1.290.000đ\\nGiá thử: 387.000đ\\n"
+                             "Giảm 70%. Ví dụ kiểm thử, không phải ưu đãi đang diễn ra.",
+                        links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
                         channel_label="KIỂM THỬ NỘI BỘ",
                     ),
                     "error",
                 ),
             )
+            rejected_post = ChannelPost(
+                post_id=now_id + 3,
+                text="Bài trò chuyện không liên quan sản phẩm, không có link hoặc ảnh.",
+                channel_username="kiemthunoibo",
+                channel_label="KIỂM THỬ NỘI BỘ",
+            )
+            rejected_kind = self.watcher._source_match(rejected_post, source)
+            if rejected_kind is not None:
+                raise RuntimeError(
+                    "Bộ lọc đang nhận nhầm mẫu không liên quan; dừng gửi test để anh không bị đánh giá sai."
+                )
+
             sent_count = 0
-            for sample_post, kind in samples:
+            for label, sample_post, expected_kind in samples:
+                actual = self.watcher._source_match(sample_post, source)
+                if actual is None:
+                    raise RuntimeError(f"Bộ lọc loại nhầm mẫu kiểm thử: {label}.")
+                actual_kind, _evidence = actual
+                if actual_kind != expected_kind:
+                    raise RuntimeError(
+                        f"Mẫu '{label}' đáng lẽ là {expected_kind} nhưng bộ lọc trả về {actual_kind}; "
+                        "đã dừng trước khi gửi để tránh hiển thị kết quả sai."
+                    )
                 if sent_count:
                     time.sleep(1.1)  # Respect Telegram's per-chat pacing during the manual demo.
                 sent = self.watcher._relay_post(
@@ -1148,20 +1248,24 @@ class CyanDealApp:
                     self.token.get().strip(),
                     self.chat.get().strip(),
                     watcher=self.watcher,
-                    kind=kind,
+                    kind=actual_kind,
                     error_chat_id=self.error_chat.get().strip(),
                 )
                 if not sent:
-                    raise RuntimeError(f"CyanDeal không tạo được mẫu {kind}.")
+                    raise RuntimeError(f"Không gửi được mẫu đã qua lọc: {label}.")
                 sent_count += 1
+
             messagebox.showinfo(
-                "Đã gửi 3 deal mẫu",
-                "Đã gửi qua đúng bộ hiển thị thật của CyanDeal: deal sản phẩm thường 🍀, "
-                "voucher-only 🎁 và deal lỗi giá 💥. Đây là dữ liệu giả lập; "
-                "mẫu giảm 50% không chứa cụm 'lỗi giá' nên không kích hoạt chuỗi cảnh báo.",
+                "Đã kiểm tra bộ lọc và gửi 3 mẫu",
+                "Cả 3 mẫu hợp lệ đã đi qua bộ lọc thật trước khi gửi:\\n"
+                "• Deal thường không cần giảm giá → 🍀\\n"
+                "• Voucher-only có ảnh → 🎁\\n"
+                "• Giảm 70% → 💥\\n\\n"
+                "Mẫu trò chuyện không liên quan đã bị bộ lọc loại đúng, không gửi thành deal. "
+                "Đây là dữ liệu giả lập; không phải ưu đãi đang hoạt động.",
             )
         except Exception as exc:
-            messagebox.showerror("Không gửi được deal mẫu", str(exc))
+            messagebox.showerror("Kiểm thử bộ lọc không đạt", str(exc))
 
     def test_error_price_sequence(self):
         """Send the exact production alert text five times inside one minute."""

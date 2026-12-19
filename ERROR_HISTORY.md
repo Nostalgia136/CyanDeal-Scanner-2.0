@@ -18,3 +18,33 @@
 - **Issue:** The independent-reminder and warning-body entries were accidentally joined by a literal `\\n` sequence, making the history difficult to read.
 - **Correction:** Restored a proper Markdown line break and made explicit that the manual test buttons send to the configured Telegram destination.
 - **Prevention:** Check rendered Markdown and review the complete history file after each update.
+
+## 2026-12-18 — Build #543 repeated Tkinter startup crash (`unknown option "-active"`)
+- **Observed failure:** The user launched Build #543 and the GUI stopped during `CyanDealApp._build()` with `_tkinter.TclError: unknown option "-active"`. The failing widget was a Tkinter button constructed with the unsupported keyword argument `active="!disabled"`.
+- **Root cause:** The correction had been made on the separate PR #24 branch (`fix/build524-tk-button-active`) but PR #24 remained Draft/unmerged. Build #543 was built from `feature/deal-filter-thresholds-build507`, which did not contain that correction. The fix therefore existed in GitHub but was not inherited by the branch used for Build #543.
+- **Correction:** Removed the unsupported `active=` keyword from the button constructor on `feature/telegram-deal-schedule` in commit `094b7e6bd62b9b8c4aa759dd4e2a9896b877b352`. Keep supported options such as `activeforeground` and `activebackground`.
+- **Verification:** GitHub Actions Build #545 for commit `094b7e6bd62b9b8c4aa759dd4e2a9896b877b352` completed successfully, including the repository unit-test step, Python compile step, and Windows EXE packaging step. This does **not** prove the GUI was manually launched on the user's PC; that runtime check remains outstanding.
+- **Process failure:** The existing history did not yet contain this Tkinter regression, and the build workflow had no dedicated guard against reintroducing the invalid button option. The isolated PR #24 fix was also not checked/integrated before creating Build #543.
+- **Prevention added:** Add an automated source-level regression test that rejects the unsupported `active=` keyword on `tk.Button(...)`; before every release build, check that all earlier required bug fixes are present on the exact head commit being packaged. Never treat a fix on a separate unmerged PR as inherited by another branch. Record the build number, exact traceback, root cause, fix commit, CI result, and remaining manual checks here whenever a new failure occurs.
+
+## 2026-12-19 — Simplified Telegram deal schedule creation
+- **User request:** Replace the long year-first command with a short day/month and 24-hour time format; allow /taolich followed by the schedule text in the next Telegram message.
+- **New format:** Send /taolich, then send `19/12 12:00 Săn deal 100%, 5p`. The year is inferred from the Windows machine's current local year. Hours may be `9:00` or `21:00`. A trailing `, 1p` / `, 5p` selects the advance reminder; if omitted, the default is 5 minutes.
+- **Implementation:** Added a parser with date/time validation and a 10-minute pending-input window keyed by Telegram user and chat. The existing schedule store, local timezone behavior, ownership, and delivery mechanism are retained.
+- **Verification status:** Existing parser regression tests were added; flexible clock parsing was subsequently added for `9`, `9h`, `9:1`, `9:01`, `9h30` and corresponding `/sualich` input. GitHub Actions and actual Telegram/Windows runtime checks are tracked separately.
+
+## 2026-12-19 — Flexible 24-hour schedule input
+- **User-approved behavior:** Accept one-digit hours/minutes and optional `h` or `:` separators: `9:1`, `9:01`, `9h1`, `9h01`, `9h`, `9`, `21h`, `21:30`. Missing minutes mean `:00`.
+- **Validation:** Hours must be 0–23 and minutes 0–59. Invalid dates/times are rejected with a clear Vietnamese error instead of being guessed. The same flexible clock parser is used when editing a schedule with `/sualich`.
+- **Regression tests:** Added cases for all supported forms, invalid hour/minute values, malformed separators, and flexible edit-time parsing.
+- **Safety:** Changes are confined to `feature/telegram-deal-schedule`; Build #468 and the multi-device-sync branch remain untouched. Telegram live interaction and Windows EXE runtime still require separate verification.
+
+
+## 2026-12-19 — Automatic Telegram schedule reminder milestones
+- **Confirmed behavior:** Automatically notify at 15, 10, and 5 minutes before the scheduled time, then at the exact scheduled time. No reminder interval needs to be entered when creating or editing a schedule.
+- **Missed milestones:** Each pre-alert is eligible only during the first minute after its target milestone. If a schedule is created after a milestone has passed, that notification is skipped; missed alerts are never sent immediately in a burst.
+- **Destination:** All notifications continue to go to the Telegram chat/group in which the schedule was created.
+- **Compatibility:** Existing schedule records and the legacy before marker are migrated without discarding saved schedules.
+- **Tests:** Cover the three reminder milestones, exact-time delivery, duplicate prevention, and skipping all pre-alerts for a schedule created two minutes before its due time.
+
+- Additional time-input compatibility: accept the compact 9h1p form as 09:01, alongside 9h1 and 9:01.
