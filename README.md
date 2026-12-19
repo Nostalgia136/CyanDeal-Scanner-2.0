@@ -59,10 +59,12 @@ CyanDeal theo dõi các kênh Telegram công khai do người dùng thêm vào d
 Quản lý lịch ngay trong cuộc trò chuyện riêng với bot:
 
 - `/lich` — xem lịch, dùng nút bên dưới từng lịch để bật/tắt hoặc xóa.
-- `/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước` — tạo lịch. Bỏ phần phút cuối thì mặc định nhắc trước 15 phút; nhập 0 để tắt nhắc trước.
-- `/sualich ID | YYYY-MM-DD HH:MM | Nội dung | phút` — sửa lịch.
+- `/taolich` — bot chờ tin nhắn tiếp theo; gửi theo dạng `19/12 12:00 Săn deal 100%, 5p`. Cũng có thể gửi nội dung ngay sau lệnh trên cùng một tin nhắn.
+- Ngày dùng dạng ngày/tháng và tự lấy năm hiện tại; giờ 24 tiếng, có thể ghi `9:00` hoặc `21:00`.
+- Phần `, 5p` ở cuối là số phút nhắc trước. Nếu bỏ qua, mặc định nhắc trước 5 phút.
+- `/sualich ID | YYYY-MM-DD HH:MM | Nội dung | phút` — cú pháp sửa lịch hiện tại vẫn giữ nguyên.
 - `/batlich ID`, `/tatlich ID`, `/xoalich ID` — bật, tắt hoặc xóa theo mã lịch.
-- Ví dụ: `/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15`.
+- Ví dụ: gửi `/taolich`, sau đó gửi `19/12 12:00 Săn deal 100%, 5p`.
 
 Thời gian được hiểu theo múi giờ địa phương của máy Windows đang chạy CyanDeal tại lúc tạo lịch. Lịch được lưu bền vững và không mất khi khởi động lại ứng dụng. Bot gửi nhắc trước và nhắc đúng giờ vào cuộc trò chuyện Telegram nơi anh tạo lịch; sau khi gửi nhắc đúng giờ, lịch tự chuyển sang hoàn thành.
 
