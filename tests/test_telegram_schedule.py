@@ -80,7 +80,7 @@ class DealScheduleStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_for_user("1001", "1001")), 1)
         self.assertEqual(self.store.list_for_user("2002", "2002"), [])
         reloaded = DealScheduleStore(self.path)
-        self.assertEqual(reloaded.list_for_user("1001")[0]["id"], item["id"])
+        self.assertEqual(reloaded.list_for_user("1001", "1001")[0]["id"], item["id"])
 
 
     def test_schedules_are_isolated_between_private_chat_and_group(self):
@@ -115,7 +115,7 @@ class DealScheduleStoreTests(unittest.TestCase):
         self.assertEqual([(x["id"], phase) for x, phase in notifications], [(item["id"], "due")])
         self.store.mark_sent(item["id"], "due")
         self.assertEqual(self.store.due_notifications(due), [])
-        saved = self.store.list_for_user("1001")[0]
+        saved = self.store.list_for_user("1001", "1001")[0]
         self.assertFalse(saved["active"])
         self.assertIn("due", saved["sent"])
 
