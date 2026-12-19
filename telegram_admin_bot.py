@@ -688,7 +688,7 @@ class TelegramAdminBot:
                     result_text = f"Đã {'bật' if updated['active'] else 'tắt'} lịch {schedule_id}."
                 else:
                     raise ValueError("Nút thao tác không hợp lệ.")
-                body, keyboard = self._schedule_list_text(user_id)
+                body, keyboard = self._schedule_list_text(user_id, chat_id)
                 self._edit(chat_id, message_id, body, keyboard)
                 self._answer_callback(str(callback.get("id") or ""), result_text)
             except Exception as exc:
