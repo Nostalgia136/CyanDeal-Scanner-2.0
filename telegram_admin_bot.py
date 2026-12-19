@@ -209,7 +209,8 @@ class TelegramAdminBot:
         self.offset = self._load_offset()
         self._registered_commands = False
         self.schedule_store = DealScheduleStore(self.state_path.with_name("deal_schedules.json"))
-        self._pending_schedule_inputs: dict[tuple[str, str], float] = {}
+        self.pending_schedule_path = self.state_path.with_name("pending_schedule_inputs.json")
+        self._pending_schedule_inputs = self._load_pending_schedule_inputs()
 
     def _load_offset(self) -> int:
         try:
@@ -223,6 +224,41 @@ class TelegramAdminBot:
         temp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
         temp.write_text(json.dumps({"offset": self.offset}, indent=2), encoding="utf-8")
         temp.replace(self.state_path)
+    
+    def _load_pending_schedule_inputs(self) -> dict[tuple[str, str], float]:
+        """Restore in-progress /taolich prompts after an app or bot restart."""
+        try:
+            payload = json.loads(self.pending_schedule_path.read_text(encoding="utf-8"))
+            entries = payload.get("pending", []) if isinstance(payload, dict) else []
+            now = time.time()
+            restored = {}
+            for item in entries:
+                if not isinstance(item, dict):
+                    continue
+                user_id = str(item.get("user_id", "")).strip()
+                chat_id = str(item.get("chat_id", "")).strip()
+                expires_at = float(item.get("expires_at", 0) or 0)
+                if user_id and chat_id and expires_at > now:
+                    restored[(user_id, chat_id)] = expires_at
+            return restored
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            self.log(f"Không đọc được trạng thái chờ tạo lịch; yêu cầu /taolich mới: {exc}")
+            return {}
+
+    def _save_pending_schedule_inputs(self):
+        """Atomically persist pending prompts without storing message contents."""
+        self.pending_schedule_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "pending": [
+                {"user_id": user_id, "chat_id": chat_id, "expires_at": expires_at}
+                for (user_id, chat_id), expires_at in self._pending_schedule_inputs.items()
+            ]
+        }
+        temp = self.pending_schedule_path.with_suffix(self.pending_schedule_path.suffix + ".tmp")
+        temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(self.pending_schedule_path)
 
     def _api(self, method: str, payload: dict, timeout: int = 12) -> dict:
         body = urllib.parse.urlencode({
@@ -462,15 +498,23 @@ class TelegramAdminBot:
             return
         if not text.startswith("/"):
             pending_key = (user_id, chat_id)
-            pending_until = self._pending_schedule_inputs.pop(pending_key, 0)
-            if pending_until >= time.time():
-                try:
-                    due_text, title, reminder = parse_schedule_message(text)
-                    item = self.schedule_store.add(user_id, chat_id, due_text, title, reminder)
-                    due = datetime.fromisoformat(item["due_at"]).astimezone()
-                    self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\n\n🆔 {item['id']}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Tự nhắc: 15p · 10p · 5p · đúng giờ")
-                except Exception as exc:
-                    self._send(chat_id, "❌ Không tạo được lịch: " + str(exc) + "\n\nGửi lại /taolich để thử lại.")
+            pending_until = self._pending_schedule_inputs.pop(pending_key, None)
+            if pending_until is None:
+                return
+            self._save_pending_schedule_inputs()
+            if pending_until < time.time():
+                self._send(chat_id, "⌛ Yêu cầu tạo lịch đã hết hạn (10 phút). Anh gửi /taolich để bắt đầu lại nhé.")
+                self.log(f"Yêu cầu /taolich hết hạn cho user {user_id} trong chat {chat_id}.")
+                return
+            try:
+                due_text, title, reminder = parse_schedule_message(text)
+                item = self.schedule_store.add(user_id, chat_id, due_text, title, reminder)
+                due = datetime.fromisoformat(item["due_at"]).astimezone()
+                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\\n\\n🆔 {item['id']}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 Tự nhắc: 15p · 10p · 5p · đúng giờ")
+                self.log(f"Đã tạo lịch săn deal {item['id']} cho user {user_id} trong chat {chat_id}.")
+            except Exception as exc:
+                self._send(chat_id, "❌ Không tạo được lịch: " + str(exc) + "\\n\\nGửi lại /taolich để thử lại.")
+                self.log(f"Tạo lịch săn deal thất bại cho user {user_id}: {exc}")
             return
         parts = text.split()
         command = parts[0].split("@", 1)[0].lower()
@@ -569,7 +613,8 @@ class TelegramAdminBot:
             raw = text[len(parts[0]):].strip()
             if not raw:
                 self._pending_schedule_inputs[(user_id, chat_id)] = time.time() + 600
-                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\n\n19/12 9:1 Săn deal 100%, 5p\n\n• Ngày/tháng, tự dùng năm hiện tại.\n• Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00.\n• Nếu chỉ ghi giờ, phút mặc định là 00.\n• Bỏ , 5p thì mặc định nhắc trước 5 phút.\n• Anh có 10 phút để gửi nội dung lịch.")
+                self._save_pending_schedule_inputs()
+                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\\n\\n19/12 9:1 Săn deal 100%\\n\\n• Ngày/tháng, tự dùng năm hiện tại.\\n• Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00.\\n• Nếu chỉ ghi giờ, phút mặc định là 00.\\n• Bot tự nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ.\\n• Anh có 10 phút để gửi nội dung lịch.")
                 return
             try:
                 due_text, title, reminder = parse_schedule_message(raw)
