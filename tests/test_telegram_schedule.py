@@ -77,10 +77,23 @@ class DealScheduleStoreTests(unittest.TestCase):
     def test_add_persists_local_timezone_and_user_scope(self):
         item = self.store.add("1001", "1001", self.future_text(), "Deal giảm 50%", 15, now=self.now)
         self.assertTrue(datetime.fromisoformat(item["due_at"]).tzinfo)
-        self.assertEqual(len(self.store.list_for_user("1001")), 1)
-        self.assertEqual(self.store.list_for_user("2002"), [])
+        self.assertEqual(len(self.store.list_for_user("1001", "1001")), 1)
+        self.assertEqual(self.store.list_for_user("2002", "2002"), [])
         reloaded = DealScheduleStore(self.path)
         self.assertEqual(reloaded.list_for_user("1001")[0]["id"], item["id"])
+
+
+    def test_schedules_are_isolated_between_private_chat_and_group(self):
+        private = self.store.add("1001", "1001", self.future_text(), "Lịch riêng", 15, now=self.now)
+        group = self.store.add("1001", "-2002", self.future_text(90), "Lịch nhóm", 15, now=self.now)
+        self.assertEqual([x["id"] for x in self.store.list_for_user("1001", "1001")], [private["id"]])
+        self.assertEqual([x["id"] for x in self.store.list_for_user("1001", "-2002")], [group["id"]])
+        with self.assertRaises(ValueError):
+            self.store.delete("1001", "-2002", private["id"])
+        with self.assertRaises(ValueError):
+            self.store.set_active("1001", "-2002", private["id"], False)
+        with self.assertRaises(ValueError):
+            self.store.update("1001", "-2002", private["id"], self.future_text(120), "Không được sửa", 15, now=self.now)
 
     def test_rejects_invalid_or_past_schedule(self):
         with self.assertRaises(ValueError):
@@ -116,22 +129,22 @@ class DealScheduleStoreTests(unittest.TestCase):
 
     def test_update_changes_due_title_and_reminder(self):
         item = self.store.add("1001", "1001", self.future_text(60), "Deal cũ", 15, now=self.now)
-        updated = self.store.update("1001", item["id"], self.future_text(120), "Deal mới", 5, now=self.now)
+        updated = self.store.update("1001", "1001", item["id"], self.future_text(120), "Deal mới", 5, now=self.now)
         self.assertEqual(updated["title"], "Deal mới")
         self.assertEqual(updated["reminder_minutes"], 5)
         self.assertEqual(updated["sent"], [])
         with self.assertRaises(ValueError):
-            self.store.update("2002", item["id"], self.future_text(180), "Không được sửa", 5, now=self.now)
+            self.store.update("2002", "2002", item["id"], self.future_text(180), "Không được sửa", 5, now=self.now)
 
     def test_pause_resume_delete_and_prevent_cross_user_changes(self):
         item = self.store.add("1001", "1001", self.future_text(), "Deal", 0, now=self.now)
         with self.assertRaises(ValueError):
-            self.store.delete("2002", item["id"])
-        self.store.set_active("1001", item["id"], False)
+            self.store.delete("2002", "2002", item["id"])
+        self.store.set_active("1001", "1001", item["id"], False)
         self.assertEqual(self.store.due_notifications(self.now + timedelta(days=2)), [])
-        self.store.set_active("1001", item["id"], True)
-        self.store.delete("1001", item["id"])
-        self.assertEqual(self.store.list_for_user("1001"), [])
+        self.store.set_active("1001", "1001", item["id"], True)
+        self.store.delete("1001", "1001", item["id"])
+        self.assertEqual(self.store.list_for_user("1001", "1001"), [])
 
 
 if __name__ == "__main__":
