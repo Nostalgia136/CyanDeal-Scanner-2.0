@@ -24,7 +24,7 @@ class DealScheduleStoreTests(unittest.TestCase):
         due_text, title, reminder = parse_schedule_message("19/12 9:00 Săn deal 100%", now)
         self.assertEqual(due_text, "2026-12-19 09:00")
         self.assertEqual(title, "Săn deal 100%")
-        self.assertEqual(reminder, 5)
+        self.assertEqual(reminder, 15)
 
     def test_parse_short_schedule_accepts_explicit_reminder(self):
         now = datetime(2026, 12, 18, 9, 0).astimezone()
@@ -53,7 +53,7 @@ class DealScheduleStoreTests(unittest.TestCase):
                 )
                 self.assertEqual(due_text, f"2026-12-19 {expected}")
                 self.assertEqual(title, "Săn deal")
-                self.assertEqual(reminder, 5)
+                self.assertEqual(reminder, 15)
 
     def test_parse_short_schedule_validates_date_and_time(self):
         now = datetime(2026, 12, 18, 9, 0).astimezone()
@@ -88,14 +88,15 @@ class DealScheduleStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.add("1001", "1001", past, "Deal", now=self.now)
 
-    def test_before_and_due_notifications_are_sent_once(self):
+    def test_automatic_15_10_5_and_due_notifications_are_sent_once(self):
         item = self.store.add("1001", "1001", self.future_text(60), "Deal flash sale", 15, now=self.now)
         due = datetime.fromisoformat(item["due_at"])
-        before = due - timedelta(minutes=15)
-        notifications = self.store.due_notifications(before)
-        self.assertEqual([(x["id"], phase) for x, phase in notifications], [(item["id"], "before")])
-        self.store.mark_sent(item["id"], "before")
-        self.assertEqual(self.store.due_notifications(before), [])
+        for minutes, phase in ((15, "before_15"), (10, "before_10"), (5, "before_5")):
+            point = due - timedelta(minutes=minutes)
+            notifications = self.store.due_notifications(point)
+            self.assertEqual([(x["id"], name) for x, name in notifications], [(item["id"], phase)])
+            self.store.mark_sent(item["id"], phase)
+            self.assertEqual(self.store.due_notifications(point), [])
         notifications = self.store.due_notifications(due)
         self.assertEqual([(x["id"], phase) for x, phase in notifications], [(item["id"], "due")])
         self.store.mark_sent(item["id"], "due")
@@ -103,6 +104,14 @@ class DealScheduleStoreTests(unittest.TestCase):
         saved = self.store.list_for_user("1001")[0]
         self.assertFalse(saved["active"])
         self.assertIn("due", saved["sent"])
+
+    def test_missed_reminder_milestones_are_skipped_without_bursting(self):
+        item = self.store.add("1001", "1001", self.future_text(2), "Deal flash sale", 15, now=self.now)
+        due = datetime.fromisoformat(item["due_at"])
+        self.assertEqual(self.store.due_notifications(self.now), [])
+        self.assertEqual(self.store.due_notifications(due - timedelta(minutes=1)), [])
+        self.assertEqual([(x["id"], phase) for x, phase in self.store.due_notifications(due)],
+                         [(item["id"], "due")])
 
     def test_update_changes_due_title_and_reminder(self):
         item = self.store.add("1001", "1001", self.future_text(60), "Deal cũ", 15, now=self.now)
