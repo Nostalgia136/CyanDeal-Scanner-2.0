@@ -33,12 +33,44 @@ class DealScheduleStoreTests(unittest.TestCase):
         self.assertEqual(title, "Săn deal 100%")
         self.assertEqual(reminder, 1)
 
+    def test_parse_short_schedule_accepts_flexible_hour_formats(self):
+        now = datetime(2026, 12, 18, 9, 0).astimezone()
+        cases = {
+            "9:1": "09:01",
+            "9:01": "09:01",
+            "09:01": "09:01",
+            "9h1": "09:01",
+            "9h01": "09:01",
+            "9h": "09:00",
+            "9": "09:00",
+            "21h": "21:00",
+            "21:30": "21:30",
+        }
+        for entered, expected in cases.items():
+            with self.subTest(entered=entered):
+                due_text, title, reminder = parse_schedule_message(
+                    f"19/12 {entered} Săn deal", now
+                )
+                self.assertEqual(due_text, f"2026-12-19 {expected}")
+                self.assertEqual(title, "Săn deal")
+                self.assertEqual(reminder, 5)
+
     def test_parse_short_schedule_validates_date_and_time(self):
         now = datetime(2026, 12, 18, 9, 0).astimezone()
-        with self.assertRaises(ValueError):
-            parse_schedule_message("32/12 25:00 Deal", now)
-        with self.assertRaises(ValueError):
-            parse_schedule_message("19/12 Deal", now)
+        for invalid in ("32/12 25:00 Deal", "19/12 24h Deal", "19/12 9:60 Deal",
+                        "19/12 9: Deal", "19/12 Deal"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                parse_schedule_message(invalid, now)
+
+    def test_edit_schedule_datetime_accepts_flexible_clock(self):
+        self.assertEqual(
+            DealScheduleStore.parse_local_datetime("2026-12-19 9:1").strftime("%H:%M"),
+            "09:01",
+        )
+        self.assertEqual(
+            DealScheduleStore.parse_local_datetime("2026-12-19 9h").strftime("%H:%M"),
+            "09:00",
+        )
 
 
     def test_add_persists_local_timezone_and_user_scope(self):
