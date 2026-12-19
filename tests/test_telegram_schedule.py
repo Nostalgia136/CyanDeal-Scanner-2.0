@@ -19,7 +19,7 @@ class DealScheduleStoreTests(unittest.TestCase):
     def future_text(self, minutes=60):
         return (self.now + timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M")
 
-    def test_parse_short_schedule_defaults_to_five_minutes_and_current_year(self):
+    def test_parse_short_schedule_defaults_to_automatic_reminders_and_current_year(self):
         now = datetime(2026, 12, 18, 9, 0).astimezone()
         due_text, title, reminder = parse_schedule_message("19/12 9:00 Săn deal 100%", now)
         self.assertEqual(due_text, "2026-12-19 09:00")
@@ -31,7 +31,7 @@ class DealScheduleStoreTests(unittest.TestCase):
         due_text, title, reminder = parse_schedule_message("19/12 12:00 Săn deal 100%, 1p", now)
         self.assertEqual(due_text, "2026-12-19 12:00")
         self.assertEqual(title, "Săn deal 100%")
-        self.assertEqual(reminder, 1)
+        self.assertEqual(reminder, 15)
 
     def test_parse_short_schedule_accepts_flexible_hour_formats(self):
         now = datetime(2026, 12, 18, 9, 0).astimezone()
