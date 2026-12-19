@@ -417,8 +417,8 @@ class TelegramAdminBot:
             ])
         return keyboard
 
-    def _schedule_list_text(self, user_id: str) -> tuple[str, list[list[dict]] | None]:
-        items = self.schedule_store.list_for_user(user_id)
+    def _schedule_list_text(self, user_id: str, chat_id: str) -> tuple[str, list[list[dict]] | None]:
+        items = self.schedule_store.list_for_user(user_id, chat_id)
         if not items:
             return ("⏰ ANH CHƯA CÓ LỊCH SĂN DEAL NÀO.\n\n"
                     "Tạo lịch bằng lệnh:\n"
@@ -560,7 +560,7 @@ class TelegramAdminBot:
             if not self.store.is_allowed(user_id, "schedule"):
                 self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền quản lý lịch săn deal.")
                 return
-            body, keyboard = self._schedule_list_text(user_id)
+            body, keyboard = self._schedule_list_text(user_id, chat_id)
             self._send(chat_id, body, keyboard)
         elif command == "/taolich":
             if not self.store.is_allowed(user_id, "schedule"):
@@ -588,7 +588,7 @@ class TelegramAdminBot:
                 self._send(chat_id, "Cú pháp:\n/sualich ID | YYYY-MM-DD giờ | Nội dung deal")
                 return
             try:
-                item = self.schedule_store.update(user_id, fields[0], fields[1], fields[2], 15)
+                item = self.schedule_store.update(user_id, chat_id, fields[0], fields[1], fields[2], 15)
                 due = datetime.fromisoformat(item["due_at"]).astimezone()
                 self._send(chat_id, f"✏️ ĐÃ CẬP NHẬT LỊCH {item['id']}\n\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Tự nhắc: 15p · 10p · 5p · đúng giờ")
             except Exception as exc:
@@ -602,11 +602,11 @@ class TelegramAdminBot:
                 return
             try:
                 if command == "/xoalich":
-                    self.schedule_store.delete(user_id, args[0])
+                    self.schedule_store.delete(user_id, chat_id, args[0])
                     self._send(chat_id, f"🗑 Đã xóa lịch {args[0]}.")
                 else:
                     active = command == "/batlich"
-                    self.schedule_store.set_active(user_id, args[0], active)
+                    self.schedule_store.set_active(user_id, chat_id, args[0], active)
                     self._send(chat_id, f"{'🟢 Đã bật' if active else '⚪ Đã tắt'} lịch {args[0]}.")
             except Exception as exc:
                 self._send(chat_id, "❌ " + str(exc))
@@ -678,13 +678,13 @@ class TelegramAdminBot:
             try:
                 _, action, schedule_id = data.split("|", 2)
                 if action == "delete":
-                    self.schedule_store.delete(user_id, schedule_id)
+                    self.schedule_store.delete(user_id, chat_id, schedule_id)
                     result_text = f"Đã xóa lịch {schedule_id}."
                 elif action == "toggle":
-                    current = next((x for x in self.schedule_store.list_for_user(user_id) if x["id"] == schedule_id), None)
+                    current = next((x for x in self.schedule_store.list_for_user(user_id, chat_id) if x["id"] == schedule_id), None)
                     if current is None:
                         raise ValueError("Không tìm thấy lịch này.")
-                    updated = self.schedule_store.set_active(user_id, schedule_id, not current["active"])
+                    updated = self.schedule_store.set_active(user_id, chat_id, schedule_id, not current["active"])
                     result_text = f"Đã {'bật' if updated['active'] else 'tắt'} lịch {schedule_id}."
                 else:
                     raise ValueError("Nút thao tác không hợp lệ.")
