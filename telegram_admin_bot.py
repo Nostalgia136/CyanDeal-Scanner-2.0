@@ -510,10 +510,10 @@ class TelegramAdminBot:
                 due_text, title, reminder = parse_schedule_message(text)
                 item = self.schedule_store.add(user_id, chat_id, due_text, title, reminder)
                 due = datetime.fromisoformat(item["due_at"]).astimezone()
-                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\\n\\n🆔 {item['id']}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 Tự nhắc: 15p · 10p · 5p · đúng giờ")
+                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\n\n🆔 {item['id']}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Tự nhắc: 15p · 10p · 5p · đúng giờ")
                 self.log(f"Đã tạo lịch săn deal {item['id']} cho user {user_id} trong chat {chat_id}.")
             except Exception as exc:
-                self._send(chat_id, "❌ Không tạo được lịch: " + str(exc) + "\\n\\nGửi lại /taolich để thử lại.")
+                self._send(chat_id, "❌ Không tạo được lịch: " + str(exc) + "\n\nGửi lại /taolich để thử lại.")
                 self.log(f"Tạo lịch săn deal thất bại cho user {user_id}: {exc}")
             return
         parts = text.split()
@@ -614,7 +614,7 @@ class TelegramAdminBot:
             if not raw:
                 self._pending_schedule_inputs[(user_id, chat_id)] = time.time() + 600
                 self._save_pending_schedule_inputs()
-                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\\n\\n19/12 9:1 Săn deal 100%\\n\\n• Ngày/tháng, tự dùng năm hiện tại.\\n• Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00.\\n• Nếu chỉ ghi giờ, phút mặc định là 00.\\n• Bot tự nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ.\\n• Anh có 10 phút để gửi nội dung lịch.")
+                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\n\n19/12 9:1 Săn deal 100%\n\n• Ngày/tháng, tự dùng năm hiện tại.\n• Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00.\n• Nếu chỉ ghi giờ, phút mặc định là 00.\n• Bot tự nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ.\n• Anh có 10 phút để gửi nội dung lịch.")
                 return
             try:
                 due_text, title, reminder = parse_schedule_message(raw)
