@@ -89,7 +89,7 @@ class DealScheduleStore:
                     "due_at": due.isoformat(),
                     "reminder_minutes": reminder,
                     "active": bool(item.get("active", True)),
-                    "sent": [x for x in item.get("sent", []) if x in ("before", "due")],
+                    "sent": self._migrate_sent(item.get("sent", []), reminder),
                 })
             except (KeyError, TypeError, ValueError):
                 continue
@@ -199,7 +199,19 @@ class DealScheduleStore:
             self._save()
             return dict(item)
 
+    @staticmethod
+    def _migrate_sent(sent, legacy_reminder: int) -> list[str]:
+        valid = {"before_15", "before_10", "before_5", "due"}
+        migrated = [x for x in sent if x in valid]
+        if "before" in sent:
+            nearest = min((15, 10, 5), key=lambda minutes: abs(minutes - legacy_reminder))
+            marker = f"before_{nearest}"
+            if marker not in migrated:
+                migrated.append(marker)
+        return migrated
+
     def due_notifications(self, now: datetime | None = None) -> list[tuple[dict, str]]:
+        """Send each automatic reminder once, only in the minute after its target."""
         current = (now or datetime.now().astimezone()).astimezone()
         found = []
         with self._lock:
@@ -207,15 +219,20 @@ class DealScheduleStore:
                 if not item["active"] or "due" in item["sent"]:
                     continue
                 due = datetime.fromisoformat(item["due_at"]).astimezone()
-                reminder_at = due - timedelta(minutes=item["reminder_minutes"])
-                if current >= due:
+                remaining = (due - current).total_seconds()
+                if remaining <= 0:
                     found.append((dict(item), "due"))
-                elif item["reminder_minutes"] > 0 and current >= reminder_at and "before" not in item["sent"]:
-                    found.append((dict(item), "before"))
+                    continue
+                for minutes in (15, 10, 5):
+                    if (minutes - 1) * 60 < remaining <= minutes * 60:
+                        phase = f"before_{minutes}"
+                        if phase not in item["sent"]:
+                            found.append((dict(item), phase))
+                        break
         return found
 
     def mark_sent(self, schedule_id: str, phase: str):
-        if phase not in ("before", "due"):
+        if phase not in ("before_15", "before_10", "before_5", "due"):
             raise ValueError("Trạng thái nhắc lịch không hợp lệ.")
         with self._lock:
             item = next((x for x in self._items if x["id"] == str(schedule_id)), None)
