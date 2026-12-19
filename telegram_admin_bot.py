@@ -366,9 +366,10 @@ class TelegramAdminBot:
             lines.append("Chưa được cấp quyền chạy lệnh vận hành.")
         lines.append("Mỗi trang /recent hiển thị tối đa 10 deal.")
         if "schedule" in allowed or role == "owner":
-            lines.append("/taolich — sau đó gửi: 19/12 12:00 Săn deal 100%, 5p")
+            lines.append("/taolich — sau đó gửi: 19/12 9h Săn deal 100%, 5p")
+            lines.append("Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00; thiếu phút thì hiểu là :00.")
             lines.append("Không ghi số phút thì mặc định nhắc trước 5 phút; ngày tự dùng năm hiện tại.")
-            lines.append("/sualich ID | YYYY-MM-DD HH:MM | Nội dung | phút — sửa lịch.")
+            lines.append("/sualich ID | YYYY-MM-DD giờ | Nội dung | phút — sửa lịch; giờ dùng cùng định dạng linh hoạt.")
             lines.append("/xoalich ID — xóa lịch; /batlich ID hoặc /tatlich ID — bật/tắt lịch.")
         return "\n".join(lines)
 
