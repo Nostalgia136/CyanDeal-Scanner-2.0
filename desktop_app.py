@@ -236,6 +236,8 @@ class CyanDealApp:
             # surface as the Tk canvases; otherwise theme defaults show white bands.
             style.configure("TFrame", background=app_bg)
             style.configure("Workspace.TFrame", background=app_bg)
+            style.configure("TLabelframe", background=app_bg)
+            style.configure("Section.TLabelframe", background=app_bg)
             style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937", background=app_bg)
             style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
             # Hide the native dotted focus rectangle while keeping keyboard
@@ -304,7 +306,7 @@ class CyanDealApp:
             (0, 0), window=page_host, anchor="nw"
         )
         self.page_host = page_host
-        self.page_canvas.bind("<Configure>", lambda _event: self._resize_workspace())
+        self.page_canvas.bind("<Configure>", lambda _event: self.root.after_idle(self._resize_workspace))
         self.page_canvas.bind_all("<MouseWheel>", self._on_workspace_mousewheel)
         self.page_canvas.bind_all("<Shift-MouseWheel>", self._on_workspace_horizontal_wheel)
 
@@ -740,7 +742,6 @@ class CyanDealApp:
         try:
             if not self.page_canvas.winfo_exists():
                 return
-            self.root.update_idletasks()
             page = self._tab_frames.get(getattr(self, "_active_tab", "overview"))
             if page is None:
                 return
