@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 import urllib.parse
 import urllib.request
 
-from telegram_schedule import DealScheduleStore
+from telegram_schedule import DealScheduleStore, parse_schedule_message
 
 
 USER_ID_RE = re.compile(r"^[0-9]{1,20}$")
@@ -209,6 +209,7 @@ class TelegramAdminBot:
         self.offset = self._load_offset()
         self._registered_commands = False
         self.schedule_store = DealScheduleStore(self.state_path.with_name("deal_schedules.json"))
+        self._pending_schedule_inputs: dict[tuple[str, str], float] = {}
 
     def _load_offset(self) -> int:
         try:
@@ -365,7 +366,8 @@ class TelegramAdminBot:
             lines.append("Chưa được cấp quyền chạy lệnh vận hành.")
         lines.append("Mỗi trang /recent hiển thị tối đa 10 deal.")
         if "schedule" in allowed or role == "owner":
-            lines.append("/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước (mặc định 15)")
+            lines.append("/taolich — sau đó gửi: 19/12 12:00 Săn deal 100%, 5p")
+            lines.append("Không ghi số phút thì mặc định nhắc trước 5 phút; ngày tự dùng năm hiện tại.")
             lines.append("/sualich ID | YYYY-MM-DD HH:MM | Nội dung | phút — sửa lịch.")
             lines.append("/xoalich ID — xóa lịch; /batlich ID hoặc /tatlich ID — bật/tắt lịch.")
         return "\n".join(lines)
@@ -456,7 +458,19 @@ class TelegramAdminBot:
         user = message.get("from") or {}
         user_id = str(user.get("id", "")).strip()
         text = str(message.get("text") or "").strip()
-        if not chat_id or not user_id or not text.startswith("/"):
+        if not chat_id or not user_id:
+            return
+        if not text.startswith("/"):
+            pending_key = (user_id, chat_id)
+            pending_until = self._pending_schedule_inputs.pop(pending_key, 0)
+            if pending_until >= time.time():
+                try:
+                    due_text, title, reminder = parse_schedule_message(text)
+                    item = self.schedule_store.add(user_id, chat_id, due_text, title, reminder)
+                    due = datetime.fromisoformat(item["due_at"]).astimezone()
+                    self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\\n\\n🆔 {item['id']}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 Nhắc trước: {reminder} phút")
+                except Exception as exc:
+                    self._send(chat_id, "❌ Không tạo được lịch: " + str(exc) + "\\n\\nGửi lại /taolich để thử lại.")
             return
         parts = text.split()
         command = parts[0].split("@", 1)[0].lower()
@@ -553,15 +567,15 @@ class TelegramAdminBot:
                 self._send(chat_id, "🔒 Anh/chị chưa được cấp quyền quản lý lịch săn deal.")
                 return
             raw = text[len(parts[0]):].strip()
-            fields = [x.strip() for x in raw.split("|", 2)]
-            if len(fields) < 2:
-                self._send(chat_id, "Cú pháp:\n/taolich YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước\n\nVí dụ:\n/taolich 2026-12-19 00:00 | Deal giảm 50%, tối đa 4 triệu | 15")
+            if not raw:
+                self._pending_schedule_inputs[(user_id, chat_id)] = time.time() + 600
+                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\\n\\n19/12 12:00 Săn deal 100%, 5p\\n\\n• Ngày/tháng, tự dùng năm hiện tại.\\n• Giờ 24 tiếng; có thể ghi 9:00 hoặc 21:00.\\n• Bỏ , 5p thì mặc định nhắc trước 5 phút.\\n• Anh có 10 phút để gửi nội dung lịch.")
                 return
             try:
-                reminder = int(fields[2]) if len(fields) == 3 else 15
-                item = self.schedule_store.add(user_id, chat_id, fields[0], fields[1], reminder)
+                due_text, title, reminder = parse_schedule_message(raw)
+                item = self.schedule_store.add(user_id, chat_id, due_text, title, reminder)
                 due = datetime.fromisoformat(item["due_at"]).astimezone()
-                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\n\n🆔 {item['id']}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Nhắc trước: {reminder} phút\n\nDùng /lich để xem và quản lý lịch.")
+                self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\\n\\n🆔 {item['id']}\\n📅 {due.strftime('%d/%m/%Y %H:%M')}\\n🎯 {item['title']}\\n🔔 Nhắc trước: {reminder} phút\\n\\nDùng /lich để xem và quản lý lịch.")
             except Exception as exc:
                 self._send(chat_id, "❌ " + str(exc))
         elif command == "/sualich":
