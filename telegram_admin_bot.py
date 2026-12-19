@@ -366,10 +366,10 @@ class TelegramAdminBot:
             lines.append("Chưa được cấp quyền chạy lệnh vận hành.")
         lines.append("Mỗi trang /recent hiển thị tối đa 10 deal.")
         if "schedule" in allowed or role == "owner":
-            lines.append("/taolich — sau đó gửi: 19/12 9h Săn deal 100%, 5p")
+            lines.append("/taolich — sau đó gửi: 19/12 9h Săn deal 100%")
             lines.append("Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00; thiếu phút thì hiểu là :00.")
-            lines.append("Không ghi số phút thì mặc định nhắc trước 5 phút; ngày tự dùng năm hiện tại.")
-            lines.append("/sualich ID | YYYY-MM-DD giờ | Nội dung | phút — sửa lịch; giờ dùng cùng định dạng linh hoạt.")
+            lines.append("Tự động nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ; ngày tự dùng năm hiện tại.")
+            lines.append("/sualich ID | YYYY-MM-DD giờ | Nội dung — sửa lịch; giờ dùng cùng định dạng linh hoạt.")
             lines.append("/xoalich ID — xóa lịch; /batlich ID hoặc /tatlich ID — bật/tắt lịch.")
         return "\n".join(lines)
 
@@ -423,12 +423,12 @@ class TelegramAdminBot:
             return ("⏰ ANH CHƯA CÓ LỊCH SĂN DEAL NÀO.\n\n"
                     "Tạo lịch bằng lệnh:\n"
                     "/taolich\n19/12 9:1 Săn deal 100%, 5p\n\n"
-                    "Không ghi , 5p thì mặc định nhắc trước 5 phút."), None
+                    "Bot tự nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ."), None
         lines = ["⏰ LỊCH SĂN DEAL CỦA ANH"]
         for item in sorted(items, key=lambda x: x["due_at"]):
             due = datetime.fromisoformat(item["due_at"]).astimezone()
             state = "🟢 ĐANG BẬT" if item["active"] else ("✅ HOÀN THÀNH" if "due" in item["sent"] else "⚪ ĐANG TẮT")
-            reminder = f"nhắc trước {item['reminder_minutes']} phút" if item["reminder_minutes"] else "không nhắc trước"
+            reminder = "tự nhắc 15p · 10p · 5p · đúng giờ"
             lines.append(f"\n🆔 {item['id']} · {state}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 {reminder}")
         if len(items) > 20:
             lines.append("\nChỉ hiển thị nút thao tác cho 20 lịch đầu tiên; dùng lệnh ID để quản lý lịch khác.")
@@ -438,10 +438,9 @@ class TelegramAdminBot:
         for item, phase in self.schedule_store.due_notifications():
             due = datetime.fromisoformat(item["due_at"]).astimezone()
             when = due.strftime("%d/%m/%Y lúc %H:%M")
-            if phase == "before":
-                remaining_seconds = max(0, (due - datetime.now().astimezone()).total_seconds())
-                remaining_minutes = max(1, int((remaining_seconds + 59) // 60))
-                message = (f"🔔 SẮP ĐẾN GIỜ SĂN DEAL!\n\nCòn khoảng {remaining_minutes} phút nữa.\n"
+            if phase.startswith("before_"):
+                minutes = int(phase.split("_", 1)[1])
+                message = (f"🔔 CÒN {minutes} PHÚT NỮA ĐẾN GIỜ SĂN DEAL!\n\n"
                            f"⏰ {when}\n🎯 {item['title']}\n\nChuẩn bị săn deal nhé anh!")
             else:
                 message = (f"🚨 ĐẾN GIỜ SĂN DEAL!\n\n⏰ {when}\n🎯 {item['title']}\n\n"
@@ -469,7 +468,7 @@ class TelegramAdminBot:
                     due_text, title, reminder = parse_schedule_message(text)
                     item = self.schedule_store.add(user_id, chat_id, due_text, title, reminder)
                     due = datetime.fromisoformat(item["due_at"]).astimezone()
-                    self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\n\n🆔 {item['id']}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Nhắc trước: {reminder} phút")
+                    self._send(chat_id, f"✅ ĐÃ TẠO LỊCH SĂN DEAL\n\n🆔 {item['id']}\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Tự nhắc: 15p · 10p · 5p · đúng giờ")
                 except Exception as exc:
                     self._send(chat_id, "❌ Không tạo được lịch: " + str(exc) + "\n\nGửi lại /taolich để thử lại.")
             return
@@ -585,14 +584,13 @@ class TelegramAdminBot:
                 return
             raw = text[len(parts[0]):].strip()
             fields = [x.strip() for x in raw.split("|", 3)]
-            if len(fields) != 4:
-                self._send(chat_id, "Cú pháp:\n/sualich ID | YYYY-MM-DD HH:MM | Nội dung deal | phút nhắc trước")
+            if len(fields) not in (3, 4):
+                self._send(chat_id, "Cú pháp:\n/sualich ID | YYYY-MM-DD giờ | Nội dung deal")
                 return
             try:
-                reminder = int(fields[3])
-                item = self.schedule_store.update(user_id, fields[0], fields[1], fields[2], reminder)
+                item = self.schedule_store.update(user_id, fields[0], fields[1], fields[2], 15)
                 due = datetime.fromisoformat(item["due_at"]).astimezone()
-                self._send(chat_id, f"✏️ ĐÃ CẬP NHẬT LỊCH {item['id']}\n\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Nhắc trước: {reminder} phút")
+                self._send(chat_id, f"✏️ ĐÃ CẬP NHẬT LỊCH {item['id']}\n\n📅 {due.strftime('%d/%m/%Y %H:%M')}\n🎯 {item['title']}\n🔔 Tự nhắc: 15p · 10p · 5p · đúng giờ")
             except Exception as exc:
                 self._send(chat_id, "❌ " + str(exc))
         elif command in ("/xoalich", "/batlich", "/tatlich"):
