@@ -31,4 +31,10 @@
 - **User request:** Replace the long year-first command with a short day/month and 24-hour time format; allow /taolich followed by the schedule text in the next Telegram message.
 - **New format:** Send /taolich, then send `19/12 12:00 Săn deal 100%, 5p`. The year is inferred from the Windows machine's current local year. Hours may be `9:00` or `21:00`. A trailing `, 1p` / `, 5p` selects the advance reminder; if omitted, the default is 5 minutes.
 - **Implementation:** Added a parser with date/time validation and a 10-minute pending-input window keyed by Telegram user and chat. The existing schedule store, local timezone behavior, ownership, and delivery mechanism are retained.
-- **Verification status:** Parser regression tests were added. Awaiting GitHub Actions after the final bot-handler and help-text changes; actual Telegram interaction and Windows GUI/runtime remain unverified.
+- **Verification status:** Existing parser regression tests were added; flexible clock parsing was subsequently added for `9`, `9h`, `9:1`, `9:01`, `9h30` and corresponding `/sualich` input. GitHub Actions and actual Telegram/Windows runtime checks are tracked separately.
+
+## 2026-12-19 — Flexible 24-hour schedule input
+- **User-approved behavior:** Accept one-digit hours/minutes and optional `h` or `:` separators: `9:1`, `9:01`, `9h1`, `9h01`, `9h`, `9`, `21h`, `21:30`. Missing minutes mean `:00`.
+- **Validation:** Hours must be 0–23 and minutes 0–59. Invalid dates/times are rejected with a clear Vietnamese error instead of being guessed. The same flexible clock parser is used when editing a schedule with `/sualich`.
+- **Regression tests:** Added cases for all supported forms, invalid hour/minute values, malformed separators, and flexible edit-time parsing.
+- **Safety:** Changes are confined to `feature/telegram-deal-schedule`; Build #468 and the multi-device-sync branch remain untouched. Telegram live interaction and Windows EXE runtime still require separate verification.
