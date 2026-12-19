@@ -19,7 +19,7 @@ def _parse_clock(hour_text: str, minute_text: str | None = None) -> tuple[int, i
 
 
 def _parse_clock_token(value: str) -> tuple[int, int]:
-    match = re.fullmatch(r"(\d{1,2})(?:(?::(\d{1,2})|h(\d{0,2}))?)", value, re.IGNORECASE)
+    match = re.fullmatch(r"(\d{1,2})(?:(?::(\d{1,2})|h(\d{0,2})p?)?)", value, re.IGNORECASE)
     if not match:
         raise ValueError("Giờ không đúng định dạng. Ví dụ: 9, 9h, 9:1, 9:01 hoặc 9h30.")
     hour_text, colon_minute, h_minute = match.groups()
@@ -32,8 +32,8 @@ def parse_schedule_message(raw: str, now: datetime | None = None) -> tuple[str, 
     match = re.match(r"^(\d{1,2})/(\d{1,2})\s+(\S+)\s+(.+)$", value)
     if not match:
         raise ValueError(
-            "Cú pháp: ngày/tháng giờ nội dung[, số phút p]. "
-            "Ví dụ: 19/12 9h Săn deal 100%, 5p"
+            "Cú pháp: ngày/tháng giờ nội dung. "
+            "Ví dụ: 19/12 9h Săn deal 100%"
         )
     day, month = map(int, match.groups()[:2])
     hour, minute = _parse_clock_token(match.group(3))
