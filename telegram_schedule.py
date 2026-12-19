@@ -129,7 +129,7 @@ class DealScheduleStore:
         if not 0 <= reminder_minutes <= 1440:
             raise ValueError("Nhắc trước phải từ 0 đến 1.440 phút.")
         with self._lock:
-            owned = [x for x in self._items if x["user_id"] == str(user_id) and x["active"]]
+            owned = [x for x in self._items if x["user_id"] == str(user_id) and x["chat_id"] == str(chat_id) and x["active"]]
             if len(owned) >= 50:
                 raise ValueError("Mỗi tài khoản chỉ được có tối đa 50 lịch đang bật.")
             item = {
@@ -146,11 +146,15 @@ class DealScheduleStore:
             self._save()
             return dict(item)
 
-    def list_for_user(self, user_id: str) -> list[dict]:
+    def list_for_user(self, user_id: str, chat_id: str) -> list[dict]:
+        """List only this user's schedules created in this exact Telegram chat."""
         with self._lock:
-            return [dict(x) for x in self._items if x["user_id"] == str(user_id)]
+            return [
+                dict(x) for x in self._items
+                if x["user_id"] == str(user_id) and x["chat_id"] == str(chat_id)
+            ]
 
-    def update(self, user_id: str, schedule_id: str, due_text: str, title: str,
+    def update(self, user_id: str, chat_id: str, schedule_id: str, due_text: str, title: str,
                reminder_minutes: int = 15, now: datetime | None = None) -> dict:
         due = self.parse_local_datetime(due_text)
         current = (now or datetime.now().astimezone()).astimezone()
@@ -165,7 +169,7 @@ class DealScheduleStore:
         if not 0 <= reminder_minutes <= 1440:
             raise ValueError("Nhắc trước phải từ 0 đến 1.440 phút.")
         with self._lock:
-            item = self._owned(user_id, schedule_id)
+            item = self._owned(user_id, chat_id, schedule_id)
             if "due" in item["sent"]:
                 raise ValueError("Lịch này đã hoàn thành, hãy tạo lịch mới nếu muốn săn lại.")
             item.update({
@@ -178,21 +182,25 @@ class DealScheduleStore:
             self._save()
             return dict(item)
 
-    def _owned(self, user_id: str, schedule_id: str) -> dict:
+    def _owned(self, user_id: str, chat_id: str, schedule_id: str) -> dict:
         for item in self._items:
-            if item["id"] == str(schedule_id) and item["user_id"] == str(user_id):
+            if (
+                item["id"] == str(schedule_id)
+                and item["user_id"] == str(user_id)
+                and item["chat_id"] == str(chat_id)
+            ):
                 return item
-        raise ValueError("Không tìm thấy lịch này trong tài khoản của anh.")
+        raise ValueError("Không tìm thấy lịch này trong cuộc trò chuyện hiện tại.")
 
-    def delete(self, user_id: str, schedule_id: str):
+    def delete(self, user_id: str, chat_id: str, schedule_id: str):
         with self._lock:
-            item = self._owned(user_id, schedule_id)
+            item = self._owned(user_id, chat_id, schedule_id)
             self._items.remove(item)
             self._save()
 
-    def set_active(self, user_id: str, schedule_id: str, active: bool) -> dict:
+    def set_active(self, user_id: str, chat_id: str, schedule_id: str, active: bool) -> dict:
         with self._lock:
-            item = self._owned(user_id, schedule_id)
+            item = self._owned(user_id, chat_id, schedule_id)
             if item["sent"] and "due" in item["sent"]:
                 raise ValueError("Lịch này đã hoàn thành, hãy tạo lịch mới nếu muốn săn lại.")
             item["active"] = bool(active)
