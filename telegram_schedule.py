@@ -9,17 +9,35 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 
+def _parse_clock(hour_text: str, minute_text: str | None = None) -> tuple[int, int]:
+    """Accept H, H:MM, H:M, Hh, HhM and HhMM; return validated hour/minute."""
+    hour = int(hour_text)
+    minute = int(minute_text or 0)
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        raise ValueError("Giờ không hợp lệ. Giờ phải từ 0–23 và phút từ 0–59.")
+    return hour, minute
+
+
+def _parse_clock_token(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d{1,2})(?:(?::(\d{1,2})|h(\d{0,2}))?)", value, re.IGNORECASE)
+    if not match:
+        raise ValueError("Giờ không đúng định dạng. Ví dụ: 9, 9h, 9:1, 9:01 hoặc 9h30.")
+    hour_text, colon_minute, h_minute = match.groups()
+    return _parse_clock(hour_text, colon_minute if colon_minute is not None else h_minute)
+
+
 def parse_schedule_message(raw: str, now: datetime | None = None) -> tuple[str, str, int]:
-    """Parse the short Telegram format: D/M H:MM title[, 5p]."""
+    """Parse D/M plus flexible 24-hour time: 9, 9h, 9:1, 9:01 or 9h30."""
     value = " ".join(str(raw or "").split()).strip()
-    match = re.match(r"^(\d{1,2})/(\d{1,2})\s+(\d{1,2}):(\d{2})\s+(.+)$", value)
+    match = re.match(r"^(\d{1,2})/(\d{1,2})\s+(\S+)\s+(.+)$", value)
     if not match:
         raise ValueError(
-            "Cú pháp: ngày/tháng giờ:phút nội dung[, số phút p]. "
-            "Ví dụ: 19/12 12:00 Săn deal 100%, 5p"
+            "Cú pháp: ngày/tháng giờ nội dung[, số phút p]. "
+            "Ví dụ: 19/12 9h Săn deal 100%, 5p"
         )
-    day, month, hour, minute = map(int, match.groups()[:4])
-    title = match.group(5).strip()
+    day, month = map(int, match.groups()[:2])
+    hour, minute = _parse_clock_token(match.group(3))
+    title = match.group(4).strip()
     reminder = 5
     reminder_match = re.search(r",\s*(\d+)\s*p$", title, re.IGNORECASE)
     if reminder_match:
@@ -85,10 +103,15 @@ class DealScheduleStore:
     @staticmethod
     def parse_local_datetime(value: str) -> datetime:
         """Parse a wall-clock time and attach the Windows machine's current local timezone."""
+        match = re.fullmatch(r"(\d{4}-\d{2}-\d{2})\s+(\S+)", value.strip())
+        if not match:
+            raise ValueError("Thời gian phải theo dạng YYYY-MM-DD giờ, ví dụ 2026-12-19 9h hoặc 2026-12-19 09:01.")
         try:
-            naive = datetime.strptime(value.strip(), "%Y-%m-%d %H:%M")
+            date_part = datetime.strptime(match.group(1), "%Y-%m-%d")
+            hour, minute = _parse_clock_token(match.group(2))
+            naive = date_part.replace(hour=hour, minute=minute)
         except ValueError as exc:
-            raise ValueError("Thời gian phải theo dạng YYYY-MM-DD HH:MM, ví dụ 2026-12-19 00:00.") from exc
+            raise ValueError("Ngày hoặc giờ không hợp lệ. Ví dụ: 2026-12-19 9h, 2026-12-19 9:1.") from exc
         return naive.astimezone()
 
     def add(self, user_id: str, chat_id: str, due_text: str, title: str,
