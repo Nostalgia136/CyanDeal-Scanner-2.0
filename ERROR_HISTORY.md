@@ -46,3 +46,5 @@
 - **Destination:** All notifications continue to go to the Telegram chat/group in which the schedule was created.
 - **Compatibility:** Existing schedule records and the legacy before marker are migrated without discarding saved schedules.
 - **Tests:** Cover the three reminder milestones, exact-time delivery, duplicate prevention, and skipping all pre-alerts for a schedule created two minutes before its due time.
+
+- Additional time-input compatibility: accept the compact 9h1p form as 09:01, alongside 9h1 and 9:01.
