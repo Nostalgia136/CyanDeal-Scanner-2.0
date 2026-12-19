@@ -630,28 +630,28 @@ class CyanDealApp:
         for key, label in permission_labels.items():
             var = tk.BooleanVar(value=False)
             self.permission_vars[key] = var
-            check = ttk.Checkbutton(access_inner, text=label, variable=var)
+            check = ttk.Checkbutton(access_inner, text=label, variable=var, takefocus=0)
             check.pack(anchor="w", fill="x", pady=3)
             self.permission_checkbuttons[key] = check
         ttk.Separator(access_inner).pack(fill="x", pady=8)
         self.set_owner_button = ttk.Button(
-            access_inner, text="Đặt người này làm Owner", command=self._set_owner_from_ui
+            access_inner, text="Đặt người này làm Owner", command=self._set_owner_from_ui, takefocus=0
         )
         self.set_owner_button.pack(fill="x", pady=3)
         self.grant_admin_button = ttk.Button(
-            access_inner, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui
+            access_inner, text="Cấp / cập nhật quyền Admin", command=self._add_admin_from_ui, takefocus=0
         )
         self.grant_admin_button.pack(fill="x", pady=3)
         self.save_permissions_button = ttk.Button(
-            access_inner, text="Lưu các quyền đã chọn", command=self._save_admin_permissions
+            access_inner, text="Lưu các quyền đã chọn", command=self._save_admin_permissions, takefocus=0
         )
         self.save_permissions_button.pack(fill="x", pady=3)
         self.remove_admin_button = ttk.Button(
-            access_inner, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui
+            access_inner, text="Thu hồi quyền Admin", command=self._remove_admin_from_ui, takefocus=0
         )
         self.remove_admin_button.pack(fill="x", pady=3)
         ttk.Button(
-            access_inner, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True)
+            access_inner, text="Làm mới danh sách", command=lambda: self._refresh_admin_users(force=True), takefocus=0
         ).pack(fill="x", pady=(8, 3))
         ttk.Label(
             access_inner,
