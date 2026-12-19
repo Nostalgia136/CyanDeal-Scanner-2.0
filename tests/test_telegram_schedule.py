@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from telegram_schedule import DealScheduleStore, parse_schedule_message
+from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 
 
 class DealScheduleStoreTests(unittest.TestCase):
@@ -145,6 +146,41 @@ class DealScheduleStoreTests(unittest.TestCase):
         self.store.set_active("1001", "1001", item["id"], True)
         self.store.delete("1001", "1001", item["id"])
         self.assertEqual(self.store.list_for_user("1001", "1001"), [])
+
+    def test_pending_taolich_survives_bot_restart_and_creates_schedule(self):
+        state_path = self.path.parent / "telegram_admin_bot_state.json"
+        user_store = AdminUserStore(self.path.parent / "telegram_admin_users.json")
+        user_store.record_user({"id": 1001, "first_name": "Test"}, {"id": 1001})
+        user_store.set_owner_once("1001")
+
+        def make_bot():
+            bot = TelegramAdminBot(
+                token="test-token", store=user_store, state_path=state_path,
+                history_provider=lambda _window: [],
+                status_provider=lambda: {},
+                channels_provider=lambda: [],
+                test_provider=lambda: [],
+            )
+            sent = []
+            bot._send = lambda chat_id, message, keyboard=None: sent.append((chat_id, message))
+            return bot, sent
+
+        first_bot, first_sent = make_bot()
+        first_bot._handle_command({
+            "chat": {"id": 1001}, "from": {"id": 1001}, "text": "/taolich"
+        })
+        self.assertTrue(first_bot.pending_schedule_path.exists())
+        self.assertIn("15 phút, 10 phút, 5 phút", first_sent[-1][1])
+
+        restarted_bot, restarted_sent = make_bot()
+        due = (self.now + timedelta(days=2)).strftime("%d/%m %H:%M")
+        restarted_bot._handle_command({
+            "chat": {"id": 1001}, "from": {"id": 1001},
+            "text": f"{due} Săn deal sau khi khởi động lại",
+        })
+        schedules = restarted_bot.schedule_store.list_for_user("1001", "1001")
+        self.assertEqual(len(schedules), 1)
+        self.assertIn("ĐÃ TẠO LỊCH SĂN DEAL", restarted_sent[-1][1])
 
 
 if __name__ == "__main__":
