@@ -238,7 +238,9 @@ class TelegramAdminBot:
                 user_id = str(item.get("user_id", "")).strip()
                 chat_id = str(item.get("chat_id", "")).strip()
                 expires_at = float(item.get("expires_at", 0) or 0)
-                if user_id and chat_id and expires_at > now:
+                # Keep recently expired prompts so the next user message gets
+                # an explicit timeout reply instead of being silently ignored.
+                if user_id and chat_id and expires_at > now - 86400:
                     restored[(user_id, chat_id)] = expires_at
             return restored
         except FileNotFoundError:
