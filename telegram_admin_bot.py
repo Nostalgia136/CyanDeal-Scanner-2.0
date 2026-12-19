@@ -422,7 +422,7 @@ class TelegramAdminBot:
         if not items:
             return ("⏰ ANH CHƯA CÓ LỊCH SĂN DEAL NÀO.\n\n"
                     "Tạo lịch bằng lệnh:\n"
-                    "/taolich\n19/12 12:00 Săn deal 100%, 5p\n\n"
+                    "/taolich\n19/12 9:1 Săn deal 100%, 5p\n\n"
                     "Không ghi , 5p thì mặc định nhắc trước 5 phút."), None
         lines = ["⏰ LỊCH SĂN DEAL CỦA ANH"]
         for item in sorted(items, key=lambda x: x["due_at"]):
@@ -570,7 +570,7 @@ class TelegramAdminBot:
             raw = text[len(parts[0]):].strip()
             if not raw:
                 self._pending_schedule_inputs[(user_id, chat_id)] = time.time() + 600
-                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\n\n19/12 12:00 Săn deal 100%, 5p\n\n• Ngày/tháng, tự dùng năm hiện tại.\n• Giờ 24 tiếng; có thể ghi 9:00 hoặc 21:00.\n• Bỏ , 5p thì mặc định nhắc trước 5 phút.\n• Anh có 10 phút để gửi nội dung lịch.")
+                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\n\n19/12 9:1 Săn deal 100%, 5p\n\n• Ngày/tháng, tự dùng năm hiện tại.\n• Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00.\n• Nếu chỉ ghi giờ, phút mặc định là 00.\n• Bỏ , 5p thì mặc định nhắc trước 5 phút.\n• Anh có 10 phút để gửi nội dung lịch.")
                 return
             try:
                 due_text, title, reminder = parse_schedule_message(raw)
