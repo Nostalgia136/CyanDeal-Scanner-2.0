@@ -92,24 +92,17 @@ class CyanDealApp:
             self.root.after(2500, self._auto_start_if_configured)
         self.root.after(3000, self._periodic_refresh_admin_users)
 
-    def _wheel_target_is_rules(self, event):
-        """Return whether the pointer is over the dedicated rules-tab scroll area."""
-        try:
-            widget = self.root.winfo_containing(event.x_root, event.y_root)
-            while widget is not None:
-                if widget == getattr(self, "rules_canvas", None):
-                    return True
-                widget = getattr(widget, "master", None)
-        except tk.TclError:
-            pass
-        return False
-
     def _on_workspace_mousewheel(self, event):
-        """Scroll only the rules tab's inner canvas when the pointer is over it."""
+        """Route the wheel to the active tab's sole vertical scroll container."""
         try:
-            target = self.rules_canvas if self._wheel_target_is_rules(event) else self.page_canvas
+            if getattr(self, "_active_tab", "") == "rules":
+                target = self.rules_canvas
+            else:
+                target = self.page_canvas
             if target.winfo_exists():
-                target.yview_scroll(int(-event.delta / 120), "units")
+                units = int(-event.delta / 120)
+                if units:
+                    target.yview_scroll(units, "units")
         except (tk.TclError, AttributeError):
             pass
 
@@ -237,8 +230,13 @@ class CyanDealApp:
             # The native Vista theme can ignore custom selected-tab colors on some Windows builds.
             if "clam" in style.theme_names():
                 style.theme_use("clam")
+            app_bg = "#f3f4f6"
             style.configure(".", font=("Segoe UI", 16))
-            style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937")
+            # Keep all structural ttk frames and labels on the same workspace
+            # surface as the Tk canvases; otherwise theme defaults show white bands.
+            style.configure("TFrame", background=app_bg)
+            style.configure("Workspace.TFrame", background=app_bg)
+            style.configure("TLabel", font=("Segoe UI", 16), foreground="#1f2937", background=app_bg)
             style.configure("TButton", font=("Segoe UI", 14, "bold"), padding=(12, 6), anchor="center")
             # Hide the native dotted focus rectangle while keeping keyboard
             # focus usable; pressed buttons get a clear sunken interaction state.
@@ -257,10 +255,11 @@ class CyanDealApp:
         except tk.TclError:
             pass
 
-        shell = ttk.Frame(self.root, padding=12)
+        self.root.configure(bg=app_bg)
+        shell = ttk.Frame(self.root, padding=12, style="Workspace.TFrame")
         shell.pack(fill="both", expand=True)
 
-        header = ttk.Frame(shell)
+        header = ttk.Frame(shell, style="Workspace.TFrame")
         header.pack(fill="x", pady=(0, 8))
         ttk.Label(header, text="CyanDeal Scanner 2.0", style="Header.TLabel").pack(side="left")
         ttk.Label(
@@ -271,55 +270,41 @@ class CyanDealApp:
 
         # Focus-free navigation labels avoid the dotted Windows focus rectangle
         # entirely. Each tab is a flat clickable surface with explicit selected colors.
-        app_bg = "#f3f4f6"
         nav = tk.Frame(shell, bg=app_bg, bd=0, highlightthickness=0)
         nav.pack(fill="x", pady=(0, 8))
         # Scrollable workspace: vertical scrolling is always available and
         # horizontal scrolling appears when the window is narrower than the
         # readable content width. The page itself still expands with the window.
-        workspace = ttk.Frame(shell)
+        workspace = ttk.Frame(shell, style="Workspace.TFrame")
         workspace.pack(fill="both", expand=True)
         self.page_canvas = tk.Canvas(
             workspace, bg="#f3f4f6", bd=0, highlightthickness=0,
             xscrollincrement=24, yscrollincrement=24,
         )
-        vertical_scroll = ttk.Scrollbar(
+        self.vertical_scroll = ttk.Scrollbar(
             workspace, orient="vertical", command=self.page_canvas.yview
         )
         horizontal_scroll = ttk.Scrollbar(
             workspace, orient="horizontal", command=self.page_canvas.xview
         )
         self.page_canvas.configure(
-            yscrollcommand=vertical_scroll.set,
+            yscrollcommand=self.vertical_scroll.set,
             xscrollcommand=horizontal_scroll.set,
         )
         self.page_canvas.grid(row=0, column=0, sticky="nsew")
-        vertical_scroll.grid(row=0, column=1, sticky="ns")
+        self.vertical_scroll.grid(row=0, column=1, sticky="ns")
         horizontal_scroll.grid(row=1, column=0, sticky="ew")
         workspace.rowconfigure(0, weight=1)
         workspace.columnconfigure(0, weight=1)
-        # place()-managed tab pages do not contribute to their parent's
-        # requested geometry. Give the canvas host a real scrollable size;
-        # otherwise its height collapses to ~1 px and every tab looks blank.
-        page_host = ttk.Frame(self.page_canvas, width=1100, height=1100)
-        page_host.configure(width=1100, height=1100)
+        # Tab pages are place-managed, so size the host from the active page
+        # instead of forcing every tab to 1100 px tall. This removes the large
+        # empty tail on short tabs while preserving scrolling for long pages.
+        page_host = ttk.Frame(self.page_canvas, style="Workspace.TFrame")
         self._page_window = self.page_canvas.create_window(
-            (0, 0), window=page_host, anchor="nw", width=1100, height=1100
+            (0, 0), window=page_host, anchor="nw"
         )
-        page_host.bind(
-            "<Configure>",
-            lambda _event: self.page_canvas.configure(
-                scrollregion=self.page_canvas.bbox("all")
-            ),
-        )
-        self.page_canvas.bind(
-            "<Configure>",
-            lambda event: self.page_canvas.itemconfigure(
-                self._page_window,
-                width=max(event.width, 1100),
-                height=1100,
-            ),
-        )
+        self.page_host = page_host
+        self.page_canvas.bind("<Configure>", lambda _event: self._resize_workspace())
         self.page_canvas.bind_all("<MouseWheel>", self._on_workspace_mousewheel)
         self.page_canvas.bind_all("<Shift-MouseWheel>", self._on_workspace_horizontal_wheel)
 
@@ -345,11 +330,11 @@ class CyanDealApp:
             nav.columnconfigure(column, weight=1, uniform="tabs")
             self._tab_buttons[key] = button
 
-        overview = ttk.Frame(page_host, padding=10)
-        channels_tab = ttk.Frame(page_host, padding=10)
-        rules_tab = ttk.Frame(page_host, padding=10)
-        users_tab = ttk.Frame(page_host, padding=10)
-        log_tab = ttk.Frame(page_host, padding=10)
+        overview = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        channels_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        rules_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        users_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        log_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         self._tab_frames = {
             "overview": overview,
             "channels": channels_tab,
@@ -732,7 +717,7 @@ class CyanDealApp:
         ).pack(anchor="w", pady=(8, 0))
 
     def _show_tab(self, selected):
-        """Show one page and update the focus-free flat navigation colors."""
+        """Show one page, expose only its relevant scrollbar, and resize the host."""
         for name, button in self._tab_buttons.items():
             active = name == selected
             button.configure(
@@ -740,7 +725,38 @@ class CyanDealApp:
                 fg="#ffffff" if active else "#475569",
                 relief="flat", bd=0, highlightthickness=0,
             )
+        self._active_tab = selected
         self._tab_frames[selected].tkraise()
+        # The rules tab owns its own vertical scroll area. Hide the outer
+        # scrollbar there so users never see two competing vertical bars.
+        if selected == "rules":
+            self.vertical_scroll.grid_remove()
+        else:
+            self.vertical_scroll.grid()
+        self.root.after_idle(self._resize_workspace)
+
+    def _resize_workspace(self):
+        """Fit short tabs to the viewport and let only genuinely long tabs scroll."""
+        try:
+            if not self.page_canvas.winfo_exists():
+                return
+            self.root.update_idletasks()
+            page = self._tab_frames.get(getattr(self, "_active_tab", "overview"))
+            if page is None:
+                return
+            viewport_w = max(1, self.page_canvas.winfo_width())
+            viewport_h = max(1, self.page_canvas.winfo_height())
+            requested_h = max(1, page.winfo_reqheight())
+            host_w = max(viewport_w, 1100)
+            host_h = max(viewport_h, requested_h)
+            self.page_canvas.itemconfigure(
+                self._page_window, width=host_w, height=host_h
+            )
+            self.page_canvas.configure(scrollregion=(0, 0, host_w, host_h))
+            self.page_canvas.xview_moveto(0)
+            self.page_canvas.yview_moveto(0)
+        except (tk.TclError, AttributeError):
+            return
 
     @staticmethod
     def _field(parent, label, variable, row, secret=False):
