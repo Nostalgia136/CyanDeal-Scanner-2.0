@@ -92,16 +92,29 @@ class CyanDealApp:
             self.root.after(2500, self._auto_start_if_configured)
         self.root.after(3000, self._periodic_refresh_admin_users)
 
-    def _on_workspace_mousewheel(self, event):
-        """Scroll the current workspace vertically with the mouse wheel."""
+    def _wheel_target_is_rules(self, event):
+        """Return whether the pointer is over the dedicated rules-tab scroll area."""
         try:
-            if self.page_canvas.winfo_exists():
-                self.page_canvas.yview_scroll(int(-event.delta / 120), "units")
+            widget = self.root.winfo_containing(event.x_root, event.y_root)
+            while widget is not None:
+                if widget == getattr(self, "rules_canvas", None):
+                    return True
+                widget = getattr(widget, "master", None)
         except tk.TclError:
+            pass
+        return False
+
+    def _on_workspace_mousewheel(self, event):
+        """Scroll only the rules tab's inner canvas when the pointer is over it."""
+        try:
+            target = self.rules_canvas if self._wheel_target_is_rules(event) else self.page_canvas
+            if target.winfo_exists():
+                target.yview_scroll(int(-event.delta / 120), "units")
+        except (tk.TclError, AttributeError):
             pass
 
     def _on_workspace_horizontal_wheel(self, event):
-        """Allow Shift+wheel to move the workspace horizontally."""
+        """Keep horizontal workspace scrolling unchanged outside the rules tab."""
         try:
             if self.page_canvas.winfo_exists():
                 self.page_canvas.xview_scroll(int(-event.delta / 120), "units")
@@ -485,9 +498,38 @@ class CyanDealApp:
         manager.columnconfigure(0, weight=1)
         self._refresh_channel_list()
 
+        # Give this long settings tab its own scrollable content area. The
+        # other tabs retain their existing workspace scrolling unchanged.
+        rules_viewport = ttk.Frame(rules_tab)
+        rules_viewport.pack(fill="both", expand=True)
+        self.rules_canvas = tk.Canvas(
+            rules_viewport, bd=0, highlightthickness=0, background="#f3f4f6",
+            yscrollincrement=24,
+        )
+        rules_scrollbar = ttk.Scrollbar(
+            rules_viewport, orient="vertical", command=self.rules_canvas.yview
+        )
+        rules_content = ttk.Frame(self.rules_canvas, padding=(2, 2, 12, 12))
+        rules_window = self.rules_canvas.create_window(
+            (0, 0), window=rules_content, anchor="nw"
+        )
+        self.rules_canvas.configure(yscrollcommand=rules_scrollbar.set)
+        self.rules_canvas.pack(side="left", fill="both", expand=True)
+        rules_scrollbar.pack(side="right", fill="y")
+        rules_content.bind(
+            "<Configure>",
+            lambda _event: self.rules_canvas.configure(
+                scrollregion=self.rules_canvas.bbox("all")
+            ),
+        )
+        self.rules_canvas.bind(
+            "<Configure>",
+            lambda event: self.rules_canvas.itemconfigure(rules_window, width=event.width),
+        )
+
         # Connection and filtering rules are secondary settings.
         connection = ttk.LabelFrame(
-            rules_tab, text="Kết nối Telegram", padding=10
+            rules_content, text="Kết nối Telegram", padding=10
         )
         connection.pack(fill="x", pady=(0, 8))
         self._field(connection, "Bot Token", self.token, 0, secret=True)
@@ -583,6 +625,7 @@ class CyanDealApp:
             "channels": "Xem tình trạng kênh (/channels)",
             "test": "Gửi tin thử (/test)",
             "admins": "Xem danh sách quyền (/admins)",
+            "schedule": "Tạo và quản lý lịch cá nhân (/taolich, /lich...)",
         }
         for key, label in permission_labels.items():
             var = tk.BooleanVar(value=False)
@@ -600,7 +643,7 @@ class CyanDealApp:
         )
         self.grant_admin_button.pack(fill="x", pady=3)
         self.save_permissions_button = ttk.Button(
-            access_inner, text="Lưu quyền từng lệnh", command=self._save_admin_permissions
+            access_inner, text="Lưu các quyền đã chọn", command=self._save_admin_permissions
         )
         self.save_permissions_button.pack(fill="x", pady=3)
         self.remove_admin_button = ttk.Button(
@@ -617,7 +660,7 @@ class CyanDealApp:
         ).pack(anchor="w", fill="x", pady=(8, 0))
         self._refresh_admin_users()
 
-        rules = ttk.LabelFrame(rules_tab, text="Quy tắc nhận deal hiện tại", padding=10)
+        rules = ttk.LabelFrame(rules_content, text="Quy tắc nhận deal hiện tại", padding=10)
         rules.pack(fill="both", expand=True)
         ttk.Label(
             rules,
