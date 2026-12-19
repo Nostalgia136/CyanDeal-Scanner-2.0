@@ -162,7 +162,7 @@ class DealScheduleStoreTests(unittest.TestCase):
                 test_provider=lambda: [],
             )
             sent = []
-            bot._send = lambda chat_id, message, keyboard=None: sent.append((chat_id, message))
+            bot._send = lambda chat_id, message, keyboard=None, force_reply=False: sent.append((chat_id, message, force_reply))
             return bot, sent
 
         first_bot, first_sent = make_bot()
@@ -171,6 +171,7 @@ class DealScheduleStoreTests(unittest.TestCase):
         })
         self.assertTrue(first_bot.pending_schedule_path.exists())
         self.assertIn("15 phút, 10 phút, 5 phút", first_sent[-1][1])
+        self.assertTrue(first_sent[-1][2], "Group prompt must use ForceReply so Telegram privacy mode forwards the user's reply.")
 
         restarted_bot, restarted_sent = make_bot()
         due = (self.now + timedelta(days=2)).strftime("%d/%m %H:%M")
