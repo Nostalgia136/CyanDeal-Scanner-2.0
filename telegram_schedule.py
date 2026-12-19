@@ -2,10 +2,37 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+
+
+def parse_schedule_message(raw: str, now: datetime | None = None) -> tuple[str, str, int]:
+    """Parse the short Telegram format: D/M H:MM title[, 5p]."""
+    value = " ".join(str(raw or "").split()).strip()
+    match = re.match(r"^(\d{1,2})/(\d{1,2})\s+(\d{1,2}):(\d{2})\s+(.+)$", value)
+    if not match:
+        raise ValueError(
+            "Cú pháp: ngày/tháng giờ:phút nội dung[, số phút p]. "
+            "Ví dụ: 19/12 12:00 Săn deal 100%, 5p"
+        )
+    day, month, hour, minute = map(int, match.groups()[:4])
+    title = match.group(5).strip()
+    reminder = 5
+    reminder_match = re.search(r",\s*(\d+)\s*p$", title, re.IGNORECASE)
+    if reminder_match:
+        reminder = int(reminder_match.group(1))
+        title = title[:reminder_match.start()].strip()
+    current = (now or datetime.now().astimezone()).astimezone()
+    try:
+        due = datetime(current.year, month, day, hour, minute)
+    except ValueError as exc:
+        raise ValueError("Ngày hoặc giờ không hợp lệ. Hãy kiểm tra lại ngày/tháng và giờ 24 tiếng.") from exc
+    if not title:
+        raise ValueError("Anh cần nhập nội dung deal muốn săn.")
+    return due.strftime("%Y-%m-%d %H:%M"), title, reminder
 
 
 class DealScheduleStore:
