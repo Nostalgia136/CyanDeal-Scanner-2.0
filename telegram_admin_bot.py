@@ -285,9 +285,15 @@ class TelegramAdminBot:
             raise RuntimeError(str(result.get("description") or result))
         return result
 
-    def _send(self, chat_id: str, text: str, keyboard=None):
+    def _send(self, chat_id: str, text: str, keyboard=None, force_reply: bool = False):
         payload = {"chat_id": str(chat_id), "text": str(text)[:4000], "disable_web_page_preview": True}
-        if keyboard:
+        if force_reply:
+            payload["reply_markup"] = {
+                "force_reply": True,
+                "input_field_placeholder": "Nhập ngày giờ và nội dung lịch...",
+                "selective": True,
+            }
+        elif keyboard:
             payload["reply_markup"] = {"inline_keyboard": keyboard}
         return self._api("sendMessage", payload)
 
@@ -459,8 +465,9 @@ class TelegramAdminBot:
         items = self.schedule_store.list_for_user(user_id, chat_id)
         if not items:
             return ("⏰ ANH CHƯA CÓ LỊCH SĂN DEAL NÀO.\n\n"
-                    "Tạo lịch bằng lệnh:\n"
-                    "/taolich\n19/12 9:1 Săn deal 100%, 5p\n\n"
+                    "Tạo nhanh bằng một lệnh duy nhất:\n"
+                    "/taolich 19/12 17h55 Săn deal 100%\n\n"
+                    "Hoặc gửi /taolich rồi bấm Trả lời (Reply) tin nhắn hướng dẫn của bot.\n"
                     "Bot tự nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ."), None
         lines = ["⏰ LỊCH SĂN DEAL CỦA ANH"]
         for item in sorted(items, key=lambda x: x["due_at"]):
@@ -616,7 +623,7 @@ class TelegramAdminBot:
             if not raw:
                 self._pending_schedule_inputs[(user_id, chat_id)] = time.time() + 600
                 self._save_pending_schedule_inputs()
-                self._send(chat_id, "⏰ Anh gửi tin nhắn tiếp theo theo mẫu này nhé:\n\n19/12 9:1 Săn deal 100%\n\n• Ngày/tháng, tự dùng năm hiện tại.\n• Giờ nhận 9, 9h, 9:1, 9:01, 9h30 hoặc 21:00.\n• Nếu chỉ ghi giờ, phút mặc định là 00.\n• Bot tự nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ.\n• Anh có 10 phút để gửi nội dung lịch.")
+                self._send(chat_id, "⏰ Anh bấm Trả lời (Reply) ngay tin nhắn này rồi gửi nội dung lịch nhé.\n\nVí dụ:\n19/12 17h55 Săn deal 100%\n\nHoặc tạo nhanh bằng một lệnh duy nhất:\n/taolich 19/12 17h55 Săn deal 100%\n\n• Ngày/tháng, tự dùng năm hiện tại.\n• Giờ nhận 9, 9h, 9:1, 9:01, 9h30, 17h55 hoặc 21:00.\n• Nếu chỉ ghi giờ, phút mặc định là 00.\n• Bot tự nhắc trước 15 phút, 10 phút, 5 phút và đúng giờ.\n• Anh có 10 phút để trả lời tin nhắn này.", force_reply=True)
                 return
             try:
                 due_text, title, reminder = parse_schedule_message(raw)
