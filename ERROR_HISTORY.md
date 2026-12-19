@@ -38,3 +38,11 @@
 - **Validation:** Hours must be 0–23 and minutes 0–59. Invalid dates/times are rejected with a clear Vietnamese error instead of being guessed. The same flexible clock parser is used when editing a schedule with `/sualich`.
 - **Regression tests:** Added cases for all supported forms, invalid hour/minute values, malformed separators, and flexible edit-time parsing.
 - **Safety:** Changes are confined to `feature/telegram-deal-schedule`; Build #468 and the multi-device-sync branch remain untouched. Telegram live interaction and Windows EXE runtime still require separate verification.
+
+
+## 2026-12-19 — Automatic Telegram schedule reminder milestones
+- **Confirmed behavior:** Automatically notify at 15, 10, and 5 minutes before the scheduled time, then at the exact scheduled time. No reminder interval needs to be entered when creating or editing a schedule.
+- **Missed milestones:** Each pre-alert is eligible only during the first minute after its target milestone. If a schedule is created after a milestone has passed, that notification is skipped; missed alerts are never sent immediately in a burst.
+- **Destination:** All notifications continue to go to the Telegram chat/group in which the schedule was created.
+- **Compatibility:** Existing schedule records and the legacy before marker are migrated without discarding saved schedules.
+- **Tests:** Cover the three reminder milestones, exact-time delivery, duplicate prevention, and skipping all pre-alerts for a schedule created two minutes before its due time.
