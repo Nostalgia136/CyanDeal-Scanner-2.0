@@ -38,10 +38,10 @@ def parse_schedule_message(raw: str, now: datetime | None = None) -> tuple[str, 
     day, month = map(int, match.groups()[:2])
     hour, minute = _parse_clock_token(match.group(3))
     title = match.group(4).strip()
-    reminder = 5
+    reminder = 15
     reminder_match = re.search(r",\s*(\d+)\s*p$", title, re.IGNORECASE)
     if reminder_match:
-        reminder = int(reminder_match.group(1))
+        reminder = 15
         title = title[:reminder_match.start()].strip()
     current = (now or datetime.now().astimezone()).astimezone()
     try:
