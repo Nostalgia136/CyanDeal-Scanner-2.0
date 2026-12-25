@@ -11,7 +11,7 @@ on:
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
   push:
-    branches: [ main, master, recovery/build-250-requested-features, feature/telegram-deal-schedule ]
+    branches: [ main, master, recovery/build-250-requested-features, feature/telegram-deal-schedule, integration/cyandeal-sync-build609 ]
     paths:
       - '**.py'
       - 'requirements.txt'
