@@ -21,7 +21,7 @@ Firebase chỉ làm nhiệm vụ đăng nhập Google, lưu cấu hình dùng ch
 2. Tạo một dự án Firebase riêng tên CyanDeal.
 3. Trong Authentication, bật Google làm nhà cung cấp đăng nhập.
 4. Tạo Realtime Database ở chế độ khóa.
-5. **Dừng tại đây, chưa Publish Rules và chưa kết nối ứng dụng thật.** Nhánh hiện tại chưa có file `firebase.database.rules.json`; bộ quy tắc bảo mật phải được thiết kế theo đúng schema và kiểm thử quyền đọc/ghi trước khi dùng Firebase.
+5. Giữ Realtime Database ở chế độ khóa. Xem file `firebase.database.rules.json` và tài liệu `docs/FIREBASE_DATABASE_RULES.md`; chỉ Publish sau khi đã chạy kiểm thử Firebase Emulator/Rules Unit Testing và chốt được giới hạn quyền của thiết bị bị thu hồi.
 6. Trong Project settings, đăng ký một Web App để lấy Firebase Web API Key.
 7. Trong Google Cloud Console của cùng dự án, cấu hình OAuth consent screen và tạo OAuth Client ID loại Desktop App.
 8. Chỉ thêm đúng tài khoản Google của anh vào danh sách test users nếu màn hình consent đang ở chế độ Testing.
@@ -38,9 +38,9 @@ Firebase chỉ làm nhiệm vụ đăng nhập Google, lưu cấu hình dùng ch
 
 ## Trạng thái bảo mật hiện tại
 
-- PR nền tảng hiện chưa cung cấp Firebase Realtime Database Rules đã được kiểm chứng. Không dùng Test mode, không mở quyền đọc/ghi công khai và không tự tạo Rules phỏng đoán.
-- Quy tắc `auth.uid == $uid` đơn thuần chưa đủ để bảo vệ thiết bị đã bị thu hồi: mọi thiết bị đăng nhập cùng tài khoản Google đều có cùng Firebase UID. Cần chốt cơ chế phân quyền thiết bị trước khi cho phép ghi dữ liệu dùng chung.
-- Vì vậy, chưa tạo Firebase project theo hướng dẫn này, chưa đưa API key/Database URL vào ứng dụng và chưa thử đăng nhập thật cho đến khi có bộ Rules cùng kiểm thử Emulator/Rules Unit Testing.
+- Đã bổ sung file `firebase.database.rules.json`: mặc định từ chối, chỉ cho phép người dùng đã đăng nhập truy cập namespace thuộc UID của chính họ; namespace ngoài schema bị từ chối.
+- Đây mới là lớp cô lập theo tài khoản, chưa phải cơ chế thu hồi quyền bảo mật ở cấp thiết bị. Các PC đăng nhập cùng Google UID vẫn nằm trong cùng ranh giới tin cậy; thu hồi thiết bị hiện chỉ có thể được ứng dụng thực thi, không thể chống một PC đã bị thu hồi cố tình gọi REST trực tiếp.
+- Chưa chạy Firebase Emulator/Rules Unit Testing và chưa kiểm thử luồng thu hồi thiết bị. Vì vậy chưa Publish Rules, chưa đưa API key/Database URL vào ứng dụng và chưa bật đăng nhập/đồng bộ thật.
 
 ## Lưu ý trước khi kết nối thật
 
