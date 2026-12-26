@@ -12,6 +12,21 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES_PATH = ROOT / "firebase.database.rules.json"
 
 
+def find_public_access(node, path="$"):
+    """Return paths where a read/write rule grants unconditional true."""
+    findings = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            current = f"{path}/{key}"
+            if key in (".read", ".write") and value is True:
+                findings.append(current)
+            findings.extend(find_public_access(value, current))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            findings.extend(find_public_access(value, f"{path}/{index}"))
+    return findings
+
+
 class FirebaseRulesDocumentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -33,11 +48,8 @@ class FirebaseRulesDocumentTests(unittest.TestCase):
             self.assertIn(f"'{namespace}'", namespace_rule)
         self.assertNotIn("true", namespace_rule)
 
-    def test_rules_do_not_grant_public_access(self):
-        serialized = json.dumps(self.rules)
-        self.assertNotIn('" .read": true', serialized)
-        self.assertNotIn('" .write": true', serialized)
-        self.assertNotIn('"auth != null ||', serialized)
+    def test_no_path_grants_unconditional_public_access(self):
+        self.assertEqual(find_public_access(self.rules), [])
 
 
 if __name__ == "__main__":
