@@ -4,10 +4,9 @@
     ".write": false,
     "users": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid",
         "$namespace": {
-          ".validate": "$namespace === 'config' || $namespace === 'devices' || $namespace === 'runtime' || $namespace === 'scanner' || $namespace === 'audit'"
+          ".read": "auth != null && auth.uid === $uid && ($namespace === 'config' || $namespace === 'devices' || $namespace === 'runtime' || $namespace === 'scanner' || $namespace === 'audit')",
+          ".write": "auth != null && auth.uid === $uid && ($namespace === 'config' || $namespace === 'devices' || $namespace === 'runtime' || $namespace === 'scanner' || $namespace === 'audit')"
         }
       }
     }
