@@ -678,6 +678,27 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertNotIn("unrelated_secret", projected)
         self.assertNotIn("diagnostics", projected["channels"]["alpha"])
 
+    def test_checkpoint_preserves_error_gate_and_purchase_links(self):
+        source = {
+            "literal_error_gate_started_at": 123.5,
+            "expanded_notifications": {
+                "abc": {
+                    "timestamp": 100,
+                    "text": "Deal",
+                    "purchase_links": ["https://shop.example/item", "javascript:alert(1)"],
+                }
+            },
+        }
+        projected = export_checkpoint_state(source)
+        self.assertEqual(projected["literal_error_gate_started_at"], 123.5)
+        self.assertEqual(
+            projected["expanded_notifications"]["abc"]["purchase_links"],
+            ["https://shop.example/item"],
+        )
+        remote = {"literal_error_gate_started_at": 130}
+        merged = merge_checkpoint_states(source, remote)
+        self.assertEqual(merged["literal_error_gate_started_at"], 130)
+
     def test_build468_error_reminder_next_due_survives_checkpoint_projection(self):
         source = {
             "error_price_reminder": {
