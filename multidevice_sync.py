@@ -10,6 +10,7 @@ import hashlib
 import http.server
 import json
 import secrets
+import re
 import threading
 import time
 import urllib.error
@@ -173,7 +174,7 @@ def load_or_create_device_secret(path: str | Path) -> str:
     """Load a machine-bound DPAPI secret or create a fresh 256-bit installation proof."""
     target = Path(path)
     existing = load_secret(target)
-    if existing and len(existing) >= 40:
+    if existing and re.fullmatch(r"[A-Za-z0-9_-]{40,64}", existing):
         return existing
     secret = secrets.token_urlsafe(32)
     save_secret(secret, target)
