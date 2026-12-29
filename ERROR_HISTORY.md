@@ -48,3 +48,14 @@
 - **Tests:** Cover the three reminder milestones, exact-time delivery, duplicate prevention, and skipping all pre-alerts for a schedule created two minutes before its due time.
 
 - Additional time-input compatibility: accept the compact 9h1p form as 09:01, alongside 9h1 and 9:01.
+
+
+## 2026-12-29 — Trusted sync integration validation findings
+
+- **Firebase rules test was accidentally pointed at the legacy account-wide policy.** The integration branch already contained an older permissive `$namespace` rules file, so copying the candidate file with create-only semantics did not replace it. Emulator testing correctly exposed that a user token without a device claim could still read account data. Replaced the branch rules with the fail-closed per-device policy and updated structural tests. Keep the emulator test as a mandatory release gate.
+- **Worker URL normalization had an invalid regular expression.** The first Node syntax check caught the malformed trailing-slash expression. Replaced it with a valid slash-only regex and added `node --check` to CI.
+- **Firebase Emulator test dependency resolution failed on Windows.** Dependencies were installed under `services/device-issuer/node_modules`, while the test ran from `tests/`. Updated the test to resolve dependencies from the issuer workspace.
+- **Legacy structural tests asserted the old wildcard namespace policy.** Replaced them with tests for root-deny, device claims, read-only device registry, scoped runtime paths, lease ownership, handoff ownership and monotonic control generation.
+- **Issuer client error-path test omitted the newly required installation proof secret.** Updated the test contract and all client calls.
+- **Device ID alone was not sufficient proof of installation.** Added a random 256-bit per-installation secret protected by Windows DPAPI; D1 stores only a peppered SHA-256 hash. Issuer session, pairing and device-management endpoints require proof possession. The hash is stripped from API responses. This is at-rest/copy protection, not hardware attestation.
+- **Validation status:** Firebase Emulator authorization tests passed in run #714 before the latest Python-test fixes. Run #720 is re-running the full pipeline. Do not treat the draft as releasable until unit tests, EXE build and two-device runtime tests all pass.
