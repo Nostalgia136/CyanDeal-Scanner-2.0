@@ -131,7 +131,8 @@ class TrustedDeviceIssuerClient:
         return [item for item in devices if isinstance(item, dict)]
 
     def revoke_device(
-        self, owner_id_token: str, device_id: str, target_device_id: str
+        self, owner_id_token: str, device_id: str, target_device_id: str,
+        device_secret: str,
     ) -> bool:
         data = self._post("/v1/devices/revoke", {
             "id_token": owner_id_token,
