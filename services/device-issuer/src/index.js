@@ -121,6 +121,10 @@ async function redeem(env,owner,id,label,c) {
   if(typeof c!=="string"||!/^[A-F0-9]{20}$/.test(c)) throw new Error("Pairing code is invalid or expired.");
   if(await findDevice(env,owner.uid,id)) throw new Error("Device is already registered or revoked.");
   const h=await digest(owner.uid,c,env);
+  const codeRow=await env.DB.prepare("SELECT created_by_device FROM pairing_codes WHERE uid=? AND code_hash=? AND consumed_at IS NULL AND expires_at>?")
+    .bind(owner.uid,h,now).first();
+  if(!codeRow) throw new Error("Pairing code is invalid, expired, or already used.");
+  await active(env,owner.uid,codeRow.created_by_device);
   const used=await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND code_hash=? AND consumed_at IS NULL AND expires_at>?")
     .bind(now,owner.uid,h,now).run();
   if(!used.meta?.changes) throw new Error("Pairing code is invalid, expired, or already used.");
@@ -137,9 +141,15 @@ async function revoke(env,owner,requester,target) {
   if(typeof target!=="string"||!/^[a-f0-9]{32}$/i.test(target)||target===requester) throw new Error("Select another valid device.");
   const d=await findDevice(env,owner.uid,target);
   if(!d) throw new Error("Device not found.");
+  const now=Math.floor(Date.now()/1000);
   if(d.revoked_at===null) {
-    const now=Math.floor(Date.now()/1000);
+    const lease=await firebaseAdminRequest(env,"users/"+encodeURIComponent(owner.uid)+"/runtime/active_lease");
+    if(lease&&lease.device_id===target&&Number(lease.expires_at||0)>now) {
+      throw new Error("Device currently owns the scanner lease. Stop or hand off scanning before revoking it.");
+    }
     await env.DB.prepare("UPDATE devices SET revoked_at=? WHERE uid=? AND device_id=? AND revoked_at IS NULL").bind(now,owner.uid,target).run();
+    await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND created_by_device=? AND consumed_at IS NULL")
+      .bind(now,owner.uid,target).run();
   }
   // Retry the privileged RTDB mirror even when the D1 revocation was already committed.
   await mirror(env,owner.uid,await findDevice(env,owner.uid,target)); return {revoked:true,device_id:target};
