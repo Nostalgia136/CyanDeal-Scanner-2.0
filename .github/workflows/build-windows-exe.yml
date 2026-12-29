@@ -11,7 +11,7 @@ on:
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
   push:
-    branches: [ main, master, recovery/build-250-requested-features, feature/telegram-deal-schedule, integration/cyandeal-sync-build609, security/firebase-device-claims ]
+    branches: [ main, master, recovery/build-250-requested-features, feature/telegram-deal-schedule, integration/cyandeal-sync-build609, security/firebase-device-claims, feature/trusted-device-issuer ]
     paths:
       - '**.py'
       - 'requirements.txt'
@@ -44,6 +44,12 @@ jobs:
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+      - name: Check trusted device issuer JavaScript
+        working-directory: services/device-issuer
+        shell: pwsh
+        run: |
+          node --check src/index.js
 
       - name: Compile Python files
         run: python -m py_compile app_paths.py config_store.py desktop_app.py multidevice_sync.py secret_store.py shared_secret.py telegram_admin_bot.py telegram_channel_watcher.py telegram_sender.py telegram_schedule.py
