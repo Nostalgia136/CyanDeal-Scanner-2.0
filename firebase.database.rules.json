@@ -4,9 +4,37 @@
     ".write": false,
     "users": {
       "$uid": {
-        "$namespace": {
-          ".read": "auth != null && auth.uid === $uid && ($namespace === 'config' || $namespace === 'devices' || $namespace === 'runtime' || $namespace === 'scanner' || $namespace === 'audit')",
-          ".write": "auth != null && auth.uid === $uid && ($namespace === 'config' || $namespace === 'devices' || $namespace === 'runtime' || $namespace === 'scanner' || $namespace === 'audit')"
+        ".read": false,
+        ".write": false,
+        "devices": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true",
+          ".write": false
+        },
+        "config": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true",
+          ".write": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true"
+        },
+        "scanner": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true",
+          ".write": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true"
+        },
+        "audit": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true",
+          ".write": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true"
+        },
+        "runtime": {
+          "control": {
+            ".read": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true",
+            ".write": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true && newData.child('desired_state').isString() && (newData.child('desired_state').val() === 'running' || newData.child('desired_state').val() === 'stopped') && newData.child('generation').isNumber() && (!data.exists() || newData.child('generation').val() > data.child('generation').val()) && newData.child('updated_by_device').val() === auth.token.device_id"
+          },
+          "active_lease": {
+            ".read": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true",
+            ".write": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true && ((!newData.exists() && data.child('device_id').val() === auth.token.device_id) || (newData.exists() && ((!data.exists()) || data.child('expires_at').val() * 1000 <= now || (data.child('device_id').val() === auth.token.device_id && data.child('lease_id').val() === newData.child('lease_id').val())) && newData.child('device_id').val() === auth.token.device_id && newData.child('lease_id').isString() && newData.child('heartbeat_at').isNumber() && newData.child('expires_at').isNumber() && newData.child('expires_at').val() * 1000 > now && newData.child('expires_at').val() * 1000 <= now + 120000))"
+          },
+          "handoff_request": {
+            ".read": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true",
+            ".write": "auth != null && auth.uid === $uid && auth.token.device_id != null && root.child('users').child($uid).child('devices').child(auth.token.device_id).exists() && root.child('users').child($uid).child('devices').child(auth.token.device_id).child('revoked').val() !== true && ((!newData.exists() && data.child('requested_by').val() === auth.token.device_id) || (newData.exists() && ((!data.exists()) || data.child('expires_at').val() * 1000 <= now || data.child('requested_by').val() === auth.token.device_id) && newData.child('requested_by').val() === auth.token.device_id && newData.child('target_device').isString() && root.child('users').child($uid).child('devices').child(newData.child('target_device').val()).exists() && root.child('users').child($uid).child('devices').child(newData.child('target_device').val()).child('revoked').val() !== true && newData.child('request_id').isString() && newData.child('requested_at').isNumber() && newData.child('expires_at').isNumber() && newData.child('expires_at').val() * 1000 > now && newData.child('expires_at').val() * 1000 <= now + 120000))"
+          }
         }
       }
     }
