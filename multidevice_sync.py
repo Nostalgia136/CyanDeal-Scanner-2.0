@@ -1374,7 +1374,7 @@ class MultiDeviceCoordinator:
                 self.on_status(f"Không đồng bộ được trạng thái quét: {exc}")
 
     def run_monitor(self, stop_event: threading.Event) -> None:
-        """Listen to runtime changes and renew the exclusive lease in parallel."""
+        """Listen to runtime changes, reconcile priority delays, and renew the lease."""
         heartbeat_stop = threading.Event()
         heartbeat = threading.Thread(
             target=self.lease.run_heartbeat,
@@ -1382,7 +1382,24 @@ class MultiDeviceCoordinator:
             name="CyanDealScannerLeaseHeartbeat",
             daemon=True,
         )
+
+        def periodic_reconcile():
+            # SSE delivers changes, while this bounded poll completes role delays
+            # and retries after transient reconnects even if no new event arrives.
+            while not stop_event.wait(1.0):
+                try:
+                    self.reconcile()
+                except Exception as exc:
+                    if self.on_status:
+                        self.on_status(f"Không đồng bộ được trạng thái quét: {exc}")
+
+        reconciler = threading.Thread(
+            target=periodic_reconcile,
+            name="CyanDealRuntimeReconciler",
+            daemon=True,
+        )
         heartbeat.start()
+        reconciler.start()
         try:
             self.client.listen(
                 f"users/{self.uid}/runtime",
@@ -1392,6 +1409,7 @@ class MultiDeviceCoordinator:
             )
         finally:
             heartbeat_stop.set()
+            reconciler.join(timeout=3)
             if not stop_event.is_set() and self.lease.held:
                 self._on_lease_lost()
                 if not self._scanner_started:
