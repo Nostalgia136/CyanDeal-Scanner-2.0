@@ -9,6 +9,7 @@ Prototype implementation only. It is not deployed, not connected to the Windows 
 - Verify Firebase owner ID tokens against the Firebase project's Secure Token signing keys, issuer and audience.
 - Bootstrap exactly one first device for an account; all additional devices must redeem a short-lived, one-time pairing code created by an active enrolled device.
 - Keep enrollment and revocation state in D1, outside client-writable Firebase paths.
+- Bind each enrollment to a random per-installation proof secret stored locally with Windows DPAPI; D1 stores only a peppered SHA-256 hash, and every session/pairing/device-management request proves possession. Copying the public device ID alone is insufficient.
 - Sign Firebase custom tokens with a server-held service-account key and a signed `device_id` claim.
 - Exchange custom tokens for Firebase ID/refresh tokens.
 - Mirror device records into Realtime Database using a server-side OAuth access token so the candidate Rules can check revocation.
@@ -20,13 +21,13 @@ All POST requests use JSON.
 
 | Endpoint | Request fields | Purpose |
 |---|---|---|
-| `POST /v1/session` | `id_token, device_id, label` | Bootstrap first device or issue a session for an already enrolled device |
-| `POST /v1/pairing/create` | `id_token, device_id` | Create a 5-minute one-time code from an active device |
-| `POST /v1/pairing/redeem` | `id_token, device_id, label, pairing_code` | Enroll a second/third device and issue its claimed session |
+| `POST /v1/session` | `id_token, device_id, label, device_secret` | Bootstrap first device or issue a session for an already enrolled device |
+| `POST /v1/pairing/create` | `id_token, device_id, device_secret` | Create a 5-minute one-time code from an active device |
+| `POST /v1/pairing/redeem` | `id_token, device_id, label, pairing_code, device_secret` | Enroll a second/third device and issue its claimed session |
 | `POST /v1/devices` | `id_token, device_id` | List devices for the owner |
-| `POST /v1/devices/revoke` | `id_token, device_id, target_device_id` | Revoke a different device and mirror the revocation to RTDB |
+| `POST /v1/devices/revoke` | `id_token, device_id, target_device_id, device_secret` | Revoke a different device and mirror the revocation to RTDB |
 
-Device IDs must be 32-character hexadecimal IDs, matching the current desktop UUID-hex format. Pairing codes have 80 bits of randomness, are stored only as a peppered SHA-256 digest, expire after five minutes, and are single-use. Pairing attempts are limited per owner account.
+Device IDs must be 32-character hexadecimal IDs, matching the current desktop UUID-hex format. Each installation also generates a 256-bit random proof secret stored under Windows DPAPI; only a peppered SHA-256 hash is stored in D1. Pairing codes have 80 bits of randomness, are stored only as a peppered SHA-256 digest, expire after five minutes, and are single-use. Pairing attempts are limited per owner account.
 
 ## Deployment prerequisites (owner action required)
 
