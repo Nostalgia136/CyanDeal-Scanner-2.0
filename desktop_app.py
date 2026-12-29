@@ -1733,13 +1733,6 @@ class CyanDealApp:
                     on_stop=on_stop,
                     on_status=on_status,
                 )
-                self.sync_monitor_thread = threading.Thread(
-                    target=self.sync_coordinator.run_monitor,
-                    args=(self.sync_monitor_stop,),
-                    name="CyanDealCloudRuntimeMonitor",
-                    daemon=True,
-                )
-                self.sync_monitor_thread.start()
         except Exception as exc:
             self._sync_control_requested = False
             self._post(self._sync_show_error, str(exc))
@@ -1758,6 +1751,18 @@ class CyanDealApp:
                 self._sync_control_requested = False
                 self._post(self._update_scan_button)
                 self._post(self._sync_show_error, str(exc))
+            finally:
+                if (
+                    self.sync_monitor_thread is None
+                    or not self.sync_monitor_thread.is_alive()
+                ):
+                    self.sync_monitor_thread = threading.Thread(
+                        target=self.sync_coordinator.run_monitor,
+                        args=(self.sync_monitor_stop,),
+                        name="CyanDealCloudRuntimeMonitor",
+                        daemon=True,
+                    )
+                    self.sync_monitor_thread.start()
         threading.Thread(target=request_start, name="CyanDealCloudStartRequest", daemon=True).start()
 
     def _stop_local_scan_for_handoff(self):
