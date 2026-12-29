@@ -1166,6 +1166,45 @@ class MultiDeviceSyncTests(unittest.TestCase):
             MemoryClient().request_priority_handoff("uid", "phone", now=200)
         )
 
+    def test_periodic_reconcile_completes_standby_priority_delay_without_new_sse_event(self):
+        started = threading.Event()
+        class MemoryClient:
+            def set_desired_state(self, *_args, **_kwargs):
+                return {"desired_state": "running"}
+            def read_control(self, _uid):
+                return {"desired_state": "running", "generation": 1}
+            def read_handoff_request(self, _uid):
+                return None
+            def read_active_lease(self, _uid):
+                return None
+            def acquire_lease(self, *_args, **_kwargs):
+                return True
+            def renew_lease(self, *_args, **_kwargs):
+                return True
+            def release_lease(self, *_args, **_kwargs):
+                return True
+            def listen(self, _path, stop_event, _callback, **_kwargs):
+                stop_event.wait(5)
+
+        client = MemoryClient()
+        lease = ScannerLeaseController(
+            client, "uid", "device-standby",
+            ttl_seconds=90, heartbeat_seconds=15,
+        )
+        coordinator = MultiDeviceCoordinator(
+            client, "uid", "device-standby", "standby", lease,
+            on_start=started.set, on_stop=lambda: None,
+        )
+        self.assertFalse(coordinator.request_start())
+        stop_event = threading.Event()
+        monitor = threading.Thread(target=coordinator.run_monitor, args=(stop_event,), daemon=True)
+        monitor.start()
+        try:
+            self.assertTrue(started.wait(4))
+        finally:
+            stop_event.set()
+            monitor.join(timeout=2)
+
     def test_clear_handoff_request_requires_matching_request_id(self):
         store = {
             "users/uid/runtime/handoff_request": {"request_id": "req-a"}
