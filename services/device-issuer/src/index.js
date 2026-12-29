@@ -58,13 +58,20 @@ async function adminAccessToken(env) {
   const d=await r.json(); if(!r.ok||!d.access_token) throw new Error("Firebase Admin authorization failed.");
   accessTokenCache={token:d.access_token,exp:Date.now()+Number(d.expires_in||3600)*1000}; return accessTokenCache.token;
 }
+async function firebaseAdminRequest(env,path,method="GET",value=undefined) {
+  const token=await adminAccessToken(env);
+  const base=env.FIREBASE_DATABASE_URL.replace(/\\/+$/,"");
+  const options={method,headers:{"content-type":"application/json"}};
+  if(value!==undefined) options.body=JSON.stringify(value);
+  const r=await fetch(base+"/"+path+".json?access_token="+encodeURIComponent(token),options);
+  if(!r.ok) throw new Error("Firebase Admin database operation failed.");
+  return r.json();
+}
 async function mirror(env,uid,d) {
-  const token=await adminAccessToken(env),base=env.FIREBASE_DATABASE_URL.replace(/\/+$/,"");
-  const path="users/"+encodeURIComponent(uid)+"/devices/"+encodeURIComponent(d.device_id)+".json";
-  const r=await fetch(base+"/"+path+"?access_token="+encodeURIComponent(token),{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({
+  const path="users/"+encodeURIComponent(uid)+"/devices/"+encodeURIComponent(d.device_id);
+  await firebaseAdminRequest(env,path,"PUT",{
     label:d.label,role:d.role,revoked:d.revoked_at!==null,enrolled_at:d.created_at,last_seen_at:d.last_seen_at
-  })});
-  if(!r.ok) throw new Error("Could not update Firebase trusted-device registry.");
+  });
 }
 function validDevice(id,label) {
   if(typeof id!=="string"||!/^[a-f0-9]{32}$/i.test(id)) throw new Error("Invalid device identifier.");
