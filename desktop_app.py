@@ -18,6 +18,7 @@ from telegram_channel_watcher import ChannelPost, ChannelSource, TelegramChannel
 from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 from multidevice_sync import MultiDeviceAccountService, SyncSettings, load_public_sync_settings, save_public_sync_settings
+from shared_secret import decrypt_shared_bot_token, encrypt_shared_bot_token
 
 POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
@@ -82,6 +83,7 @@ class CyanDealApp:
         self.sync_google_client_id = tk.StringVar(value=self.sync_saved.get("google_client_id", ""))
         self.sync_issuer_url = tk.StringVar(value=self.sync_saved.get("issuer_url", ""))
         self.sync_status = tk.StringVar(value="Chưa cấu hình đồng bộ nhiều thiết bị.")
+        self.sync_passphrase = tk.StringVar(value="")
         self.autostart_var = tk.BooleanVar(value=bool(self.cfg.get("run_on_startup", True)))
         self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm Khởi động.")
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
@@ -765,6 +767,13 @@ class CyanDealApp:
         ttk.Button(sync_buttons, text="Nhập mã ghép nối", command=self._sync_redeem_pairing).pack(side="left", padx=6)
         ttk.Button(sync_buttons, text="Làm mới thiết bị", command=self._sync_refresh_devices).pack(side="left", padx=6)
         ttk.Button(sync_buttons, text="Thu hồi thiết bị chọn", command=self._sync_revoke_selected).pack(side="left", padx=6)
+
+        token_share = ttk.Frame(pairing_box)
+        token_share.pack(fill="x", pady=(0, 8))
+        ttk.Label(token_share, text="Mật khẩu chia sẻ Bot Token (tối thiểu 16 ký tự):").pack(side="left", padx=(0, 8))
+        ttk.Entry(token_share, textvariable=self.sync_passphrase, show="•", width=28).pack(side="left", padx=(0, 8))
+        ttk.Button(token_share, text="Mã hóa & chia sẻ Token", command=self._sync_encrypt_token).pack(side="left", padx=4)
+        ttk.Button(token_share, text="Giải mã Token trên máy này", command=self._sync_decrypt_token).pack(side="left", padx=4)
         self.sync_device_list = tk.Listbox(
             pairing_box, height=8, exportselection=False, activestyle="none",
             font=("Segoe UI", 13), foreground="#374151", background="#e5e7eb",
@@ -1010,6 +1019,42 @@ class CyanDealApp:
             except Exception as exc:
                 self._post(self._sync_show_error, str(exc))
         threading.Thread(target=worker, name="CyanDealRefreshDevices", daemon=True).start()
+
+    def _sync_encrypt_token(self):
+        token = self.token.get().strip()
+        passphrase = self.sync_passphrase.get()
+        if not token:
+            messagebox.showwarning("Thiếu Bot Token", "Hãy nhập Bot Token Telegram ở tab Kết nối & quy tắc trước.")
+            return
+        try:
+            payload = encrypt_shared_bot_token(token, passphrase)
+            self.cfg["telegram_bot_token_encrypted"] = payload
+            save_config(self.cfg, self.config_path)
+            self._publish_shared_config_async()
+            self.sync_passphrase.set("")
+            messagebox.showinfo(
+                "Đã mã hóa Bot Token",
+                "Bot Token đã được mã hóa bằng mật khẩu chia sẻ và đưa vào cấu hình đồng bộ. "
+                "Hãy dùng cùng mật khẩu trên thiết bị còn lại để giải mã.",
+            )
+        except Exception as exc:
+            messagebox.showerror("Không mã hóa được Bot Token", str(exc))
+
+    def _sync_decrypt_token(self):
+        payload = self.cfg.get("telegram_bot_token_encrypted")
+        if not isinstance(payload, dict):
+            messagebox.showwarning("Chưa có Bot Token dùng chung", "Thiết bị tin cậy chưa tải lên gói Bot Token đã mã hóa.")
+            return
+        try:
+            token = decrypt_shared_bot_token(payload, self.sync_passphrase.get())
+            self.token.set(token)
+            self.cfg["bot_token"] = token
+            save_secret(token, self.token_path)
+            save_config(self.cfg, self.config_path)
+            self.sync_passphrase.set("")
+            messagebox.showinfo("Đã giải mã Bot Token", "Bot Token đã được lưu cục bộ bằng Windows DPAPI.")
+        except Exception as exc:
+            messagebox.showerror("Không giải mã được Bot Token", str(exc))
 
     def _sync_revoke_selected(self):
         if self.sync_service is None or self.sync_service.client is None:
