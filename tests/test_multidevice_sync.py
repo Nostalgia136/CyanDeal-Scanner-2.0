@@ -527,6 +527,35 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertEqual(role, "temporary")
         self.assertFalse(store["users/uid/devices"]["new-phone"]["revoked"])
 
+    def test_revoked_device_id_cannot_silently_reenroll(self):
+        store = {
+            "users/uid/devices": {
+                "old-device": {
+                    "role": "preferred",
+                    "revoked": True,
+                    "revoked_at": 50,
+                },
+            }
+        }
+
+        class MemoryClient(FirebaseRealtimeClient):
+            def __init__(self):
+                pass
+
+            def get(self, path, *, with_etag=False):
+                return store.get(path), '"v1"'
+
+            def put(self, path, value, *, etag=None):
+                store[path] = value
+                return value
+
+        client = MemoryClient()
+        before = json.loads(json.dumps(store))
+        with self.assertRaisesRegex(Exception, "đã bị thu hồi"):
+            client.register_device("uid", "old-device", "Máy cũ", now=100)
+        self.assertEqual(store, before)
+        self.assertTrue(store["users/uid/devices"]["old-device"]["revoked"])
+
     def test_revoke_device_marks_inactive_device_and_frees_slot(self):
         store = {
             "users/uid/devices": {
