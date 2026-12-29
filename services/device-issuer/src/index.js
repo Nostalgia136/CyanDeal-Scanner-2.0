@@ -255,3 +255,5 @@ export default {async fetch(req,env) {
     return json({error:msg},status,env.ALLOWED_ORIGIN||origin);
   }
 }};
+
+export { deviceSecretHash, constantTimeEqual, publicDevice };
