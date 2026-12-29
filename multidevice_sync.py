@@ -979,7 +979,7 @@ def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
         valid_expanded = {
             str(key): {"timestamp": float(value.get("timestamp", 0) or 0),
                        "text": str(value.get("text") or "")[:3900],
-                "purchase_links": [str(url) for url in value.get("purchase_links", []) if isinstance(url, str) and url.startswith(("https://", "http://"))][:20]}
+                "purchase_links": [str(url) for url in (value.get("purchase_links") if isinstance(value.get("purchase_links"), list) else []) if isinstance(url, str) and url.startswith(("https://", "http://"))][:20]}
             for key, value in expanded.items()
             if isinstance(value, dict)
             and isinstance(value.get("timestamp"), (int, float))
