@@ -83,6 +83,15 @@ class MultiDeviceSyncTests(unittest.TestCase):
         with self.assertRaises(SyncNotConfigured):
             SyncSettings("api-key", "http://example.test", "google-client").validate()
 
+    def test_settings_reject_non_https_device_issuer_url(self):
+        with self.assertRaises(SyncNotConfigured):
+            SyncSettings(
+                "api-key",
+                "https://example-default-rtdb.firebaseio.com",
+                "google-client",
+                issuer_url="http://issuer.example",
+            ).validate()
+
     def test_public_sync_settings_persist_without_client_secret(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sync_settings.json"
@@ -91,6 +100,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 database_url="https://example-default-rtdb.firebaseio.com",
                 google_client_id="desktop-client-id",
                 google_client_secret="must-not-be-written",
+                issuer_url="https://issuer.example",
             )
             save_public_sync_settings(path, settings)
             raw = path.read_text(encoding="utf-8")
@@ -99,6 +109,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
             loaded = load_public_sync_settings(path)
             self.assertEqual(loaded["firebase_api_key"], "firebase-public-key")
             self.assertEqual(loaded["google_client_id"], "desktop-client-id")
+            self.assertEqual(loaded["issuer_url"], "https://issuer.example")
 
     def test_device_id_is_stable_and_created_once(self):
         with tempfile.TemporaryDirectory() as folder:
