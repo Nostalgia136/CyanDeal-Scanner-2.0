@@ -1,42 +1,25 @@
 # Firebase Realtime Database Rules
 
-The app uses these user-owned namespaces: `config`, `devices`,
-`runtime`, `scanner`, and `audit`. The database is deny-by-default.
-Read and write grants are attached to `/users/{uid}/{namespace}`, not to
-`/users/{uid}`. Each namespace grant checks that the Firebase ID token is
-authenticated, that `auth.uid` matches `{uid}`, and that the namespace is
-one of the five documented values. Unknown namespace paths therefore do not
-inherit a broad user-level read/write grant.
+## Candidate policy
 
-These rules provide **account-level isolation only**. Every device signed in
-to the same Firebase account has the same `auth.uid`; a client-generated
-device ID is not an authorization credential. Consequently, these rules do
-not enforce per-device revocation or prevent another signed-in device from
-accessing the account's allowed namespaces. Do not describe device revocation
-as a security boundary until a trusted issuer/backend supplies verifiable
-device-specific token claims (or an equivalent server-enforced mechanism)
-and the rules validate those claims. The desktop client must fail closed if
-that authorization mechanism is not configured.
+The security branch replaces the earlier UID-only namespace grant with a fail-closed device-claim policy. Access requires a Firebase custom-token claim named `device_id`, a matching device record under the same owner UID, and a record that is not revoked.
 
-## Publish
+The `devices` registry is readable by an enrolled active device but is not writable by desktop clients. Device enrollment and revocation must be performed by a trusted server-side issuer/admin component. Runtime paths have separate rules; there is no broad `runtime` parent grant. Lease writes are bound to the signed device claim and permit takeover only after the prior lease expires according to Firebase Rules' server-side `now`.
 
-1. Keep the Firebase Realtime Database in locked mode.
-2. Run Firebase Emulator Suite authorization tests against these exact rules.
-3. Verify unauthenticated access, cross-UID access, allowed owner access,
-   and unknown namespace read/write denial.
-4. Separately verify device-level authorization with the trusted issuer
-   before enabling multi-device cloud sync.
-5. Only then review and publish the complete `firebase.database.rules.json`.
+## Important limitation
 
-Do not use public read/write rules and do not put Bot Tokens, OAuth refresh
-tokens, passphrases, service-account credentials, or DPAPI blobs in the
-database. Bot Tokens must remain inside the authenticated-encryption envelope
-defined by `shared_secret.py`.
+Google sign-in alone does not provide the custom `device_id` claim. The current desktop client still contains direct device-registry writes and does not yet call a trusted issuer. Therefore these candidate rules will deny the current client and must **not** be published as a working setup. This is intentional fail-closed behavior, not a completed sync feature.
 
-## Validation status
+Firebase Spark does not provide a trusted custom-token issuer. Any hosted issuer proposal must be reviewed for actual free-tier limits, secret storage, operational reliability and billing risk before adoption. Never embed an Admin SDK service-account key in the EXE.
 
-`tests/test_firebase_rules.py` checks the structure of the checked-in rules
-document, including namespace-level read/write conditions. It does not execute
-the Firebase Rules Engine and is not a substitute for emulator authorization
-tests. Production cloud sync remains blocked until emulator tests and a
-trusted per-device authorization design are implemented and verified.
+## Validation
+
+The Python tests in `tests/test_firebase_rules.py` check the shape of the checked-in policy. They do not execute the Firebase Rules Engine. Before any real Firebase test or production use, add and run Firebase Emulator Suite tests proving:
+
+- Unauthenticated and cross-UID reads/writes are denied.
+- Missing, mismatched, unregistered and revoked device claims are denied.
+- Device clients cannot write the device registry or restore a revoked record.
+- A device can acquire a free/expired lease but cannot overwrite another active device's lease.
+- A device cannot clear another device's handoff request.
+
+Do not use Test mode, public read/write rules, or service-account credentials in the desktop application.
