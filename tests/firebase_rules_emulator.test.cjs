@@ -4,8 +4,8 @@ const {
   initializeTestEnvironment,
   assertSucceeds,
   assertFails,
-} = require("@firebase/rules-unit-testing");
-const { get, ref, set, update } = require("firebase/database");
+} = require("../services/device-issuer/node_modules/@firebase/rules-unit-testing");
+const { get, ref, set, update } = require("../services/device-issuer/node_modules/firebase/database");
 
 const PROJECT_ID = "demo-cyandeal";
 const RULES = fs.readFileSync(
