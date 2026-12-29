@@ -48,3 +48,11 @@
 - **Tests:** Cover the three reminder milestones, exact-time delivery, duplicate prevention, and skipping all pre-alerts for a schedule created two minutes before its due time.
 
 - Additional time-input compatibility: accept the compact 9h1p form as 09:01, alongside 9h1 and 9:01.
+
+## 2026-12-29 — Firebase per-device revocation authorization gap
+- **Observed risk:** Every Windows installation signed into the same Google account receives the same Firebase UID. The earlier Realtime Database rules authorized the whole UID namespace and allowed desktop clients to write the device registry, so a modified client could change a device's `revoked` field or forge device records.
+- **Root cause:** The scanner lease checked a client-readable/client-writable registry entry. A generated device ID and a local `revoked` check are not trusted authorization credentials.
+- **Correction staged:** Security PR #26 adds candidate deny-by-default rules requiring a signed Firebase custom-token `device_id` claim, an existing non-revoked registry record, a read-only device registry for desktop clients, device-bound lease writes, lease-ID continuity, server-time expiry checks, and monotonic device-bound Start/Stop generations.
+- **Important limitation:** The current Google sign-in flow does not mint the custom device claim, and the desktop service still performs direct registry writes. The candidate rules therefore intentionally deny the current client. They are not published and must not be merged as a working sync release.
+- **Verification:** Candidate rules JSON parses; structural Python regression tests were expanded. GitHub Actions Windows unit/compile/EXE workflow is running for the security branch. Firebase Rules Emulator authorization tests and a trusted token issuer remain outstanding.
+- **Prevention:** Never treat device revocation as secure until Firebase Rules verify a signed per-device claim against a registry that ordinary desktop clients cannot modify. Keep the standalone scanner and current EXE unchanged; do not enable cloud sync or publish candidate rules before issuer and emulator validation.
