@@ -6,12 +6,16 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "node --check src/index.js"
+    "check": "node --check src/index.js",
+    "test:rules": "firebase emulators:exec --config ../../firebase.json --only database --project demo-cyandeal \"node ../../tests/firebase_rules_emulator.test.cjs\""
   },
   "dependencies": {
     "jose": "^5.9.6"
   },
   "devDependencies": {
-    "wrangler": "^4.54.0"
+    "wrangler": "^4.54.0",
+    "@firebase/rules-unit-testing": "4.0.1",
+    "firebase": "11.10.0",
+    "firebase-tools": "14.22.0"
   }
 }
