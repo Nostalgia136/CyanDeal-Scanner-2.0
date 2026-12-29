@@ -863,6 +863,7 @@ class CyanDealApp:
             save_public_sync_settings(self.sync_settings_path, settings)
             self.sync_saved = load_public_sync_settings(self.sync_settings_path)
             if self.sync_service is not None:
+                self.sync_monitor_stop.set()
                 self.sync_service.close()
             self.sync_service = None
             self.sync_coordinator = None
@@ -1627,6 +1628,10 @@ class CyanDealApp:
             self._sync_local_lease = False
 
         def on_status(message):
+            if "đã dừng quét trên toàn bộ thiết bị" in str(message).lower():
+                self._sync_control_requested = False
+                self._sync_local_lease = False
+                self._post(self._update_scan_button)
             self._post(self._set_sync_runtime_status, message)
 
         try:
