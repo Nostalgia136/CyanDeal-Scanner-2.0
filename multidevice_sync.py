@@ -919,7 +919,7 @@ class FirebaseRealtimeClient:
 CHECKPOINT_KEYS = (
     "channels", "sent_deal_signatures", "sent_fingerprints",
     "error_price_reminder", "expanded_notifications", "recent_alerts",
-    "last_diagnostics",
+    "last_diagnostics", "telegram_admin_offset", "literal_error_gate_started_at",
 )
 
 
@@ -978,7 +978,8 @@ def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
     if isinstance(expanded, dict):
         valid_expanded = {
             str(key): {"timestamp": float(value.get("timestamp", 0) or 0),
-                       "text": str(value.get("text") or "")[:3900]}
+                       "text": str(value.get("text") or "")[:3900],
+                "purchase_links": [str(url) for url in value.get("purchase_links", []) if isinstance(url, str) and url.startswith(("https://", "http://"))][:20]}
             for key, value in expanded.items()
             if isinstance(value, dict)
             and isinstance(value.get("timestamp"), (int, float))
@@ -992,6 +993,10 @@ def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
         result["recent_alerts"] = [
             item for item in alerts[-100:] if isinstance(item, dict)
         ]
+
+    gate_started = source.get("literal_error_gate_started_at")
+    if isinstance(gate_started, (int, float)):
+        result["literal_error_gate_started_at"] = float(gate_started)
 
     diagnostics = source.get("last_diagnostics")
     if isinstance(diagnostics, dict):
