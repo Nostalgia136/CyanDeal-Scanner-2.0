@@ -14,6 +14,7 @@ from multidevice_sync import (
     CloudConfigSynchronizer,
     FirebaseSession,
     FirebaseSessionManager,
+    load_or_create_device_secret,
     GoogleFirebaseAuth,
     SyncNotConfigured,
     SyncSettings,
@@ -51,6 +52,27 @@ class FakeResponse:
 
     def __exit__(self, *_args):
         return False
+
+
+class DeviceProofSecretTests(unittest.TestCase):
+    def test_creates_and_persists_random_installation_secret(self):
+        saved = []
+        with patch("multidevice_sync.load_secret", return_value=""), patch(
+            "multidevice_sync.save_secret", side_effect=lambda value, path: saved.append((value, path))
+        ):
+            secret = load_or_create_device_secret("fake-device-secret.dpapi")
+        self.assertGreaterEqual(len(secret), 40)
+        self.assertLessEqual(len(secret), 64)
+        self.assertEqual(saved[0][0], secret)
+
+    def test_reuses_existing_installation_secret(self):
+        existing = "existing-secret-" + "x" * 32
+        with patch("multidevice_sync.load_secret", return_value=existing), patch(
+            "multidevice_sync.save_secret"
+        ) as save:
+            secret = load_or_create_device_secret("fake-device-secret.dpapi")
+        self.assertEqual(secret, existing)
+        save.assert_not_called()
 
 
 class MultiDeviceSyncTests(unittest.TestCase):
