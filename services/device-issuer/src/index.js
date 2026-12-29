@@ -114,6 +114,7 @@ async function redeem(env,owner,id,label,c) {
     .bind(now,owner.uid,h,now).run();
   if(!used.meta?.changes) throw new Error("Pairing code is invalid, expired, or already used.");
   const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE uid=? AND revoked_at IS NULL").bind(owner.uid).first();
+  if(Number(count?.n||0)>=3) throw new Error("Account already has the maximum of three active devices.");
   const role=Number(count?.n||0)===0?"preferred":"standby";
   await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,revoked_at) VALUES(?,?,?,?,?,?,NULL)")
     .bind(owner.uid,id,label.trim(),role,now,now).run();
@@ -124,9 +125,12 @@ async function revoke(env,owner,requester,target) {
   await active(env,owner.uid,requester);
   if(typeof target!=="string"||!/^[a-f0-9]{32}$/i.test(target)||target===requester) throw new Error("Select another valid device.");
   const d=await findDevice(env,owner.uid,target);
-  if(!d||d.revoked_at!==null) throw new Error("Device not found or already revoked.");
-  const now=Math.floor(Date.now()/1000);
-  await env.DB.prepare("UPDATE devices SET revoked_at=? WHERE uid=? AND device_id=? AND revoked_at IS NULL").bind(now,owner.uid,target).run();
+  if(!d) throw new Error("Device not found.");
+  if(d.revoked_at===null) {
+    const now=Math.floor(Date.now()/1000);
+    await env.DB.prepare("UPDATE devices SET revoked_at=? WHERE uid=? AND device_id=? AND revoked_at IS NULL").bind(now,owner.uid,target).run();
+  }
+  // Retry the privileged RTDB mirror even when the D1 revocation was already committed.
   await mirror(env,owner.uid,await findDevice(env,owner.uid,target)); return {revoked:true,device_id:target};
 }
 async function devices(env,owner,requester) {
@@ -149,7 +153,7 @@ async function route(req,env) {
 }
 export default {async fetch(req,env) {
   const origin=req.headers.get("Origin")||"";
-  if(env.ALLOWED_ORIGIN&&origin!==env.ALLOWED_ORIGIN) return json({error:"Origin not allowed."},403,env.ALLOWED_ORIGIN);
+  if(origin&&env.ALLOWED_ORIGIN&&origin!==env.ALLOWED_ORIGIN) return json({error:"Origin not allowed."},403,env.ALLOWED_ORIGIN);
   if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{
     "access-control-allow-origin":env.ALLOWED_ORIGIN||origin,"access-control-allow-methods":"POST, GET, OPTIONS",
     "access-control-allow-headers":"content-type","access-control-max-age":"86400"
