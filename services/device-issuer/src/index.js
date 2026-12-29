@@ -60,7 +60,7 @@ async function adminAccessToken(env) {
 }
 async function firebaseAdminRequest(env,path,method="GET",value=undefined) {
   const token=await adminAccessToken(env);
-  const base=env.FIREBASE_DATABASE_URL.replace(/\\/+$/,"");
+  const base=env.FIREBASE_DATABASE_URL.replace(/\/+$/,"");
   const options={method,headers:{"content-type":"application/json"}};
   if(value!==undefined) options.body=JSON.stringify(value);
   const r=await fetch(base+"/"+path+".json?access_token="+encodeURIComponent(token),options);
