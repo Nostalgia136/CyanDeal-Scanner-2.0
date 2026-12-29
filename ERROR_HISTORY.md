@@ -59,3 +59,6 @@
 - **Issuer client error-path test omitted the newly required installation proof secret.** Updated the test contract and all client calls.
 - **Device ID alone was not sufficient proof of installation.** Added a random 256-bit per-installation secret protected by Windows DPAPI; D1 stores only a peppered SHA-256 hash. Issuer session, pairing and device-management endpoints require proof possession. The hash is stripped from API responses. This is at-rest/copy protection, not hardware attestation.
 - **Validation status:** Firebase Emulator authorization tests passed in run #714 before the latest Python-test fixes. Run #720 is re-running the full pipeline. Do not treat the draft as releasable until unit tests, EXE build and two-device runtime tests all pass.
+
+
+- **2026-12-29 follow-up:** Run #720 completed successfully: Worker syntax, Firebase Emulator rules, 238 Python unit tests, Python compilation, Windows EXE build and artifact verification all passed. Added a further isolated Node test suite for per-installation proof hashing, owner/device/secret binding, invalid-secret rejection, constant-time comparison and proof-hash response redaction. Run #726 has passed Node syntax, proof-helper tests and Firebase Emulator; Python/EXE steps are still running at the time of this note.
