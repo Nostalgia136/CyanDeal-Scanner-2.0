@@ -23,7 +23,7 @@ All POST requests use JSON.
 | `POST /v1/session` | `id_token, device_id, label` | Bootstrap first device or issue a session for an already enrolled device |
 | `POST /v1/pairing/create` | `id_token, device_id` | Create a 5-minute one-time code from an active device |
 | `POST /v1/pairing/redeem` | `id_token, device_id, label, pairing_code` | Enroll a second/third device and issue its claimed session |
-| `GET /v1/devices` | JSON body: `id_token, device_id` | List devices for the owner |
+| `POST /v1/devices` | `id_token, device_id` | List devices for the owner |
 | `POST /v1/devices/revoke` | `id_token, device_id, target_device_id` | Revoke a different device and mirror the revocation to RTDB |
 
 Device IDs must be 32-character hexadecimal IDs, matching the current desktop UUID-hex format. Pairing codes have 80 bits of randomness, are stored only as a peppered SHA-256 digest, expire after five minutes, and are single-use. Pairing attempts are limited per owner account.
