@@ -87,7 +87,7 @@ class TrustedIssuerClientTests(unittest.TestCase):
             )
         client = TrustedDeviceIssuerClient("https://issuer.example", opener=opener)
         with self.assertRaises(DeviceIssuerError) as caught:
-            client.create_session("very-secret-owner-token", "d" * 32, "PC")
+            client.create_session("very-secret-owner-token", "d" * 32, "PC", "S" * 43)
         self.assertIn("revoked", str(caught.exception))
         self.assertNotIn("very-secret-owner-token", str(caught.exception))
 
