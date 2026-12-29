@@ -65,6 +65,12 @@ class CyanDealApp:
                 "google_client_id": "", "issuer_url": "",
             }
         self.sync_service = None
+        self.sync_coordinator = None
+        self.sync_monitor_stop = threading.Event()
+        self.sync_monitor_thread = None
+        self._sync_control_requested = False
+        self._sync_local_lease = False
+        self._sync_scan_credentials = None
         legacy_token = str(self.cfg.get("bot_token", "") or "")
         if legacy_token and not self.token_path.exists():
             save_secret(legacy_token, self.token_path)
@@ -1544,36 +1550,152 @@ class CyanDealApp:
         send_next()
 
     def toggle_scan(self):
-        if self.running:
+        if self.running or self._sync_control_requested:
             self.stop()
         else:
             self.start()
 
     def start(self):
-        if self.running or not self._save():
+        if self.running or self._sync_control_requested or not self._save():
             return
-        if not self._enabled_sources():
+        enabled_sources = self._enabled_sources()
+        if not enabled_sources:
             messagebox.showwarning("Chưa bật kênh", "Anh cần bật ít nhất một kênh Telegram.")
             return
-        self.watcher.set_channels(self._enabled_sources())
+        self.watcher.set_channels(enabled_sources)
+        self._sync_scan_credentials = (
+            self.token.get().strip(),
+            self.chat.get().strip(),
+            self.error_chat.get().strip(),
+        )
+        if (
+            self.sync_service is not None
+            and self.sync_service.client is not None
+            and self.sync_service.role
+        ):
+            self._start_cloud_controlled_scan(len(enabled_sources))
+        else:
+            self._start_local_scan(len(enabled_sources))
+
+    def _start_local_scan(self, channel_count=None):
+        if self.running:
+            return
+        enabled_sources = self._enabled_sources()
+        self.watcher.set_channels(enabled_sources)
+        credentials = self._sync_scan_credentials or (
+            self.token.get().strip(), self.chat.get().strip(), self.error_chat.get().strip()
+        )
         self.running = True
         self.stop_event.clear()
-        self.scan_button.configure(text="Dừng quét", bg="#159b67", activebackground="#118456")
-        self.status.set(f"Đang khởi động theo dõi {len(self._enabled_sources())} kênh Telegram…")
-        self._log("----------------------------------------")
-        self._log(f"BẮT ĐẦU THEO DÕI {len(self._enabled_sources())} KÊNH ĐANG BẬT (ON).")
-        self._log("Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
-        scan_token = self.token.get().strip()
-        scan_chat = self.chat.get().strip()
-        scan_error_chat = self.error_chat.get().strip()
+        self._post(self._update_scan_button)
+        self._post(self.status.set, f"Đang khởi động theo dõi {len(enabled_sources)} kênh Telegram…")
+        self._post(self._log, "----------------------------------------")
+        self._post(self._log, f"BẮT ĐẦU THEO DÕI {len(enabled_sources)} KÊNH ĐANG BẬT (ON).")
+        self._post(self._log, "Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
         self.worker = threading.Thread(
             target=self._poll_loop,
-            args=(scan_token, scan_chat, scan_error_chat),
+            args=credentials,
+            name="CyanDealTelegramWatcher",
             daemon=True,
         )
         self.worker.start()
 
+    def _start_cloud_controlled_scan(self, channel_count):
+        self._sync_control_requested = True
+        self.sync_monitor_stop.clear()
+        def on_start():
+            # Pull/merge sent-post history before this device is allowed to send.
+            self.sync_service.synchronize_watcher_state(self.watcher)
+            self._sync_local_lease = True
+            self._start_local_scan(channel_count)
+
+        def on_stop():
+            self._stop_local_scan_for_handoff()
+            # Do not release the cloud lease if publishing the final checkpoint fails.
+            self.sync_service.publish_shared_checkpoint(self.watcher.export_state())
+            self._sync_local_lease = False
+
+        def on_status(message):
+            self._post(self._set_sync_runtime_status, message)
+
+        try:
+            self.sync_coordinator = self.sync_service.create_coordinator(
+                on_start=on_start,
+                on_stop=on_stop,
+                on_status=on_status,
+            )
+            self.sync_monitor_thread = threading.Thread(
+                target=self.sync_coordinator.run_monitor,
+                args=(self.sync_monitor_stop,),
+                name="CyanDealCloudRuntimeMonitor",
+                daemon=True,
+            )
+            self.sync_monitor_thread.start()
+        except Exception as exc:
+            self._sync_control_requested = False
+            self._post(self._sync_show_error, str(exc))
+            return
+
+        self._post(self._update_scan_button)
+        self._post(self.status.set, "Đang xin quyền quét từ CyanDeal Cloud…")
+        def request_start():
+            try:
+                acquired = self.sync_coordinator.request_start()
+                if acquired:
+                    self._post(self._set_sync_runtime_status, "Thiết bị này đã nhận quyền quét.")
+                else:
+                    self._post(self._set_sync_runtime_status, "Đã gửi yêu cầu chạy; đang chờ thiết bị giữ quyền chuyển giao.")
+            except Exception as exc:
+                self._sync_control_requested = False
+                self._post(self._update_scan_button)
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=request_start, name="CyanDealCloudStartRequest", daemon=True).start()
+
+    def _stop_local_scan_for_handoff(self):
+        if not self.running:
+            return
+        self.stop_event.set()
+        worker = self.worker
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=75)
+            if worker.is_alive():
+                raise RuntimeError("Scanner chưa dừng hoàn toàn; giữ nguyên quyền quét để tránh chạy trùng.")
+        self.running = False
+        self._post(self._finish_stop)
+
+    def _set_sync_runtime_status(self, message):
+        self.status.set(str(message))
+        self._log(str(message))
+
+    def _update_scan_button(self):
+        if self._sync_control_requested:
+            if self.running:
+                text, color = "Dừng quét", "#159b67"
+            else:
+                text, color = "Dừng đồng bộ", "#2563eb"
+        elif self.running:
+            text, color = "Dừng quét", "#159b67"
+        else:
+            text, color = "Khởi động", "#dc4c4c"
+        self.scan_button.configure(
+            state="normal", text=text, bg=color, activebackground=color
+        )
+
     def stop(self):
+        if self.sync_coordinator is not None and self._sync_control_requested:
+            self.scan_button.configure(state="disabled", text="Đang gửi lệnh dừng…", bg="#9ca3af", activebackground="#9ca3af")
+            self.status.set("Đang yêu cầu dừng quét trên tất cả thiết bị…")
+            def request_stop():
+                try:
+                    self.sync_coordinator.request_stop()
+                    self._sync_control_requested = False
+                    self._sync_local_lease = False
+                    self._post(self._finish_stop)
+                except Exception as exc:
+                    self._post(self._sync_show_error, str(exc))
+                    self._post(self._update_scan_button)
+            threading.Thread(target=request_stop, name="CyanDealCloudStopRequest", daemon=True).start()
+            return
         if not self.running:
             return
         self.stop_event.set()
@@ -1583,8 +1705,11 @@ class CyanDealApp:
 
     def _finish_stop(self):
         self.running = False
-        self.scan_button.configure(state="normal", text="Khởi động", bg="#dc4c4c", activebackground="#c83d3d")
-        self.status.set("Đã dừng theo dõi.")
+        self._update_scan_button()
+        if self._sync_control_requested:
+            self.status.set("Quyền quét đã được chuyển sang thiết bị khác. Có thể yêu cầu dừng toàn bộ từ đây.")
+        else:
+            self.status.set("Đã dừng theo dõi.")
         self._log("ĐÃ DỪNG THEO DÕI.")
 
     def _poll_loop(self, token, chat_id, error_chat_id):
