@@ -835,6 +835,162 @@ class CyanDealApp:
         self.log.see("end")
         self.log.configure(state="disabled")
 
+    def _current_sync_settings(self) -> SyncSettings:
+        settings = SyncSettings(
+            firebase_api_key=self.sync_api_key.get().strip(),
+            database_url=self.sync_database_url.get().strip(),
+            google_client_id=self.sync_google_client_id.get().strip(),
+            issuer_url=self.sync_issuer_url.get().strip(),
+        )
+        settings.validate()
+        return settings
+
+    def _save_sync_settings(self):
+        try:
+            settings = self._current_sync_settings()
+            save_public_sync_settings(self.sync_settings_path, settings)
+            self.sync_saved = load_public_sync_settings(self.sync_settings_path)
+            self.sync_service = None
+            self.sync_status.set("Đã lưu cấu hình. Anh có thể đăng nhập Google để ghép nối thiết bị.")
+            self._log("Đã lưu cấu hình dịch vụ đồng bộ nhiều thiết bị.")
+            return True
+        except Exception as exc:
+            messagebox.showerror("Cấu hình đồng bộ chưa hợp lệ", str(exc))
+            return False
+
+    def _get_sync_service(self):
+        if self.sync_service is not None:
+            return self.sync_service
+        settings = self._current_sync_settings()
+        self.sync_service = MultiDeviceAccountService(
+            settings,
+            DATA_DIR / "sync_session.dpapi",
+            DATA_DIR / "sync_device.id",
+            platform.node() or "Windows PC",
+        )
+        return self.sync_service
+
+    def _sync_sign_in(self):
+        if not self._save_sync_settings():
+            return
+        try:
+            service = self._get_sync_service()
+        except Exception as exc:
+            messagebox.showerror("Không khởi tạo được đồng bộ", str(exc))
+            return
+        self.sync_status.set("Đang mở trình duyệt để đăng nhập Google…")
+        def worker():
+            try:
+                status = service.sign_in()
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealDeviceSignIn", daemon=True).start()
+
+    def _sync_render_status(self, status):
+        if status.get("pairing_required"):
+            self.sync_status.set(
+                "Đã đăng nhập Google nhưng máy này chưa được ghép nối. "
+                "Hãy tạo mã trên một máy đã tin cậy rồi chọn “Nhập mã ghép nối”."
+            )
+        else:
+            count = int(status.get("device_count", 0) or 0)
+            self.sync_status.set(
+                f"Đã kết nối tài khoản {status.get('email') or status.get('uid')}. "
+                f"{count} thiết bị đang hoạt động. "
+                + ("Đồng bộ nhiều máy đã sẵn sàng." if status.get("sync_enabled") else "Đang chờ ghép nối thêm thiết bị.")
+            )
+        self.sync_device_list.delete(0, "end")
+        self._sync_device_ids = []
+        devices = status.get("devices", {})
+        if isinstance(devices, dict):
+            for device_id, item in devices.items():
+                if not isinstance(item, dict):
+                    continue
+                self._sync_device_ids.append(device_id)
+                revoked = bool(item.get("revoked", False))
+                role = str(item.get("role") or "thiết bị")
+                label = str(item.get("label") or device_id)
+                state = "ĐÃ THU HỒI" if revoked else role.upper()
+                self.sync_device_list.insert("end", f"{state} · {label} · {device_id[:8]}")
+                if revoked:
+                    self.sync_device_list.itemconfig("end", foreground="#9ca3af")
+
+    def _sync_show_error(self, message):
+        self.sync_status.set("Đồng bộ gặp lỗi: " + message)
+        self._log("Đồng bộ thiết bị: " + message)
+        messagebox.showerror("Đồng bộ thiết bị", message)
+
+    def _sync_create_pairing(self):
+        if self.sync_service is None:
+            messagebox.showwarning("Chưa đăng nhập", "Anh cần đăng nhập trên máy đang hoạt động trước.")
+            return
+        self.sync_status.set("Đang tạo mã ghép nối…")
+        def worker():
+            try:
+                result = self.sync_service.create_pairing_code()
+                self._post(
+                    messagebox.showinfo,
+                    "Mã ghép nối CyanDeal",
+                    f"Mã: {result['pairing_code']}\nCó hiệu lực trong {result['expires_in']} giây.\n\nNhập mã này trên máy cần ghép nối.",
+                )
+                self._post(self.sync_status.set, "Đã tạo mã ghép nối dùng một lần, hết hạn sau 5 phút.")
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealCreatePairing", daemon=True).start()
+
+    def _sync_redeem_pairing(self):
+        if self.sync_service is None:
+            messagebox.showwarning("Chưa đăng nhập", "Anh cần đăng nhập Google trên máy này trước.")
+            return
+        code = simpledialog.askstring("Ghép nối thiết bị", "Nhập mã 20 ký tự được tạo trên máy đang hoạt động:", parent=self.root)
+        if not code:
+            return
+        self.sync_status.set("Đang xác thực mã ghép nối…")
+        def worker():
+            try:
+                status = self.sync_service.redeem_pairing_code(code)
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealRedeemPairing", daemon=True).start()
+
+    def _sync_refresh_devices(self):
+        if self.sync_service is None:
+            messagebox.showwarning("Chưa đăng nhập", "Anh cần đăng nhập trước.")
+            return
+        def worker():
+            try:
+                status = self.sync_service.refresh_devices()
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealRefreshDevices", daemon=True).start()
+
+    def _sync_revoke_selected(self):
+        if self.sync_service is None or self.sync_service.client is None:
+            messagebox.showwarning("Chưa kết nối", "Anh cần đăng nhập trên một thiết bị đã ghép nối.")
+            return
+        selection = self.sync_device_list.curselection()
+        if not selection:
+            messagebox.showwarning("Chưa chọn thiết bị", "Anh hãy chọn một thiết bị trong danh sách.")
+            return
+        index = selection[0]
+        device_ids = getattr(self, "_sync_device_ids", [])
+        if index >= len(device_ids):
+            return
+        target = device_ids[index]
+        if not messagebox.askyesno("Thu hồi thiết bị", "Thu hồi quyền truy cập của thiết bị đã chọn?"):
+            return
+        def worker():
+            try:
+                self.sync_service.revoke_device(target)
+                status = self.sync_service.account_status()
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealRevokeDevice", daemon=True).start()
+
     def _save(self):
         token = self.token.get().strip()
         chat = self.chat.get().strip()
@@ -1536,6 +1692,11 @@ class CyanDealApp:
     def _on_close(self):
         if self.running:
             self.stop_event.set()
+        if self.sync_service is not None:
+            try:
+                self.sync_service.close()
+            except Exception:
+                pass
         self.admin_stop_event.set()
         self.root.destroy()
 
