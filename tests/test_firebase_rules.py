@@ -61,7 +61,11 @@ class FirebaseRulesDocumentTests(unittest.TestCase):
         self.assertIn("newData.child('requested_by').val() === auth.token.device_id", request[".write"])
         self.assertIn("data.child('requested_by').val() === auth.token.device_id", request[".write"])
         self.assertIn("data.child('expires_at').val() * 1000 <= now", request[".write"])
-        self.assertIn("data.child('expires_at').val() * 1000 <= now", request[".write"])
+
+    def test_control_updates_are_versioned_and_claim_bound(self):
+        control = self.user["runtime"]["control"]
+        self.assertIn("newData.child('generation').val() > data.child('generation').val()", control[".write"])
+        self.assertIn("newData.child('updated_by_device').val() === auth.token.device_id", control[".write"])
 
     def test_no_wildcard_namespace_grant_can_reopen_device_registry(self):
         self.assertNotIn("$namespace", self.user)
