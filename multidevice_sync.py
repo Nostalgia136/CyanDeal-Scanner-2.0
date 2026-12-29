@@ -169,6 +169,17 @@ def clear_session(path: str | Path) -> None:
         return
 
 
+def load_or_create_device_secret(path: str | Path) -> str:
+    """Load a machine-bound DPAPI secret or create a fresh 256-bit installation proof."""
+    target = Path(path)
+    existing = load_secret(target)
+    if existing and len(existing) >= 40:
+        return existing
+    secret = secrets.token_urlsafe(32)
+    save_secret(secret, target)
+    return secret
+
+
 def new_device_id(path: str | Path) -> str:
     """Read or create a stable, non-secret device identifier."""
     target = Path(path)
@@ -256,6 +267,7 @@ class GoogleFirebaseAuth:
         *,
         opener: Callable = urllib.request.urlopen,
         browser_open: Callable[[str], Any] = webbrowser.open,
+        device_secret_path: str | Path | None = None,
     ):
         settings.validate()
         self.settings = settings
@@ -1449,6 +1461,8 @@ class MultiDeviceAccountService:
         )
         self.sessions = FirebaseSessionManager(self.auth, session_path)
         self.device_id = new_device_id(device_id_path)
+        secret_path = device_secret_path or Path(session_path).with_name("sync_device_secret.dpapi")
+        self.device_secret = load_or_create_device_secret(secret_path)
         self.device_label = str(device_label or "CyanDeal device")[:80]
         self.opener = opener
         self.client: FirebaseRealtimeClient | None = None
@@ -1483,7 +1497,7 @@ class MultiDeviceAccountService:
         owner_token = self.sessions.get_id_token()
         try:
             issued = self.issuer.create_session(
-                owner_token, self.device_id, self.device_label
+                owner_token, self.device_id, self.device_label, self.device_secret
             )
         except DeviceIssuerError as exc:
             message = str(exc).lower()
@@ -1519,7 +1533,7 @@ class MultiDeviceAccountService:
         if self.issuer is None or self.sessions.session is None or self.pairing_required:
             raise AuthenticationError("Thiết bị này chưa được ghép nối hoặc chưa kết nối dịch vụ.")
         return self.issuer.create_pairing_code(
-            self.sessions.get_id_token(), self.device_id
+            self.sessions.get_id_token(), self.device_id, self.device_secret
         )
 
     def redeem_pairing_code(self, pairing_code: str) -> dict[str, Any]:
@@ -1531,6 +1545,7 @@ class MultiDeviceAccountService:
             self.device_id,
             self.device_label,
             str(pairing_code or "").strip().upper(),
+            self.device_secret,
         )
         claimed_session = FirebaseSession(
             uid=issued["uid"],
@@ -1655,7 +1670,7 @@ class MultiDeviceAccountService:
         if self.issuer is None:
             raise SyncNotConfigured("Chưa cấu hình dịch vụ cấp quyền thiết bị.")
         result = self.issuer.revoke_device(
-            self.sessions.get_id_token(), self.device_id, device_id
+            self.sessions.get_id_token(), self.device_id, device_id, self.device_secret
         )
         self.devices = self.client.list_devices(self.sessions.session.uid)
         return result
