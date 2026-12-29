@@ -12,3 +12,9 @@ CREATE TABLE IF NOT EXISTS pairing_codes (
  PRIMARY KEY (uid, code_hash)
 );
 CREATE INDEX IF NOT EXISTS idx_pairing_owner_expiry ON pairing_codes(uid, expires_at, consumed_at);
+
+CREATE TABLE IF NOT EXISTS pairing_attempts (
+  uid TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL
+);
