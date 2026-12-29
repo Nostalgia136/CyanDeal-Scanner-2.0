@@ -60,6 +60,10 @@ jobs:
         working-directory: services/device-issuer
         run: npm run check
 
+      - name: Test trusted issuer device-proof security helpers
+        working-directory: services/device-issuer
+        run: npm run test:issuer
+
       - name: Execute Firebase Rules Emulator tests
         working-directory: services/device-issuer
         run: npm run test:rules
