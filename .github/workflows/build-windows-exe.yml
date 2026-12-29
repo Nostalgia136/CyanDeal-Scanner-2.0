@@ -36,6 +36,29 @@ jobs:
           python-version: '3.11'
           cache: pip
 
+      - name: Set up Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node for issuer and Firebase tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install issuer and Firebase test dependencies
+        working-directory: services/device-issuer
+        run: npm install --no-audit --no-fund
+
+      - name: Check trusted issuer JavaScript
+        working-directory: services/device-issuer
+        run: npm run check
+
+      - name: Execute Firebase Rules Emulator tests
+        working-directory: services/device-issuer
+        run: npm run test:rules
+
       - name: Install build tools
         run: |
           python -m pip install --upgrade pip
