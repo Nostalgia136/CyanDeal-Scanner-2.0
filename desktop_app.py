@@ -1602,7 +1602,6 @@ class CyanDealApp:
 
     def _start_cloud_controlled_scan(self, channel_count):
         self._sync_control_requested = True
-        self.sync_monitor_stop.clear()
         def on_start():
             # Pull/merge sent-post history before this device is allowed to send.
             self.sync_service.synchronize_watcher_state(self.watcher)
@@ -1619,18 +1618,25 @@ class CyanDealApp:
             self._post(self._set_sync_runtime_status, message)
 
         try:
-            self.sync_coordinator = self.sync_service.create_coordinator(
-                on_start=on_start,
-                on_stop=on_stop,
-                on_status=on_status,
+            monitor_alive = (
+                self.sync_coordinator is not None
+                and self.sync_monitor_thread is not None
+                and self.sync_monitor_thread.is_alive()
             )
-            self.sync_monitor_thread = threading.Thread(
-                target=self.sync_coordinator.run_monitor,
-                args=(self.sync_monitor_stop,),
-                name="CyanDealCloudRuntimeMonitor",
-                daemon=True,
-            )
-            self.sync_monitor_thread.start()
+            if not monitor_alive:
+                self.sync_monitor_stop.clear()
+                self.sync_coordinator = self.sync_service.create_coordinator(
+                    on_start=on_start,
+                    on_stop=on_stop,
+                    on_status=on_status,
+                )
+                self.sync_monitor_thread = threading.Thread(
+                    target=self.sync_coordinator.run_monitor,
+                    args=(self.sync_monitor_stop,),
+                    name="CyanDealCloudRuntimeMonitor",
+                    daemon=True,
+                )
+                self.sync_monitor_thread.start()
         except Exception as exc:
             self._sync_control_requested = False
             self._post(self._sync_show_error, str(exc))
@@ -1661,7 +1667,6 @@ class CyanDealApp:
             if worker.is_alive():
                 raise RuntimeError("Scanner chưa dừng hoàn toàn; giữ nguyên quyền quét để tránh chạy trùng.")
         self.running = False
-        self._post(self._finish_stop)
 
     def _set_sync_runtime_status(self, message):
         self.status.set(str(message))
@@ -1720,6 +1725,14 @@ class CyanDealApp:
                 started = time.monotonic()
                 try:
                     result = self.watcher.poll(token, chat_id, error_chat_id)
+                    if self._sync_local_lease and self.sync_service is not None:
+                        try:
+                            self.sync_service.publish_shared_checkpoint(self.watcher.export_state())
+                        except Exception as checkpoint_error:
+                            self._post(
+                                self._log,
+                                f"Chưa đẩy được checkpoint lên cloud; lease heartbeat vẫn tiếp tục: {checkpoint_error}",
+                            )
                     diagnostic = self.watcher.get_diagnostics()
                     self._post(self._update_diagnostics, diagnostic)
                     if first_poll and result.get("baseline"):
@@ -1817,6 +1830,7 @@ class CyanDealApp:
     def _on_close(self):
         if self.running:
             self.stop_event.set()
+        self.sync_monitor_stop.set()
         if self.sync_service is not None:
             try:
                 self.sync_service.close()
