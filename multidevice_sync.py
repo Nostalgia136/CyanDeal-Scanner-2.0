@@ -1095,6 +1095,13 @@ def merge_checkpoint_states(
             key=lambda item: float(item.get("timestamp", 0) or 0),
         )[-100:]
 
+    gate_started = max(
+        float(local.get("literal_error_gate_started_at", 0) or 0),
+        float(remote.get("literal_error_gate_started_at", 0) or 0),
+    )
+    if gate_started:
+        merged["literal_error_gate_started_at"] = gate_started
+
     admin_offset = max(
         int(local.get("telegram_admin_offset", 0) or 0),
         int(remote.get("telegram_admin_offset", 0) or 0),
