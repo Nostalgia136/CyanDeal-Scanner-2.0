@@ -166,8 +166,19 @@ async function devices(env,owner,requester) {
   const r=await env.DB.prepare("SELECT device_id,label,role,created_at,last_seen_at,revoked_at FROM devices WHERE uid=? ORDER BY created_at").bind(owner.uid).all();
   return {devices:(r.results||[]).map(d=>({...d,revoked:d.revoked_at!==null}))};
 }
+async function readJsonBody(req) {
+  const raw=await req.text();
+  if(raw.length>16384) throw new Error("Request body is too large.");
+  try {
+    const data=raw?JSON.parse(raw):{};
+    if(!data||typeof data!=="object"||Array.isArray(data)) throw new Error("Invalid JSON request.");
+    return data;
+  } catch {
+    throw new Error("Invalid JSON request.");
+  }
+}
 async function route(req,env) {
-  config(env); const u=new URL(req.url),b=req.method==="GET"?{}:await req.json();
+  config(env); const u=new URL(req.url),b=req.method==="GET"?{}:await readJsonBody(req);
   if(u.pathname==="/health") return {ok:true};
   if(u.pathname==="/v1/session") {
     const o=await ownerToken(b.id_token,env); validDevice(b.device_id,b.label); return session(env,o,b.device_id,b.label);
