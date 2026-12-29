@@ -1,0 +1,13 @@
+{
+  "name": "cyandeal-firebase-rules-tests",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --only database --project demo-cyandeal \"node tests/firebase_rules_emulator.test.cjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "4.0.1",
+    "firebase": "11.10.0",
+    "firebase-tools": "14.22.0"
+  }
+}

@@ -1,0 +1,43 @@
+name: Firebase Rules Emulator Tests
+
+on:
+  pull_request:
+    branches: [integration/cyandeal-sync-build609]
+    paths:
+      - 'firebase.database.rules.json'
+      - 'firebase.json'
+      - 'package.json'
+      - 'tests/firebase_rules_emulator.test.cjs'
+      - '.github/workflows/firebase-rules-emulator.yml'
+  push:
+    branches: [security/firebase-device-claims, security/firebase-emulator-validation]
+    paths:
+      - 'firebase.database.rules.json'
+      - 'firebase.json'
+      - 'package.json'
+      - 'tests/firebase_rules_emulator.test.cjs'
+      - '.github/workflows/firebase-rules-emulator.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  firebase-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install test dependencies
+        run: npm install
+      - name: Execute rules against Firebase emulator
+        run: npm run test:rules
