@@ -59,7 +59,7 @@ async function adminAccessToken(env) {
   accessTokenCache={token:d.access_token,exp:Date.now()+Number(d.expires_in||3600)*1000}; return accessTokenCache.token;
 }
 async function mirror(env,uid,d) {
-  const token=await adminAccessToken(env),base=env.FIREBASE_DATABASE_URL.replace(/\\/+$/,"");
+  const token=await adminAccessToken(env),base=env.FIREBASE_DATABASE_URL.replace(/\/+$/,"");
   const path="users/"+encodeURIComponent(uid)+"/devices/"+encodeURIComponent(d.device_id)+".json";
   const r=await fetch(base+"/"+path+"?access_token="+encodeURIComponent(token),{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({
     label:d.label,role:d.role,revoked:d.revoked_at!==null,enrolled_at:d.created_at,last_seen_at:d.last_seen_at
