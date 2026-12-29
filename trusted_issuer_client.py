@@ -84,17 +84,19 @@ class TrustedDeviceIssuerClient:
             "device": data.get("device") if isinstance(data.get("device"), dict) else {},
         }
 
-    def create_session(self, owner_id_token: str, device_id: str, label: str) -> dict[str, Any]:
+    def create_session(self, owner_id_token: str, device_id: str, label: str, device_secret: str) -> dict[str, Any]:
         return self._required_session(self._post("/v1/session", {
             "id_token": owner_id_token,
             "device_id": device_id,
             "label": label,
+            "device_secret": device_secret,
         }))
 
-    def create_pairing_code(self, owner_id_token: str, device_id: str) -> dict[str, Any]:
+    def create_pairing_code(self, owner_id_token: str, device_id: str, device_secret: str) -> dict[str, Any]:
         data = self._post("/v1/pairing/create", {
             "id_token": owner_id_token,
             "device_id": device_id,
+            "device_secret": device_secret,
         })
         code = str(data.get("pairing_code") or "")
         if len(code) != 20:
@@ -107,18 +109,21 @@ class TrustedDeviceIssuerClient:
         device_id: str,
         label: str,
         pairing_code: str,
+        device_secret: str,
     ) -> dict[str, Any]:
         return self._required_session(self._post("/v1/pairing/redeem", {
             "id_token": owner_id_token,
             "device_id": device_id,
             "label": label,
             "pairing_code": pairing_code,
+            "device_secret": device_secret,
         }))
 
-    def list_devices(self, owner_id_token: str, device_id: str) -> list[dict[str, Any]]:
+    def list_devices(self, owner_id_token: str, device_id: str, device_secret: str) -> list[dict[str, Any]]:
         data = self._post("/v1/devices", {
             "id_token": owner_id_token,
             "device_id": device_id,
+            "device_secret": device_secret,
         })
         devices = data.get("devices")
         if not isinstance(devices, list):
@@ -132,5 +137,6 @@ class TrustedDeviceIssuerClient:
             "id_token": owner_id_token,
             "device_id": device_id,
             "target_device_id": target_device_id,
+            "device_secret": device_secret,
         })
         return data.get("revoked") is True
