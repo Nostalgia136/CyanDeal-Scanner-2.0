@@ -42,7 +42,7 @@ class TrustedIssuerClientTests(unittest.TestCase):
                 "device": {"role": "preferred"},
             })
         client = TrustedDeviceIssuerClient("https://issuer.example/", opener=opener)
-        result = client.create_session("owner-id-token", "a" * 32, "PC Home")
+        result = client.create_session("owner-id-token", "a" * 32, "PC Home", "S" * 43)
         request, timeout = calls[0]
         self.assertEqual(request.full_url, "https://issuer.example/v1/session")
         self.assertEqual(request.get_method(), "POST")
@@ -60,7 +60,7 @@ class TrustedIssuerClientTests(unittest.TestCase):
             opener=lambda *_args, **_kwargs: FakeResponse({"uid": "owner"}),
         )
         with self.assertRaises(DeviceIssuerError):
-            client.create_session("owner-token", "a" * 32, "PC")
+            client.create_session("owner-token", "a" * 32, "PC", "S" * 43)
 
     def test_pairing_code_creation_and_redeem(self):
         calls = []
@@ -73,8 +73,8 @@ class TrustedIssuerClientTests(unittest.TestCase):
                 "expires_in": 3600,
             })
         client = TrustedDeviceIssuerClient("https://issuer.example", opener=opener)
-        self.assertEqual(client.create_pairing_code("token", "b" * 32)["pairing_code"], "A" * 20)
-        session = client.redeem_pairing_code("token", "c" * 32, "Laptop", "A" * 20)
+        self.assertEqual(client.create_pairing_code("token", "b" * 32, "S" * 43)["pairing_code"], "A" * 20)
+        session = client.redeem_pairing_code("token", "c" * 32, "Laptop", "A" * 20, "T" * 43)
         self.assertEqual(session["uid"], "owner")
         self.assertEqual(calls[1]["pairing_code"], "A" * 20)
 
@@ -98,8 +98,8 @@ class TrustedIssuerClientTests(unittest.TestCase):
                 return FakeResponse({"devices": [{"device_id": "x"}]})
             return FakeResponse({"revoked": True})
         client = TrustedDeviceIssuerClient("https://issuer.example", opener=opener)
-        self.assertEqual(len(client.list_devices("token", "e" * 32)), 1)
-        self.assertTrue(client.revoke_device("token", "e" * 32, "f" * 32))
+        self.assertEqual(len(client.list_devices("token", "e" * 32, "S" * 43)), 1)
+        self.assertTrue(client.revoke_device("token", "e" * 32, "f" * 32, "S" * 43))
         self.assertEqual(calls, [
             "https://issuer.example/v1/devices",
             "https://issuer.example/v1/devices/revoke",
