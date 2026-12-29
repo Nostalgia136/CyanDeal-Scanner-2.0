@@ -166,7 +166,8 @@ async function redeem(env,owner,id,label,c,deviceSecret) {
   if(!used.meta?.changes) throw new Error("Pairing code is invalid, expired, or already used.");
   const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE uid=? AND revoked_at IS NULL").bind(owner.uid).first();
   if(Number(count?.n||0)>=3) throw new Error("Account already has the maximum of three active devices.");
-  const role=Number(count?.n||0)===0?"preferred":"standby";
+  const activeCount=Number(count?.n||0);
+  const role=activeCount===0?"preferred":activeCount===1?"standby":"temporary";
   await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,device_secret_hash,revoked_at) VALUES(?,?,?,?,?,?,?,NULL)")
     .bind(owner.uid,id,label.trim(),role,now,now,secretHash).run();
   const d=await findDevice(env,owner.uid,id); await mirror(env,owner.uid,d);
@@ -186,6 +187,18 @@ async function revoke(env,owner,requester,target,deviceSecret) {
     await env.DB.prepare("UPDATE devices SET revoked_at=? WHERE uid=? AND device_id=? AND revoked_at IS NULL").bind(now,owner.uid,target).run();
     await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND created_by_device=? AND consumed_at IS NULL")
       .bind(now,owner.uid,target).run();
+  }
+  // If the preferred device was removed, promote the oldest remaining active device.
+  const preferred=await env.DB.prepare("SELECT device_id FROM devices WHERE uid=? AND role='preferred' AND revoked_at IS NULL LIMIT 1")
+    .bind(owner.uid).first();
+  if(!preferred) {
+    const next=await env.DB.prepare("SELECT device_id FROM devices WHERE uid=? AND revoked_at IS NULL ORDER BY created_at LIMIT 1")
+      .bind(owner.uid).first();
+    if(next) {
+      await env.DB.prepare("UPDATE devices SET role='preferred' WHERE uid=? AND device_id=? AND revoked_at IS NULL")
+        .bind(owner.uid,next.device_id).run();
+      await mirror(env,owner.uid,await findDevice(env,owner.uid,next.device_id));
+    }
   }
   // Retry the privileged RTDB mirror even when the D1 revocation was already committed.
   await mirror(env,owner.uid,await findDevice(env,owner.uid,target)); return {revoked:true,device_id:target};
