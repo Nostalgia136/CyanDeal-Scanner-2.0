@@ -16,6 +16,7 @@ function config(env) {
     if (!env[k]) throw new Error("Missing server configuration: " + k);
   }
   if (new URL(env.FIREBASE_DATABASE_URL).protocol !== "https:") throw new Error("Database URL must use HTTPS.");
+  if (String(env.PAIRING_PEPPER).length < 32) throw new Error("PAIRING_PEPPER must contain at least 32 characters.");
 }
 function account(env) {
   const a = JSON.parse(env.SERVICE_ACCOUNT_JSON);
@@ -63,7 +64,8 @@ async function firebaseAdminRequest(env,path,method="GET",value=undefined) {
   const base=env.FIREBASE_DATABASE_URL.replace(/\/+$/,"");
   const options={method,headers:{"content-type":"application/json"}};
   if(value!==undefined) options.body=JSON.stringify(value);
-  const r=await fetch(base+"/"+path+".json?access_token="+encodeURIComponent(token),options);
+  options.headers.authorization="Bearer "+token;
+  const r=await fetch(base+"/"+path+".json",options);
   if(!r.ok) throw new Error("Firebase Admin database operation failed.");
   return r.json();
 }
