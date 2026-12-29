@@ -1243,6 +1243,7 @@ class MultiDeviceCoordinator:
         self._no_lease_seen_at: float | None = None
         self._scanner_started = False
         self._closing = False
+        self._last_desired_state: str | None = None
         self._lock = threading.RLock()
         self.lease.on_lost = self._on_lease_lost
 
@@ -1279,11 +1280,14 @@ class MultiDeviceCoordinator:
             if self._closing:
                 return False
             control = self.client.read_control(self.uid)
-            if control.get("desired_state") != "running":
+            desired_state = str(control.get("desired_state") or "stopped")
+            state_changed = desired_state != self._last_desired_state
+            self._last_desired_state = desired_state
+            if desired_state != "running":
                 if self.lease.held or self._scanner_started:
                     self._stop_and_release()
                 self._no_lease_seen_at = None
-                if self.on_status:
+                if state_changed and self.on_status:
                     self.on_status("CyanDeal Cloud đã dừng quét trên toàn bộ thiết bị.")
                 return False
 
