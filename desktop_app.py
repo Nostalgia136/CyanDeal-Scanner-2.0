@@ -72,6 +72,11 @@ class CyanDealApp:
         self._sync_control_requested = False
         self._sync_local_lease = False
         self._sync_scan_credentials = None
+        self._sync_restore_pending = bool(
+            self.sync_saved.get("issuer_url")
+            and (DATA_DIR / "sync_session.dpapi").exists()
+        )
+        self._sync_restore_failed = False
         legacy_token = str(self.cfg.get("bot_token", "") or "")
         if legacy_token and not self.token_path.exists():
             save_secret(legacy_token, self.token_path)
@@ -110,6 +115,8 @@ class CyanDealApp:
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
         self._ensure_admin_bot()
         self._apply_windows_startup(self.autostart_var.get())
+        if self._sync_restore_pending:
+            self.root.after(500, self._sync_restore_session)
         # The preference controls both Windows login startup and automatic
         # monitoring whenever the user opens the app manually.
         if self.autostart_var.get():
@@ -141,6 +148,16 @@ class CyanDealApp:
     def _auto_start_if_configured(self):
         """Start monitoring after launch when the saved preference is enabled."""
         if self.running:
+            return
+        if self._sync_restore_pending:
+            self.root.after(1000, self._auto_start_if_configured)
+            return
+        if self._sync_restore_failed:
+            self.status.set("Chưa tự quét: không xác minh được phiên đồng bộ nhiều thiết bị.")
+            self._log("Tự khởi động bị chặn vì phiên đồng bộ đã lưu không thể xác minh; tránh chạy trùng với máy khác.")
+            return
+        if self.sync_service is not None and self.sync_service.pairing_required:
+            self.status.set("Chưa tự quét: thiết bị này cần được ghép nối trước.")
             return
         enabled_channels = self._enabled_sources()
         if not startup_is_ready(
@@ -895,6 +912,38 @@ class CyanDealApp:
         )
         return self.sync_service
 
+    def _sync_restore_session(self):
+        if not self._sync_restore_pending:
+            return
+        try:
+            service = self._get_sync_service()
+        except Exception as exc:
+            self._sync_restore_failed = True
+            self._sync_restore_pending = False
+            self._post(self._sync_show_error, str(exc))
+            return
+        def worker():
+            try:
+                status = service.restore_session()
+                if status is None:
+                    raise RuntimeError("Không tìm thấy phiên đồng bộ đã lưu.")
+                if not status.get("pairing_required"):
+                    try:
+                        shared_config = service.initialize_shared_config(dict(self.cfg))
+                        self._post(self._sync_apply_shared_config, shared_config)
+                    except Exception as sync_error:
+                        self._post(self._log, f"Chưa đồng bộ được cấu hình dùng chung: {sync_error}")
+                self._sync_restore_failed = False
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._sync_restore_failed = True
+                self._post(self._sync_show_error, str(exc))
+            finally:
+                self._sync_restore_pending = False
+                if self.autostart_var.get():
+                    self._post(self.root.after, 500, self._auto_start_if_configured)
+        threading.Thread(target=worker, name="CyanDealSyncSessionRestore", daemon=True).start()
+
     def _sync_sign_in(self):
         if not self._save_sync_settings():
             return
@@ -907,6 +956,7 @@ class CyanDealApp:
         def worker():
             try:
                 status = service.sign_in()
+                self._sync_restore_failed = False
                 if not status.get("pairing_required"):
                     try:
                         shared_config = service.initialize_shared_config(dict(self.cfg))
@@ -998,6 +1048,7 @@ class CyanDealApp:
         def worker():
             try:
                 status = self.sync_service.redeem_pairing_code(code)
+                self._sync_restore_failed = False
                 try:
                     shared_config = self.sync_service.initialize_shared_config(dict(self.cfg))
                     self._post(self._sync_apply_shared_config, shared_config)
@@ -1655,6 +1706,18 @@ class CyanDealApp:
             self.start()
 
     def start(self):
+        if self._sync_restore_failed:
+            messagebox.showwarning(
+                "Chưa xác minh được đồng bộ",
+                "CyanDeal không thể xác minh phiên đồng bộ đã lưu. Hãy đăng nhập lại hoặc khôi phục dịch vụ trước khi quét để tránh hai máy chạy trùng.",
+            )
+            return
+        if self.sync_service is not None and self.sync_service.pairing_required:
+            messagebox.showwarning(
+                "Thiết bị chưa ghép nối",
+                "Hãy nhập mã ghép nối từ một thiết bị đã tin cậy trước khi bật quét đồng bộ.",
+            )
+            return
         if self.running or self._sync_control_requested or not self._save():
             return
         enabled_sources = self._enabled_sources()
