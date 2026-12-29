@@ -50,6 +50,7 @@ class TrustedIssuerClientTests(unittest.TestCase):
         body = json.loads(request.data.decode("utf-8"))
         self.assertEqual(body["id_token"], "owner-id-token")
         self.assertEqual(body["device_id"], "a" * 32)
+        self.assertEqual(body["device_secret"], "S" * 43)
         self.assertEqual(result["uid"], "firebase-owner")
         self.assertEqual(result["id_token"], "claimed-id-token")
         self.assertEqual(result["device"]["role"], "preferred")
