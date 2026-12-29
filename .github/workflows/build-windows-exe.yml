@@ -10,8 +10,13 @@ on:
       - 'requirements.txt'
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
+      - 'services/device-issuer/**'
+      - 'firebase.database.rules.json'
+      - 'firebase.json'
+      - 'tests/firebase_rules_emulator.test.cjs'
+      - 'tests/test_firebase_rules.py'
   push:
-    branches: [ main, master, recovery/build-250-requested-features, feature/telegram-deal-schedule, integration/cyandeal-sync-build609 ]
+    branches: [ main, master, recovery/build-250-requested-features, feature/telegram-deal-schedule, integration/cyandeal-sync-build609, feature/cyandeal-sync-client-integration ]
     paths:
       - '**.py'
       - 'requirements.txt'
