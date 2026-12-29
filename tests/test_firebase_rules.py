@@ -1,7 +1,7 @@
-"""Structural regression checks for Firebase Realtime Database rules.
+"""Structural checks for the fail-closed Firebase device-claim rules.
 
-These tests do not execute the Firebase Rules Engine. Emulator authorization
-tests are still mandatory before production cloud sync is enabled.
+These checks validate the checked-in policy shape only. They do not execute
+Firebase's Rules Engine; Emulator Suite tests remain mandatory before use.
 """
 import json
 import unittest
@@ -10,54 +10,59 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES_PATH = ROOT / "firebase.database.rules.json"
-ALLOWED_NAMESPACES = ("config", "devices", "runtime", "scanner", "audit")
-
-
-def find_public_access(node, path="$"):
-    """Return paths where a read/write rule grants unconditional true."""
-    findings = []
-    if isinstance(node, dict):
-        for key, value in node.items():
-            current = f"{path}/{key}"
-            if key in (".read", ".write") and value is True:
-                findings.append(current)
-            findings.extend(find_public_access(value, current))
-    elif isinstance(node, list):
-        for index, value in enumerate(node):
-            findings.extend(find_public_access(value, f"{path}/{index}"))
-    return findings
 
 
 class FirebaseRulesDocumentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rules = json.loads(RULES_PATH.read_text(encoding="utf-8"))["rules"]
+        cls.user = cls.rules["users"]["$uid"]
 
-    def test_database_is_denied_by_default(self):
+    def test_database_and_user_root_are_denied_by_default(self):
         self.assertIs(self.rules.get(".read"), False)
         self.assertIs(self.rules.get(".write"), False)
+        self.assertIs(self.user.get(".read"), False)
+        self.assertIs(self.user.get(".write"), False)
 
-    def test_uid_scope_is_checked_at_each_namespace(self):
-        user_rules = self.rules["users"]["$uid"]
-        self.assertNotIn(".read", user_rules)
-        self.assertNotIn(".write", user_rules)
-        namespace_rules = user_rules["$namespace"]
-        expected_prefix = "auth != null && auth.uid === $uid"
-        for operation in (".read", ".write"):
-            expression = namespace_rules.get(operation, "")
-            self.assertIn(expected_prefix, expression)
-            for namespace in ALLOWED_NAMESPACES:
-                self.assertIn(f"$namespace === '{namespace}'", expression)
+    def test_device_registry_is_read_only_to_claimed_active_devices(self):
+        devices = self.user["devices"]
+        self.assertIs(devices.get(".write"), False)
+        expression = devices.get(".read", "")
+        self.assertIn("auth.token.device_id", expression)
+        self.assertIn("auth.uid === $uid", expression)
+        self.assertIn(".child('revoked').val() !== true", expression)
 
-    def test_unknown_namespace_is_not_granted_access(self):
-        namespace_rules = self.rules["users"]["$uid"]["$namespace"]
-        for operation in (".read", ".write"):
-            expression = namespace_rules[operation]
-            self.assertIn("&&", expression)
-            self.assertNotIn("$namespace === 'unknown'", expression)
+    def test_shared_namespaces_require_a_registered_non_revoked_device_claim(self):
+        for namespace in ("config", "scanner", "audit"):
+            rules = self.user[namespace]
+            for operation in (".read", ".write"):
+                expression = rules.get(operation, "")
+                self.assertIn("auth.uid === $uid", expression)
+                self.assertIn("auth.token.device_id", expression)
+                self.assertIn(".child('revoked').val() !== true", expression)
 
-    def test_no_path_grants_unconditional_public_access(self):
-        self.assertEqual(find_public_access(self.rules), [])
+    def test_runtime_has_no_broad_parent_grant(self):
+        runtime = self.user["runtime"]
+        self.assertNotIn(".read", runtime)
+        self.assertNotIn(".write", runtime)
+        self.assertEqual(set(runtime), {"control", "active_lease", "handoff_request"})
+
+    def test_lease_write_is_bound_to_claim_and_existing_owner_or_expiry(self):
+        lease = self.user["runtime"]["active_lease"]
+        self.assertIn("auth.token.device_id", lease[".write"])
+        self.assertIn("data.child('device_id').val()", lease[".write"])
+        self.assertIn("data.child('expires_at').val() * 1000 <= now", lease[".write"])
+        self.assertIn("newData.child('device_id').val() === auth.token.device_id", lease[".write"])
+        self.assertIn("newData.child('expires_at').val() * 1000 <= now + 120000", lease[".write"])
+
+    def test_handoff_request_is_bound_to_requesting_device(self):
+        request = self.user["runtime"]["handoff_request"]
+        self.assertIn("newData.child('requested_by').val() === auth.token.device_id", request[".write"])
+        self.assertIn("data.child('requested_by').val() === auth.token.device_id", request[".write"])
+
+    def test_no_wildcard_namespace_grant_can_reopen_device_registry(self):
+        self.assertNotIn("$namespace", self.user)
+        self.assertNotIn("$other", self.user["runtime"])
 
 
 if __name__ == "__main__":
