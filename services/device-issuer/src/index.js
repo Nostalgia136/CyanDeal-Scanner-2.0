@@ -78,23 +78,51 @@ function validDevice(id,label) {
   if(typeof label!=="string"||!label.trim()||label.length>80) throw new Error("Device label must be 1–80 characters.");
 }
 async function findDevice(env,uid,id) {
-  return env.DB.prepare("SELECT uid,device_id,label,role,created_at,last_seen_at,revoked_at FROM devices WHERE uid=? AND device_id=?").bind(uid,id).first();
+  return env.DB.prepare("SELECT uid,device_id,label,role,created_at,last_seen_at,revoked_at,device_secret_hash FROM devices WHERE uid=? AND device_id=?").bind(uid,id).first();
 }
 async function active(env,uid,id) {
   const d=await findDevice(env,uid,id);
   if(!d||d.revoked_at!==null) throw new Error("Device is not enrolled or has been revoked.");
   return d;
 }
+function validDeviceSecret(secret) {
+  if(typeof secret!=="string"||!/^[A-Za-z0-9_-]{40,64}$/.test(secret)) {
+    throw new Error("Missing or invalid device proof secret.");
+  }
+}
+async function deviceSecretHash(uid,id,secret,env) {
+  validDeviceSecret(secret);
+  const raw=new TextEncoder().encode(env.PAIRING_PEPPER+":device:"+uid+":"+id+":"+secret);
+  const digest=await crypto.subtle.digest("SHA-256",raw);
+  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function constantTimeEqual(a,b) {
+  if(typeof a!=="string"||typeof b!=="string") return false;
+  let diff=a.length^b.length;
+  const n=Math.max(a.length,b.length);
+  for(let i=0;i<n;i++) diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);
+  return diff===0;
+}
+async function requireDeviceProof(env,uid,id,secret) {
+  const d=await active(env,uid,id);
+  const actual=await deviceSecretHash(uid,id,secret,env);
+  if(!constantTimeEqual(actual,d.device_secret_hash)) {
+    throw new Error("Device proof does not match this enrolled installation.");
+  }
+  return d;
+}
 async function issue(env,uid,id) { return exchange(await customToken(uid,id,env),env); }
-async function session(env,owner,id,label) {
-  const now=Math.floor(Date.now()/1000); let d=await findDevice(env,owner.uid,id);
+async function session(env,owner,id,label,deviceSecret) {
+  const now=Math.floor(Date.now()/1000),secretHash=await deviceSecretHash(owner.uid,id,deviceSecret,env);
+  let d=await findDevice(env,owner.uid,id);
   if(!d) {
-    const ins=await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,revoked_at) SELECT ?,?,?,'preferred',?,?,NULL WHERE NOT EXISTS(SELECT 1 FROM devices WHERE uid=? AND revoked_at IS NULL)")
-      .bind(owner.uid,id,label.trim(),now,now,owner.uid).run();
+    const ins=await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,device_secret_hash,revoked_at) SELECT ?,?,?,'preferred',?,?,?,NULL WHERE NOT EXISTS(SELECT 1 FROM devices WHERE uid=? AND revoked_at IS NULL)")
+      .bind(owner.uid,id,label.trim(),now,now,secretHash,owner.uid).run();
     d=await findDevice(env,owner.uid,id);
     if(!d&&!ins.meta?.changes) throw new Error("Account already has a trusted device. Pair this device using a one-time code.");
   }
   if(!d||d.revoked_at!==null) throw new Error("Device has been revoked. Pair a replacement from an active device.");
+  if(!constantTimeEqual(secretHash,d.device_secret_hash)) throw new Error("Device proof does not match this enrolled installation.");
   await env.DB.prepare("UPDATE devices SET label=?,last_seen_at=? WHERE uid=? AND device_id=? AND revoked_at IS NULL")
     .bind(label.trim(),now,owner.uid,id).run();
   d=await findDevice(env,owner.uid,id); await mirror(env,owner.uid,d);
@@ -106,8 +134,8 @@ async function digest(uid,code,env) {
   return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("");
 }
 function code() { return [...crypto.getRandomValues(new Uint8Array(10))].map(x=>x.toString(16).padStart(2,"0")).join("").toUpperCase(); }
-async function createPair(env,owner,id) {
-  await active(env,owner.uid,id);
+async function createPair(env,owner,id,deviceSecret) {
+  await requireDeviceProof(env,owner.uid,id,deviceSecret);
   const c=code(),now=Math.floor(Date.now()/1000),h=await digest(owner.uid,c,env);
   await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND consumed_at IS NULL AND expires_at>?")
     .bind(now,owner.uid,now).run();
@@ -115,8 +143,9 @@ async function createPair(env,owner,id) {
     .bind(owner.uid,h,id,now,now+300).run();
   return {pairing_code:c,expires_in:300};
 }
-async function redeem(env,owner,id,label,c) {
+async function redeem(env,owner,id,label,c,deviceSecret) {
   validDevice(id,label);
+  const secretHash=await deviceSecretHash(owner.uid,id,deviceSecret,env);
   const now=Math.floor(Date.now()/1000);
   await env.DB.prepare(`INSERT INTO pairing_attempts(uid,window_started_at,attempts) VALUES(?,?,1)
     ON CONFLICT(uid) DO UPDATE SET
@@ -138,13 +167,13 @@ async function redeem(env,owner,id,label,c) {
   const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE uid=? AND revoked_at IS NULL").bind(owner.uid).first();
   if(Number(count?.n||0)>=3) throw new Error("Account already has the maximum of three active devices.");
   const role=Number(count?.n||0)===0?"preferred":"standby";
-  await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,revoked_at) VALUES(?,?,?,?,?,?,NULL)")
-    .bind(owner.uid,id,label.trim(),role,now,now).run();
+  await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,device_secret_hash,revoked_at) VALUES(?,?,?,?,?,?,?,NULL)")
+    .bind(owner.uid,id,label.trim(),role,now,now,secretHash).run();
   const d=await findDevice(env,owner.uid,id); await mirror(env,owner.uid,d);
   return {...await issue(env,owner.uid,id),device:d};
 }
-async function revoke(env,owner,requester,target) {
-  await active(env,owner.uid,requester);
+async function revoke(env,owner,requester,target,deviceSecret) {
+  await requireDeviceProof(env,owner.uid,requester,deviceSecret);
   if(typeof target!=="string"||!/^[a-f0-9]{32}$/i.test(target)||target===requester) throw new Error("Select another valid device.");
   const d=await findDevice(env,owner.uid,target);
   if(!d) throw new Error("Device not found.");
@@ -161,8 +190,8 @@ async function revoke(env,owner,requester,target) {
   // Retry the privileged RTDB mirror even when the D1 revocation was already committed.
   await mirror(env,owner.uid,await findDevice(env,owner.uid,target)); return {revoked:true,device_id:target};
 }
-async function devices(env,owner,requester) {
-  await active(env,owner.uid,requester);
+async function devices(env,owner,requester,deviceSecret) {
+  await requireDeviceProof(env,owner.uid,requester,deviceSecret);
   const r=await env.DB.prepare("SELECT device_id,label,role,created_at,last_seen_at,revoked_at FROM devices WHERE uid=? ORDER BY created_at").bind(owner.uid).all();
   return {devices:(r.results||[]).map(d=>({...d,revoked:d.revoked_at!==null}))};
 }
@@ -181,13 +210,13 @@ async function route(req,env) {
   config(env); const u=new URL(req.url),b=req.method==="GET"?{}:await readJsonBody(req);
   if(u.pathname==="/health") return {ok:true};
   if(u.pathname==="/v1/session") {
-    const o=await ownerToken(b.id_token,env); validDevice(b.device_id,b.label); return session(env,o,b.device_id,b.label);
+    const o=await ownerToken(b.id_token,env); validDevice(b.device_id,b.label); return session(env,o,b.device_id,b.label,b.device_secret);
   }
   const o=await ownerToken(b.id_token,env),id=b.device_id;
-  if(u.pathname==="/v1/pairing/create") return createPair(env,o,id);
-  if(u.pathname==="/v1/pairing/redeem") return redeem(env,o,id,b.label,b.pairing_code);
-  if(u.pathname==="/v1/devices") return devices(env,o,id);
-  if(u.pathname==="/v1/devices/revoke") return revoke(env,o,id,b.target_device_id);
+  if(u.pathname==="/v1/pairing/create") return createPair(env,o,id,b.device_secret);
+  if(u.pathname==="/v1/pairing/redeem") return redeem(env,o,id,b.label,b.pairing_code,b.device_secret);
+  if(u.pathname==="/v1/devices") return devices(env,o,id,b.device_secret);
+  if(u.pathname==="/v1/devices/revoke") return revoke(env,o,id,b.target_device_id,b.device_secret);
   return new Response("Not found",{status:404});
 }
 export default {async fetch(req,env) {
