@@ -100,16 +100,27 @@ async function digest(uid,code,env) {
 }
 function code() { return [...crypto.getRandomValues(new Uint8Array(10))].map(x=>x.toString(16).padStart(2,"0")).join("").toUpperCase(); }
 async function createPair(env,owner,id) {
-  await active(env,owner.uid,id); const c=code(),now=Math.floor(Date.now()/1000),h=await digest(owner.uid,c,env);
+  await active(env,owner.uid,id);
+  const c=code(),now=Math.floor(Date.now()/1000),h=await digest(owner.uid,c,env);
+  await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND consumed_at IS NULL AND expires_at>?")
+    .bind(now,owner.uid,now).run();
   await env.DB.prepare("INSERT INTO pairing_codes(uid,code_hash,created_by_device,created_at,expires_at,consumed_at) VALUES(?,?,?,?,?,NULL)")
     .bind(owner.uid,h,id,now,now+300).run();
   return {pairing_code:c,expires_in:300};
 }
 async function redeem(env,owner,id,label,c) {
   validDevice(id,label);
+  const now=Math.floor(Date.now()/1000);
+  await env.DB.prepare(`INSERT INTO pairing_attempts(uid,window_started_at,attempts) VALUES(?,?,1)
+    ON CONFLICT(uid) DO UPDATE SET
+    attempts=CASE WHEN pairing_attempts.window_started_at<=? THEN 1 ELSE pairing_attempts.attempts+1 END,
+    window_started_at=CASE WHEN pairing_attempts.window_started_at<=? THEN excluded.window_started_at ELSE pairing_attempts.window_started_at END`)
+    .bind(owner.uid,now,now-300,now-300).run();
+  const attempts=await env.DB.prepare("SELECT attempts FROM pairing_attempts WHERE uid=?").bind(owner.uid).first();
+  if(Number(attempts?.attempts||0)>10) throw new Error("Too many pairing attempts. Wait five minutes and try again.");
   if(typeof c!=="string"||!/^[A-F0-9]{20}$/.test(c)) throw new Error("Pairing code is invalid or expired.");
   if(await findDevice(env,owner.uid,id)) throw new Error("Device is already registered or revoked.");
-  const now=Math.floor(Date.now()/1000),h=await digest(owner.uid,c,env);
+  const h=await digest(owner.uid,c,env);
   const used=await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND code_hash=? AND consumed_at IS NULL AND expires_at>?")
     .bind(now,owner.uid,h,now).run();
   if(!used.meta?.changes) throw new Error("Pairing code is invalid, expired, or already used.");
