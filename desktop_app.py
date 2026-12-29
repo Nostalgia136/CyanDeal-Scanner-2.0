@@ -1038,6 +1038,17 @@ class CyanDealApp:
                 self._post(self._sync_show_error, str(exc))
         threading.Thread(target=worker, name="CyanDealRevokeDevice", daemon=True).start()
 
+    def _publish_shared_config_async(self):
+        if self.sync_service is None or self.sync_service.client is None:
+            return
+        snapshot = dict(self.cfg)
+        def worker():
+            try:
+                self.sync_service.publish_shared_config(snapshot)
+            except Exception as exc:
+                self._post(self._log, f"Chưa đẩy được cấu hình dùng chung lên cloud: {exc}")
+        threading.Thread(target=worker, name="CyanDealSharedConfigPublisher", daemon=True).start()
+
     def _save(self):
         token = self.token.get().strip()
         chat = self.chat.get().strip()
@@ -1063,6 +1074,7 @@ class CyanDealApp:
         self._log("Đã lưu cấu hình Telegram.")
         self.status.set("Đã lưu cấu hình Telegram.")
         self._ensure_admin_bot()
+        self._publish_shared_config_async()
         return True
 
     def _apply_windows_startup(self, enabled: bool):
@@ -1301,6 +1313,7 @@ class CyanDealApp:
             messagebox.showerror("Không lưu được danh sách kênh", str(exc))
             return False
         self._refresh_channel_list()
+        self._publish_shared_config_async()
         enabled = sum(1 for x in self.channel_config if x.get("enabled"))
         self.channel_details.set(f"Đang bật {enabled}/{len(self.channel_config)} kênh. Thay đổi áp dụng từ lượt quét kế tiếp.")
         self._log(f"Đã lưu danh sách kênh: {enabled} kênh đang bật.")
