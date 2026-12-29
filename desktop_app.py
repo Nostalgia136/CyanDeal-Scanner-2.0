@@ -853,10 +853,19 @@ class CyanDealApp:
 
     def _save_sync_settings(self):
         try:
+            if self.running or self._sync_control_requested:
+                messagebox.showwarning(
+                    "Đang theo dõi",
+                    "Hãy dừng đồng bộ quét trước khi thay đổi cấu hình dịch vụ.",
+                )
+                return False
             settings = self._current_sync_settings()
             save_public_sync_settings(self.sync_settings_path, settings)
             self.sync_saved = load_public_sync_settings(self.sync_settings_path)
+            if self.sync_service is not None:
+                self.sync_service.close()
             self.sync_service = None
+            self.sync_coordinator = None
             self.sync_status.set("Đã lưu cấu hình. Anh có thể đăng nhập Google để ghép nối thiết bị.")
             self._log("Đã lưu cấu hình dịch vụ đồng bộ nhiều thiết bị.")
             return True
@@ -986,6 +995,9 @@ class CyanDealApp:
         if index >= len(device_ids):
             return
         target = device_ids[index]
+        if target == self.sync_service.device_id:
+            messagebox.showwarning("Không thể thu hồi", "Đây là thiết bị đang dùng. Hãy chọn thiết bị khác.")
+            return
         if not messagebox.askyesno("Thu hồi thiết bị", "Thu hồi quyền truy cập của thiết bị đã chọn?"):
             return
         def worker():
