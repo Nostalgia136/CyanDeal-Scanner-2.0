@@ -1557,8 +1557,6 @@ class MultiDeviceAccountService:
         }
 
     def initialize_shared_config(self, local_config: dict[str, Any]) -> dict[str, Any]:
-        if not self.sync_enabled:
-            return dict(local_config)
         if self.client is None or self.sessions.session is None or not self.role:
             raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
         synchronizer = CloudConfigSynchronizer(
