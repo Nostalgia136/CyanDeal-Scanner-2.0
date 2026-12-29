@@ -52,6 +52,7 @@ class FirebaseRulesDocumentTests(unittest.TestCase):
         self.assertIn("auth.token.device_id", lease[".write"])
         self.assertIn("data.child('device_id').val()", lease[".write"])
         self.assertIn("data.child('expires_at').val() * 1000 <= now", lease[".write"])
+        self.assertIn("data.child('lease_id').val() === newData.child('lease_id').val()", lease[".write"])
         self.assertIn("newData.child('device_id').val() === auth.token.device_id", lease[".write"])
         self.assertIn("newData.child('expires_at').val() * 1000 <= now + 120000", lease[".write"])
 
@@ -59,6 +60,8 @@ class FirebaseRulesDocumentTests(unittest.TestCase):
         request = self.user["runtime"]["handoff_request"]
         self.assertIn("newData.child('requested_by').val() === auth.token.device_id", request[".write"])
         self.assertIn("data.child('requested_by').val() === auth.token.device_id", request[".write"])
+        self.assertIn("data.child('expires_at').val() * 1000 <= now", request[".write"])
+        self.assertIn("data.child('expires_at').val() * 1000 <= now", request[".write"])
 
     def test_no_wildcard_namespace_grant_can_reopen_device_registry(self):
         self.assertNotIn("$namespace", self.user)
