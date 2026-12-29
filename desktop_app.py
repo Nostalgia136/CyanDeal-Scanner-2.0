@@ -909,6 +909,7 @@ class CyanDealApp:
             DATA_DIR / "sync_session.dpapi",
             DATA_DIR / "sync_device.id",
             platform.node() or "Windows PC",
+            device_secret_path=DATA_DIR / "sync_device_secret.dpapi",
         )
         return self.sync_service
 
