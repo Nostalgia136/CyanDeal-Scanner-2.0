@@ -53,7 +53,7 @@ jobs:
           node --check src/index.js
 
       - name: Compile Python files
-        run: python -m py_compile app_paths.py config_store.py desktop_app.py multidevice_sync.py secret_store.py shared_secret.py telegram_admin_bot.py telegram_channel_watcher.py telegram_sender.py telegram_schedule.py
+        run: python -m py_compile app_paths.py config_store.py desktop_app.py multidevice_sync.py secret_store.py shared_secret.py telegram_admin_bot.py telegram_channel_watcher.py telegram_sender.py telegram_schedule.py trusted_issuer_client.py
 
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name CyanDealScanner desktop_app.py
