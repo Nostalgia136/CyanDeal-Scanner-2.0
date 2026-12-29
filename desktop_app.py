@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import ctypes
+import platform
 import sys
 import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from app_paths import user_data_dir
 from config_store import load_config, save_config
@@ -16,6 +17,7 @@ from secret_store import load_secret, save_secret
 from telegram_channel_watcher import ChannelPost, ChannelSource, TelegramChannelWatcher
 from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
+from multidevice_sync import MultiDeviceAccountService, SyncSettings, load_public_sync_settings, save_public_sync_settings
 
 POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
@@ -54,12 +56,26 @@ class CyanDealApp:
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
         self.cfg = load_config(self.config_path)
+        self.sync_settings_path = DATA_DIR / "sync_settings.json"
+        try:
+            self.sync_saved = load_public_sync_settings(self.sync_settings_path)
+        except Exception:
+            self.sync_saved = {
+                "firebase_api_key": "", "database_url": "",
+                "google_client_id": "", "issuer_url": "",
+            }
+        self.sync_service = None
         legacy_token = str(self.cfg.get("bot_token", "") or "")
         if legacy_token and not self.token_path.exists():
             save_secret(legacy_token, self.token_path)
         self.token = tk.StringVar(value=load_secret(self.token_path) or legacy_token)
         self.chat = tk.StringVar(value=str(self.cfg.get("chat_id", "") or ""))
         self.error_chat = tk.StringVar(value=str(self.cfg.get("error_chat_id", "") or ""))
+        self.sync_api_key = tk.StringVar(value=self.sync_saved.get("firebase_api_key", ""))
+        self.sync_database_url = tk.StringVar(value=self.sync_saved.get("database_url", ""))
+        self.sync_google_client_id = tk.StringVar(value=self.sync_saved.get("google_client_id", ""))
+        self.sync_issuer_url = tk.StringVar(value=self.sync_saved.get("issuer_url", ""))
+        self.sync_status = tk.StringVar(value="Chưa cấu hình đồng bộ nhiều thiết bị.")
         self.autostart_var = tk.BooleanVar(value=bool(self.cfg.get("run_on_startup", True)))
         self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm Khởi động.")
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
@@ -317,6 +333,7 @@ class CyanDealApp:
             ("channels", "Kênh Telegram"),
             ("rules", "Kết nối & quy tắc"),
             ("users", "Quản lý người dùng"),
+            ("sync", "Đồng bộ thiết bị"),
             ("log", "Nhật ký"),
         )
         for column, (key, label) in enumerate(tab_specs):
@@ -336,12 +353,14 @@ class CyanDealApp:
         channels_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         rules_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         users_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        sync_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         log_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         self._tab_frames = {
             "overview": overview,
             "channels": channels_tab,
             "rules": rules_tab,
             "users": users_tab,
+            "sync": sync_tab,
             "log": log_tab,
         }
         for page in self._tab_frames.values():
@@ -710,6 +729,49 @@ class CyanDealApp:
         log_vertical_scroll.grid(row=0, column=1, sticky="ns")
         log_frame.rowconfigure(0, weight=1)
         log_frame.columnconfigure(0, weight=1)
+
+        # Trusted multi-device account and pairing controls.
+        sync_box = ttk.LabelFrame(sync_tab, text="Cấu hình đồng bộ an toàn", padding=12)
+        sync_box.pack(fill="x", pady=(0, 8))
+        self._field(sync_box, "Firebase Web API Key", self.sync_api_key, 0)
+        self._field(sync_box, "Realtime Database URL", self.sync_database_url, 1)
+        self._field(sync_box, "Google OAuth Client ID", self.sync_google_client_id, 2)
+        self._field(sync_box, "Dịch vụ cấp quyền (HTTPS)", self.sync_issuer_url, 3)
+        sync_box.columnconfigure(1, weight=1)
+        sync_actions = ttk.Frame(sync_box)
+        sync_actions.grid(row=4, column=1, sticky="e", pady=6)
+        ttk.Button(sync_actions, text="Lưu cấu hình", command=self._save_sync_settings).pack(side="left", padx=4)
+        ttk.Button(sync_actions, text="Đăng nhập Google", command=self._sync_sign_in).pack(side="left", padx=4)
+        ttk.Label(
+            sync_box,
+            text="Các thông tin trên là cấu hình công khai của dự án Firebase và địa chỉ dịch vụ. "
+                 "Khóa Service Account không được nhập hoặc lưu trong ứng dụng Windows.",
+            style="Subtle.TLabel", wraplength=1000, justify="left",
+        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        pairing_box = ttk.LabelFrame(sync_tab, text="Ghép nối và quản lý thiết bị", padding=12)
+        pairing_box.pack(fill="both", expand=True)
+        ttk.Label(pairing_box, textvariable=self.sync_status, foreground="#174a75",
+                  wraplength=1000, justify="left").pack(anchor="w", pady=(0, 8))
+        sync_buttons = ttk.Frame(pairing_box)
+        sync_buttons.pack(fill="x", pady=(0, 8))
+        ttk.Button(sync_buttons, text="Tạo mã ghép nối", command=self._sync_create_pairing).pack(side="left", padx=(0, 6))
+        ttk.Button(sync_buttons, text="Nhập mã ghép nối", command=self._sync_redeem_pairing).pack(side="left", padx=6)
+        ttk.Button(sync_buttons, text="Làm mới thiết bị", command=self._sync_refresh_devices).pack(side="left", padx=6)
+        ttk.Button(sync_buttons, text="Thu hồi thiết bị chọn", command=self._sync_revoke_selected).pack(side="left", padx=6)
+        self.sync_device_list = tk.Listbox(
+            pairing_box, height=8, exportselection=False, activestyle="none",
+            font=("Segoe UI", 13), foreground="#374151", background="#e5e7eb",
+            selectbackground="#159b67", selectforeground="#ffffff",
+            highlightthickness=1, highlightbackground="#d1d5db", relief="flat", bd=0,
+        )
+        self.sync_device_list.pack(fill="both", expand=True)
+        ttk.Label(
+            pairing_box,
+            text="Quy trình: đăng nhập trên máy đầu tiên → tạo mã ghép nối → đăng nhập trên máy thứ hai → nhập mã. "
+                 "Mã chỉ dùng một lần và hết hạn sau 5 phút. Thu hồi không áp dụng cho máy đang giữ quyền quét.",
+            style="Subtle.TLabel", wraplength=1000, justify="left",
+        ).pack(anchor="w", pady=(8, 0))
 
         ttk.Label(
             log_tab,
