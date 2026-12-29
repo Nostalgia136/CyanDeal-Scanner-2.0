@@ -693,7 +693,16 @@ class FirebaseRealtimeClient:
                 for item in active_devices.values()
             }
 
-            if isinstance(existing, dict) and not existing.get("revoked", False):
+            if isinstance(existing, dict) and existing.get("revoked", False):
+                # A revoked stable device ID must never silently reactivate on
+                # the next sign-in. Re-enrollment requires a new device identity
+                # and, ultimately, a trusted server-side authorization flow.
+                raise SyncError(
+                    "Thiết bị này đã bị thu hồi. Không thể tự đăng ký lại bằng "
+                    "mã thiết bị cũ; hãy dùng quy trình ghép nối thiết bị mới."
+                )
+
+            if isinstance(existing, dict):
                 role = str(existing.get("role") or "temporary")
                 existing["label"] = str(label or existing.get("label") or "CyanDeal device")[:80]
                 existing["last_registered_at"] = now
