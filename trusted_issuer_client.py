@@ -1,5 +1,7 @@
 """HTTPS client for the trusted CyanDeal device-token issuer.
 
+CI also validates this module on the Windows build runner.
+
 The issuer URL is public configuration. Firebase owner ID tokens are sent only
 over HTTPS and returned refresh tokens must be persisted with the existing DPAPI
 session store; this module never writes credentials to disk or logs them.
