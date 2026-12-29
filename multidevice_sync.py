@@ -1283,6 +1283,8 @@ class MultiDeviceCoordinator:
                 if self.lease.held or self._scanner_started:
                     self._stop_and_release()
                 self._no_lease_seen_at = None
+                if self.on_status:
+                    self.on_status("CyanDeal Cloud đã dừng quét trên toàn bộ thiết bị.")
                 return False
 
             handoff = self.client.read_handoff_request(self.uid)
