@@ -898,10 +898,33 @@ class CyanDealApp:
         def worker():
             try:
                 status = service.sign_in()
+                if not status.get("pairing_required"):
+                    try:
+                        shared_config = service.initialize_shared_config(dict(self.cfg))
+                        self._post(self._sync_apply_shared_config, shared_config)
+                    except Exception as sync_error:
+                        self._post(self._log, f"Chưa đồng bộ được cấu hình dùng chung: {sync_error}")
                 self._post(self._sync_render_status, status)
             except Exception as exc:
                 self._post(self._sync_show_error, str(exc))
         threading.Thread(target=worker, name="CyanDealDeviceSignIn", daemon=True).start()
+
+    def _sync_apply_shared_config(self, shared_config):
+        if not isinstance(shared_config, dict):
+            return
+        self.cfg.update(shared_config)
+        self.chat.set(str(self.cfg.get("chat_id") or ""))
+        self.error_chat.set(str(self.cfg.get("error_chat_id") or ""))
+        channels = self.cfg.get("telegram_channels")
+        if isinstance(channels, list):
+            self.channel_config = [dict(item) for item in channels if isinstance(item, dict)]
+            self.watcher.set_channels(self._enabled_sources())
+            self._refresh_channel_list()
+        try:
+            save_config(self.cfg, self.config_path)
+            self._log("Đã đồng bộ cấu hình kênh và nhóm Telegram từ thiết bị tin cậy.")
+        except Exception as exc:
+            self._log(f"Không lưu được cấu hình sau khi đồng bộ: {exc}")
 
     def _sync_render_status(self, status):
         if status.get("pairing_required"):
@@ -966,6 +989,11 @@ class CyanDealApp:
         def worker():
             try:
                 status = self.sync_service.redeem_pairing_code(code)
+                try:
+                    shared_config = self.sync_service.initialize_shared_config(dict(self.cfg))
+                    self._post(self._sync_apply_shared_config, shared_config)
+                except Exception as sync_error:
+                    self._post(self._log, f"Chưa đồng bộ được cấu hình dùng chung: {sync_error}")
                 self._post(self._sync_render_status, status)
             except Exception as exc:
                 self._post(self._sync_show_error, str(exc))
