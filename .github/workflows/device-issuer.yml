@@ -1,0 +1,32 @@
+name: Device Issuer Checks
+
+on:
+  pull_request:
+    branches: [security/firebase-device-claims]
+    paths:
+      - 'services/device-issuer/**'
+      - '.github/workflows/device-issuer.yml'
+  push:
+    branches: [feature/trusted-device-issuer]
+    paths:
+      - 'services/device-issuer/**'
+      - '.github/workflows/device-issuer.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  issuer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/device-issuer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check worker JavaScript syntax
+        run: npm run check
