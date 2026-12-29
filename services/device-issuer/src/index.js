@@ -80,6 +80,11 @@ function validDevice(id,label) {
 async function findDevice(env,uid,id) {
   return env.DB.prepare("SELECT uid,device_id,label,role,created_at,last_seen_at,revoked_at,device_secret_hash FROM devices WHERE uid=? AND device_id=?").bind(uid,id).first();
 }
+function publicDevice(d) {
+  if(!d) return null;
+  const {device_secret_hash, ...safe} = d;
+  return safe;
+}
 async function active(env,uid,id) {
   const d=await findDevice(env,uid,id);
   if(!d||d.revoked_at!==null) throw new Error("Device is not enrolled or has been revoked.");
@@ -126,7 +131,7 @@ async function session(env,owner,id,label,deviceSecret) {
   await env.DB.prepare("UPDATE devices SET label=?,last_seen_at=? WHERE uid=? AND device_id=? AND revoked_at IS NULL")
     .bind(label.trim(),now,owner.uid,id).run();
   d=await findDevice(env,owner.uid,id); await mirror(env,owner.uid,d);
-  return {...await issue(env,owner.uid,id),device:d};
+  return {...await issue(env,owner.uid,id),device:publicDevice(d)};
 }
 async function digest(uid,code,env) {
   const bytes=new TextEncoder().encode(env.PAIRING_PEPPER+":"+uid+":"+code);
@@ -171,7 +176,7 @@ async function redeem(env,owner,id,label,c,deviceSecret) {
   await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,device_secret_hash,revoked_at) VALUES(?,?,?,?,?,?,?,NULL)")
     .bind(owner.uid,id,label.trim(),role,now,now,secretHash).run();
   const d=await findDevice(env,owner.uid,id); await mirror(env,owner.uid,d);
-  return {...await issue(env,owner.uid,id),device:d};
+  return {...await issue(env,owner.uid,id),device:publicDevice(d)};
 }
 async function revoke(env,owner,requester,target,deviceSecret) {
   await requireDeviceProof(env,owner.uid,requester,deviceSecret);
