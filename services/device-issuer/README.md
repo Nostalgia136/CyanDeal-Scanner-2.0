@@ -27,7 +27,7 @@ All POST requests use JSON.
 | `POST /v1/devices` | `id_token, device_id, device_secret` | List devices for the owner |
 | `POST /v1/devices/revoke` | `id_token, device_id, target_device_id, device_secret` | Revoke a different device and mirror the revocation to RTDB |
 
-Device IDs must be 32-character hexadecimal IDs, matching the current desktop UUID-hex format. Each installation also generates a 256-bit random proof secret stored under Windows DPAPI; only a peppered SHA-256 hash is stored in D1. Pairing codes have 80 bits of randomness, are stored only as a peppered SHA-256 digest, expire after five minutes, and are single-use. Pairing attempts are limited per owner account.
+Device IDs must be 32-character hexadecimal IDs, matching the current desktop UUID-hex format. Each installation also generates a 256-bit random proof secret stored under Windows DPAPI; only a peppered SHA-256 hash is stored in D1. Pairing codes have 80 bits of randomness, are stored only as a peppered SHA-256 digest, expire after five minutes, and are single-use. Pairing attempts are limited per owner account. Three partial unique indexes reserve exactly one active preferred, standby, and temporary slot per owner. The Worker selects the first missing role; concurrent requests that race for the same slot fail closed at the D1 constraint instead of enrolling a fourth device or creating duplicate roles.
 
 ## Deployment prerequisites (owner action required)
 
