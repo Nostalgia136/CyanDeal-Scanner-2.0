@@ -35,10 +35,29 @@ class DeviceIssuerSchemaTests(unittest.TestCase):
         ).fetchone()[0]
         self.assertEqual(count, 3)
 
-    def test_duplicate_active_role_is_rejected(self):
-        self.add_device("device-1", "preferred")
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.add_device("device-2", "preferred")
+    def test_duplicate_active_role_is_rejected_for_each_slot(self):
+        for role in ("preferred", "standby", "temporary"):
+            with self.subTest(role=role):
+                db = sqlite3.connect(":memory:")
+                try:
+                    db.executescript(SCHEMA.read_text(encoding="utf-8"))
+                    db.execute(
+                        """INSERT INTO devices
+                           (uid, device_id, label, role, created_at, last_seen_at,
+                            revoked_at, device_secret_hash)
+                           VALUES (?, ?, ?, ?, 1, 1, NULL, ?)""",
+                        ("owner-1", "device-1", "device-1", role, "a" * 64),
+                    )
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        db.execute(
+                            """INSERT INTO devices
+                               (uid, device_id, label, role, created_at, last_seen_at,
+                                revoked_at, device_secret_hash)
+                               VALUES (?, ?, ?, ?, 1, 1, NULL, ?)""",
+                            ("owner-1", "device-2", "device-2", role, "b" * 64),
+                        )
+                finally:
+                    db.close()
 
     def test_revoked_role_can_be_reused(self):
         self.add_device("old-device", "standby", revoked_at=10)
