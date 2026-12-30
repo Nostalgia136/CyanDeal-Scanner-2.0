@@ -73,10 +73,6 @@ class DeviceIssuerSchemaTests(unittest.TestCase):
             legacy.executescript(MIGRATION.read_text(encoding="utf-8"))
             columns = {row[1] for row in legacy.execute("PRAGMA table_info(devices)")}
             self.assertIn("device_secret_hash", columns)
-            legacy.execute(
-                "INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                ("owner-1", "second-device", "second-device", "preferred", 2, 2, None, "b" * 64),
-            ) if False else None
             with self.assertRaises(sqlite3.IntegrityError):
                 legacy.execute(
                     "INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
