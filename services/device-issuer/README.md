@@ -31,7 +31,7 @@ Device IDs must be 32-character hexadecimal IDs, matching the current desktop UU
 
 ## Deployment prerequisites (owner action required)
 
-1. Create a Cloudflare D1 database and apply `schema.sql`.
+1. Create a Cloudflare D1 database and apply `schema.sql`. If upgrading a database created from the earlier schema, also apply `migrations/0002_add_device_secret_hash.sql` before deploying the Worker.
 2. Configure the Worker D1 binding in `wrangler.toml` with the actual database ID.
 3. Set non-secret Firebase project values in Worker configuration: project ID, Realtime Database HTTPS URL, Firebase Web API key, and the exact allowed browser origin. Native Windows HTTP requests have no Origin header and are allowed; browser requests must match the configured origin.
 4. Create a dedicated Google service account for this issuer. Grant only the permissions needed to mint Firebase custom tokens and write the Firebase Realtime Database device registry. Confirm the service account belongs to the same Firebase project.
