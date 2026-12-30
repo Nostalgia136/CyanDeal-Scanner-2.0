@@ -83,3 +83,4 @@
 - CI run #741 passed all 16 workflow steps, including local D1 schema application, issuer proof-helper tests, Firebase Rules Emulator, Python unit tests, compilation, Windows EXE build and artifact upload.
 - Added `tests/test_device_issuer_schema.py` to exercise the D1 schema with Python SQLite: all three active roles coexist, duplicate active roles are rejected, revoked role slots can be reused, proof hashes are required, and the existing-database migration installs the hash column and uniqueness guards.
 - The new tests have been committed but still require a fresh CI run; do not treat the added regression coverage as passed until that run completes.
+- Expanded the role uniqueness regression test to check all three partial unique indexes (`preferred`, `standby`, and `temporary`), not only the preferred slot. The expanded test also awaits the next CI result.
