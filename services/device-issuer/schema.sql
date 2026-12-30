@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS devices (
  uid TEXT NOT NULL, device_id TEXT NOT NULL, label TEXT NOT NULL,
  role TEXT NOT NULL CHECK (role IN ('preferred','standby','temporary')),
  created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, revoked_at INTEGER,
+ device_secret_hash TEXT NOT NULL,
  PRIMARY KEY (uid, device_id)
 );
 CREATE INDEX IF NOT EXISTS idx_devices_owner_active ON devices(uid, revoked_at);
