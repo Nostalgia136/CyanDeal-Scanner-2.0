@@ -22,6 +22,12 @@ on:
       - 'requirements.txt'
       - 'build_windows.bat'
       - '.github/workflows/build-windows-exe.yml'
+      - 'services/device-issuer/**'
+      - 'firebase.database.rules.json'
+      - 'firebase.json'
+      - 'tests/device_issuer_security.test.mjs'
+      - 'tests/firebase_rules_emulator.test.cjs'
+      - 'tests/test_firebase_rules.py'
 
 permissions:
   contents: read
