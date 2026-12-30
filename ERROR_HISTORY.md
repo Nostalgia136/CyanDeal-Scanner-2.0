@@ -77,3 +77,9 @@
 - Root cause: the test built its sample date as `now + 2 days` and then formatted it as `DD/MM HH:MM`, while the production parser intentionally defaults a missing year to the current year. On a December 30 runner, that generated a January 1 date interpreted as January 1 of the current year (already in the past).
 - Corrected the test fixture to use `now + 2 hours`, preserving the intended restart/persistence test without changing the agreed user-facing year-default behavior.
 - Re-run required; no green CI claim until the new run completes.
+
+## 2026-12-30 — D1 schema regression coverage added
+
+- CI run #741 passed all 16 workflow steps, including local D1 schema application, issuer proof-helper tests, Firebase Rules Emulator, Python unit tests, compilation, Windows EXE build and artifact upload.
+- Added `tests/test_device_issuer_schema.py` to exercise the D1 schema with Python SQLite: all three active roles coexist, duplicate active roles are rejected, revoked role slots can be reused, proof hashes are required, and the existing-database migration installs the hash column and uniqueness guards.
+- The new tests have been committed but still require a fresh CI run; do not treat the added regression coverage as passed until that run completes.
