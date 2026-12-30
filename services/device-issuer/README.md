@@ -31,7 +31,7 @@ Device IDs must be 32-character hexadecimal IDs, matching the current desktop UU
 
 ## Deployment prerequisites (owner action required)
 
-1. Create a Cloudflare D1 database and apply `schema.sql`. If upgrading a database created from the earlier schema, also apply `migrations/0002_add_device_secret_hash.sql` before deploying the Worker.
+1. Create a **fresh** Cloudflare D1 database and apply `schema.sql`. Do not use migration `0002_add_device_secret_hash.sql` as a production upgrade for a populated database: its legacy rows receive an empty proof hash and cannot authenticate under the new device-proof requirement. A safe legacy-device re-enrollment/reset workflow is not implemented yet. If a populated earlier database ever exists, stop and design/test an explicit account recovery and device re-enrollment plan before changing it.
 2. Configure the Worker D1 binding in `wrangler.toml` with the actual database ID.
 3. Set non-secret Firebase project values in Worker configuration: project ID, Realtime Database HTTPS URL, Firebase Web API key, and the exact allowed browser origin. Native Windows HTTP requests have no Origin header and are allowed; browser requests must match the configured origin.
 4. Create a dedicated Google service account for this issuer. Grant only the permissions needed to mint Firebase custom tokens and write the Firebase Realtime Database device registry. Confirm the service account belongs to the same Firebase project.
@@ -57,7 +57,8 @@ The local worker still needs test Firebase configuration and a test service-acco
 
 - This initial implementation is a prototype. Add automated tests for token verification, first-device races, pairing replay/expiry/rate limits, revocation retries, custom-token claim contents, and RTDB Admin writes before deployment.
 - D1 and RTDB updates are not one distributed transaction. The implementation retries a repeated revoke so a failed RTDB mirror can be repaired; add a reconciliation job/health alert before production.
-- Add explicit account/device quotas, abuse monitoring, and request-size limits.
+- Add explicit account/device quotas and abuse monitoring. Request bodies are currently capped at 16 KiB; retain regression coverage for this limit.
 - Verify the exact Cloudflare Free quotas and Firebase service-account IAM permissions at deployment time.
 - Realtime Database Rules Emulator tests must run against the same rules file intended for production.
-- Do not expose this issuer URL in the EXE until the desktop integration uses it and all tests pass.
+- Do not expose this issuer URL in a user release until the desktop integration uses it and all tests pass.
+- **Legacy migration warning (2026-12-30):** migration `0002_add_device_secret_hash.sql` is schema-only. Existing rows receive `device_secret_hash=''`; the Worker will reject those installations because their locally-held proof secret was never enrolled. The migration test verifies schema/index creation, not continuity of authentication for legacy devices. There is no deployed production D1 database. Use the current fresh `schema.sql` for first deployment; do not apply migration `0002` to a populated database without a separately implemented and tested recovery/re-enrollment path.
