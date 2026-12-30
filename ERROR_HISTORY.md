@@ -84,3 +84,12 @@
 - Added `tests/test_device_issuer_schema.py` to exercise the D1 schema with Python SQLite: all three active roles coexist, duplicate active roles are rejected, revoked role slots can be reused, proof hashes are required, and the existing-database migration installs the hash column and uniqueness guards.
 - The new tests have been committed but still require a fresh CI run; do not treat the added regression coverage as passed until that run completes.
 - Expanded the role uniqueness regression test to check all three partial unique indexes (`preferred`, `standby`, and `temporary`), not only the preferred slot. The expanded test also awaits the next CI result.
+
+## 2026-12-30 — Legacy device migration fail-closed warning and latest CI
+
+- **Risk clarified:** migration `0002_add_device_secret_hash.sql` adds the proof-hash column with an empty default for legacy rows. Since the old installation never enrolled a matching random proof secret, those rows cannot authenticate under the new Worker proof check. Schema migration success must not be represented as legacy-device continuity.
+- **Correction:** issuer README now explicitly directs first deployment to a fresh D1 database using the current `schema.sql`. A populated legacy database must not be migrated until a secure, explicit recovery/re-enrollment workflow is designed and tested.
+- **Regression coverage:** `tests/test_device_issuer_schema.py` now asserts that a legacy row receives an empty proof hash, documenting the fail-closed outcome. This test verifies the schema behavior, not a working recovery path.
+- **CI:** Runs #747/#748 and #749 passed earlier schema regression changes. Latest-head push run #752 and PR run #753 both passed all 16 workflow steps on commit `6cb7fedfaf47d06969426092f9a057f0391c6246`, including D1 schema application, Worker syntax, proof-helper tests, Firebase Rules Emulator, Python tests, compilation, Windows EXE packaging and artifact upload.
+- **Release status:** PR #29 remains Draft and unmerged. The 94-commit feature branch is ahead of `integration/cyandeal-sync-build609` with no base-only commits, and GitHub currently reports it mergeable. This is not release approval. Build #609 remains untouched.
+- **Next hardening gates:** add Worker endpoint-level tests for token verification and pairing/replay/expiry/rate-limit flows; test D1 race behavior and RTDB mirror recovery; then perform live Firebase custom-token/IAM validation and physical two-device tests. Cloudflare deployment and Firebase production-rule publication remain owner-approved steps.
