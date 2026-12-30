@@ -92,6 +92,14 @@ class DeviceIssuerSchemaTests(unittest.TestCase):
             legacy.executescript(MIGRATION.read_text(encoding="utf-8"))
             columns = {row[1] for row in legacy.execute("PRAGMA table_info(devices)")}
             self.assertIn("device_secret_hash", columns)
+            # Schema migration cannot invent a secret known to the legacy client.
+            # The empty value makes legacy rows fail closed until an explicit
+            # recovery/re-enrollment workflow is implemented.
+            legacy_hash = legacy.execute(
+                "SELECT device_secret_hash FROM devices WHERE uid=? AND device_id=?",
+                ("owner-1", "old-device"),
+            ).fetchone()[0]
+            self.assertEqual(legacy_hash, "")
             with self.assertRaises(sqlite3.IntegrityError):
                 legacy.execute(
                     "INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
