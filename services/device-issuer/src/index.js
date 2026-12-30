@@ -171,10 +171,12 @@ async function redeem(env,owner,id,label,c,deviceSecret) {
   const used=await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND code_hash=? AND consumed_at IS NULL AND expires_at>?")
     .bind(now,owner.uid,h,now).run();
   if(!used.meta?.changes) throw new Error("Pairing code is invalid, expired, or already used.");
-  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE uid=? AND revoked_at IS NULL").bind(owner.uid).first();
-  if(Number(count?.n||0)>=3) throw new Error("Account already has the maximum of three active devices.");
-  const activeCount=Number(count?.n||0);
-  const role=activeCount===0?"preferred":activeCount===1?"standby":"temporary";
+  const roles=await env.DB.prepare("SELECT role FROM devices WHERE uid=? AND revoked_at IS NULL").bind(owner.uid).all();
+  const activeRoles=new Set((roles.results||[]).map(row=>row.role));
+  const role=["preferred","standby","temporary"].find(candidate=>!activeRoles.has(candidate));
+  if(!role) throw new Error("Account already has the maximum of three active devices.");
+  // The partial unique indexes on (uid, active role) make concurrent pairings
+  // fail closed instead of allowing more than one device into the same slot.
   await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,device_secret_hash,revoked_at) VALUES(?,?,?,?,?,?,?,NULL)")
     .bind(owner.uid,id,label.trim(),role,now,now,secretHash).run();
   const d=await findDevice(env,owner.uid,id); await mirror(env,owner.uid,d);
