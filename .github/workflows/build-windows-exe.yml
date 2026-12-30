@@ -56,6 +56,10 @@ jobs:
         working-directory: services/device-issuer
         run: npm install --no-audit --no-fund
 
+      - name: Apply issuer D1 schema to local SQLite emulator
+        working-directory: services/device-issuer
+        run: npx wrangler d1 execute cyandeal-device-issuer --local --file=./schema.sql
+
       - name: Check trusted issuer JavaScript
         working-directory: services/device-issuer
         run: npm run check
