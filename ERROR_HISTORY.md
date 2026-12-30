@@ -70,3 +70,10 @@
 - **Deployment caution:** Before applying migration 0002 to a database containing data, run its documented duplicate-role query and resolve any duplicates before creating the unique indexes. The migration is for the earlier schema; do not apply it to a fresh database created from the updated schema.sql.
 - **Validation added:** CI now applies the fresh D1 schema to Wrangler's local SQLite/D1 emulator before the remaining issuer and Firebase tests. Push path filters now include issuer and Firebase rules/test files so changes to those files trigger the workflow.
 - **Still outstanding:** Live D1 concurrent-request behavior, Firebase custom-token/IAM verification, RTDB mirror failure recovery, and two-physical-device end-to-end tests. No Cloudflare deployment, Firebase production rules publication, PR merge, or Build #609 replacement has occurred.
+
+## 2026-12-30 — CI schedule restart test crossed calendar year
+
+- CI run #737 passed D1 schema application, Worker syntax/security-helper checks, and Firebase Rules Emulator tests, but the Python suite had one failure: `test_pending_taolich_survives_bot_restart_and_creates_schedule`.
+- Root cause: the test built its sample date as `now + 2 days` and then formatted it as `DD/MM HH:MM`, while the production parser intentionally defaults a missing year to the current year. On a December 30 runner, that generated a January 1 date interpreted as January 1 of the current year (already in the past).
+- Corrected the test fixture to use `now + 2 hours`, preserving the intended restart/persistence test without changing the agreed user-facing year-default behavior.
+- Re-run required; no green CI claim until the new run completes.
