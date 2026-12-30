@@ -19,3 +19,11 @@ CREATE TABLE IF NOT EXISTS pairing_attempts (
   window_started_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL
 );
+-- Enforce one active device per role. This also makes the first-device bootstrap
+-- race fail closed and prevents concurrent pairings from exceeding three devices.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_one_active_preferred
+ ON devices(uid) WHERE revoked_at IS NULL AND role='preferred';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_one_active_standby
+ ON devices(uid) WHERE revoked_at IS NULL AND role='standby';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_one_active_temporary
+ ON devices(uid) WHERE revoked_at IS NULL AND role='temporary';
