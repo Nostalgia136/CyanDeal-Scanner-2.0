@@ -4,6 +4,7 @@ import {
   deviceSecretHash,
   constantTimeEqual,
   publicDevice,
+  config,
 } from "../services/device-issuer/src/index.js";
 
 const env = { PAIRING_PEPPER: "a".repeat(64) };
@@ -46,4 +47,18 @@ test("public device response strips the stored proof hash", () => {
   assert.equal(result.device_id, "a".repeat(32));
   assert.equal(result.role, "preferred");
   assert.equal("device_secret_hash" in result, false);
+});
+
+test("issuer configuration requires an explicit HTTPS origin", () => {
+  const base = {
+    FIREBASE_PROJECT_ID: "demo-project",
+    FIREBASE_DATABASE_URL: "https://demo-project-default-rtdb.firebaseio.com",
+    FIREBASE_API_KEY: "demo-api-key",
+    SERVICE_ACCOUNT_JSON: "{}",
+    PAIRING_PEPPER: "p".repeat(64),
+  };
+  assert.throws(() => config({ ...base }), /ALLOWED_ORIGIN/);
+  assert.throws(() => config({ ...base, ALLOWED_ORIGIN: "http://localhost:3000" }), /HTTPS origin/);
+  assert.throws(() => config({ ...base, ALLOWED_ORIGIN: "https://example.com/app" }), /without a path/);
+  assert.doesNotThrow(() => config({ ...base, ALLOWED_ORIGIN: "https://example.com" }));
 });
