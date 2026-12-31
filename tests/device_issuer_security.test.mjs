@@ -5,6 +5,7 @@ import {
   constantTimeEqual,
   publicDevice,
   config,
+  default as issuer,
 } from "../services/device-issuer/src/index.js";
 
 const env = { PAIRING_PEPPER: "a".repeat(64) };
@@ -61,4 +62,32 @@ test("issuer configuration requires an explicit HTTPS origin", () => {
   assert.throws(() => config({ ...base, ALLOWED_ORIGIN: "http://localhost:3000" }), /HTTPS origin/);
   assert.throws(() => config({ ...base, ALLOWED_ORIGIN: "https://example.com/app" }), /without a path/);
   assert.doesNotThrow(() => config({ ...base, ALLOWED_ORIGIN: "https://example.com" }));
+});
+
+
+test("CORS preflight requires valid configuration and exact allowed origin", async () => {
+  const env = {
+    FIREBASE_PROJECT_ID: "demo-project",
+    FIREBASE_DATABASE_URL: "https://demo-project-default-rtdb.firebaseio.com",
+    FIREBASE_API_KEY: "demo-api-key",
+    SERVICE_ACCOUNT_JSON: "{}",
+    PAIRING_PEPPER: "p".repeat(64),
+    ALLOWED_ORIGIN: "https://desktop.example",
+  };
+  const missing = await issuer.fetch(new Request("https://issuer.example/", {
+    method: "OPTIONS", headers: { Origin: "https://attacker.example" },
+  }), { ...env, ALLOWED_ORIGIN: undefined });
+  assert.equal(missing.status, 400);
+
+  const blocked = await issuer.fetch(new Request("https://issuer.example/", {
+    method: "OPTIONS", headers: { Origin: "https://attacker.example" },
+  }), env);
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.headers.get("access-control-allow-origin"), "https://desktop.example");
+
+  const allowed = await issuer.fetch(new Request("https://issuer.example/", {
+    method: "OPTIONS", headers: { Origin: "https://desktop.example" },
+  }), env);
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://desktop.example");
 });
