@@ -248,18 +248,21 @@ async function route(req,env) {
 }
 export default {async fetch(req,env) {
   const origin=req.headers.get("Origin")||"";
-  if(origin&&env.ALLOWED_ORIGIN&&origin!==env.ALLOWED_ORIGIN) return json({error:"Origin not allowed."},403,env.ALLOWED_ORIGIN);
-  if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{
-    "access-control-allow-origin":env.ALLOWED_ORIGIN||origin,"access-control-allow-methods":"POST, GET, OPTIONS",
-    "access-control-allow-headers":"content-type","access-control-max-age":"86400"
-  }});
   try {
-    if(!["GET","POST"].includes(req.method)) return json({error:"Method not allowed."},405,env.ALLOWED_ORIGIN||origin);
-    const result=await route(req,env); return result instanceof Response?result:json(result,200,env.ALLOWED_ORIGIN||origin);
+    // Validate configuration before handling preflight too; otherwise an unset
+    // ALLOWED_ORIGIN would leave OPTIONS outside the origin allowlist.
+    config(env);
+    if(origin&&origin!==env.ALLOWED_ORIGIN) return json({error:"Origin not allowed."},403,env.ALLOWED_ORIGIN);
+    if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{
+      "access-control-allow-origin":env.ALLOWED_ORIGIN,"access-control-allow-methods":"POST, GET, OPTIONS",
+      "access-control-allow-headers":"content-type","access-control-max-age":"86400","vary":"Origin"
+    }});
+    if(!["GET","POST"].includes(req.method)) return json({error:"Method not allowed."},405,env.ALLOWED_ORIGIN);
+    const result=await route(req,env); return result instanceof Response?result:json(result,200,env.ALLOWED_ORIGIN);
   } catch(e) {
     const msg=String(e?.message||"Request failed.");
-    const status=/invalid|revoked|already|expired|not enrolled|trusted device|pair this device/i.test(msg)?403:400;
-    return json({error:msg},status,env.ALLOWED_ORIGIN||origin);
+    const status=/invalid|revoked|already|expired|not enrolled|trusted device|pair this device|origin not allowed/i.test(msg)?403:400;
+    return json({error:msg},status,env.ALLOWED_ORIGIN||"");
   }
 }};
 
