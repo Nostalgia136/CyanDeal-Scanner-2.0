@@ -93,3 +93,11 @@
 - **CI:** Runs #747/#748 and #749 passed earlier schema regression changes. Latest-head push run #752 and PR run #753 both passed all 16 workflow steps on commit `6cb7fedfaf47d06969426092f9a057f0391c6246`, including D1 schema application, Worker syntax, proof-helper tests, Firebase Rules Emulator, Python tests, compilation, Windows EXE packaging and artifact upload.
 - **Release status:** PR #29 remains Draft and unmerged. The 94-commit feature branch is ahead of `integration/cyandeal-sync-build609` with no base-only commits, and GitHub currently reports it mergeable. This is not release approval. Build #609 remains untouched.
 - **Next hardening gates:** add Worker endpoint-level tests for token verification and pairing/replay/expiry/rate-limit flows; test D1 race behavior and RTDB mirror recovery; then perform live Firebase custom-token/IAM validation and physical two-device tests. Cloudflare deployment and Firebase production-rule publication remain owner-approved steps.
+
+
+## 2026-12-31 — Issuer CORS origin must be explicitly configured
+
+- **Issue found during security review:** the Worker checked request origins only when ALLOWED_ORIGIN was present. If deployment omitted that variable, browser requests were not restricted to an approved origin and the response could reflect the request origin.
+- **Correction:** ALLOWED_ORIGIN is now a required Worker setting and must be one exact HTTPS origin with no path, query or fragment. Native Windows requests without an Origin header remain supported; browser requests are checked against the configured exact origin.
+- **Regression coverage:** added tests for missing origin, insecure HTTP, path-bearing URLs and a valid HTTPS origin. The tests are committed; the next CI run must pass before this change is considered verified.
+- **Release status:** no deployment or production configuration was changed. PR #29 remains Draft; Build #609 remains untouched.
