@@ -12,10 +12,15 @@ function json(data, status = 200, origin = "") {
   }});
 }
 function config(env) {
-  for (const k of ["FIREBASE_PROJECT_ID","FIREBASE_DATABASE_URL","FIREBASE_API_KEY","SERVICE_ACCOUNT_JSON","PAIRING_PEPPER"]) {
+  for (const k of ["FIREBASE_PROJECT_ID","FIREBASE_DATABASE_URL","FIREBASE_API_KEY","SERVICE_ACCOUNT_JSON","PAIRING_PEPPER","ALLOWED_ORIGIN"]) {
     if (!env[k]) throw new Error("Missing server configuration: " + k);
   }
   if (new URL(env.FIREBASE_DATABASE_URL).protocol !== "https:") throw new Error("Database URL must use HTTPS.");
+  let allowedOrigin;
+  try { allowedOrigin = new URL(env.ALLOWED_ORIGIN); } catch { throw new Error("ALLOWED_ORIGIN must be a valid HTTPS origin."); }
+  if (allowedOrigin.protocol !== "https:" || allowedOrigin.origin !== env.ALLOWED_ORIGIN || allowedOrigin.pathname !== "/" || allowedOrigin.search || allowedOrigin.hash) {
+    throw new Error("ALLOWED_ORIGIN must be an HTTPS origin without a path, query or fragment.");
+  }
   if (String(env.PAIRING_PEPPER).length < 32) throw new Error("PAIRING_PEPPER must contain at least 32 characters.");
 }
 function account(env) {
@@ -258,4 +263,4 @@ export default {async fetch(req,env) {
   }
 }};
 
-export { deviceSecretHash, constantTimeEqual, publicDevice };
+export { config, deviceSecretHash, constantTimeEqual, publicDevice };
