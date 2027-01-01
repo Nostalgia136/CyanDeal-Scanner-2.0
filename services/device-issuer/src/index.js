@@ -173,17 +173,21 @@ async function redeem(env,owner,id,label,c,deviceSecret) {
     .bind(owner.uid,h,now).first();
   if(!codeRow) throw new Error("Pairing code is invalid, expired, or already used.");
   await active(env,owner.uid,codeRow.created_by_device);
-  const used=await env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND code_hash=? AND consumed_at IS NULL AND expires_at>?")
-    .bind(now,owner.uid,h,now).run();
-  if(!used.meta?.changes) throw new Error("Pairing code is invalid, expired, or already used.");
   const roles=await env.DB.prepare("SELECT role FROM devices WHERE uid=? AND revoked_at IS NULL").bind(owner.uid).all();
   const activeRoles=new Set((roles.results||[]).map(row=>row.role));
   const role=["preferred","standby","temporary"].find(candidate=>!activeRoles.has(candidate));
   if(!role) throw new Error("Account already has the maximum of three active devices.");
-  // The partial unique indexes on (uid, active role) make concurrent pairings
-  // fail closed instead of allowing more than one device into the same slot.
-  await env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,device_secret_hash,revoked_at) VALUES(?,?,?,?,?,?,?,NULL)")
-    .bind(owner.uid,id,label.trim(),role,now,now,secretHash).run();
+  // Claim the code and insert the device in one D1 batch. The INSERT only
+  // succeeds while the code is still valid and unused; the UPDATE only marks
+  // it consumed after this device row exists. D1 batch is transactional, so a
+  // unique-role collision rolls back the claim instead of burning the code.
+  const results=await env.DB.batch([
+    env.DB.prepare("INSERT INTO devices(uid,device_id,label,role,created_at,last_seen_at,device_secret_hash,revoked_at) SELECT ?,?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM pairing_codes WHERE uid=? AND code_hash=? AND consumed_at IS NULL AND expires_at>?)")
+      .bind(owner.uid,id,label.trim(),role,now,now,secretHash,owner.uid,h,now),
+    env.DB.prepare("UPDATE pairing_codes SET consumed_at=? WHERE uid=? AND code_hash=? AND consumed_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM devices WHERE uid=? AND device_id=? AND revoked_at IS NULL)")
+      .bind(now,owner.uid,h,now,owner.uid,id),
+  ]);
+  if(!results?.[0]?.meta?.changes) throw new Error("Pairing code is invalid, expired, or already used.");
   const d=await findDevice(env,owner.uid,id); await mirror(env,owner.uid,d);
   return {...await issue(env,owner.uid,id),device:publicDevice(d)};
 }
