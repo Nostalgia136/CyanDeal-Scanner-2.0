@@ -174,7 +174,7 @@ class DealScheduleStoreTests(unittest.TestCase):
         self.assertTrue(first_sent[-1][2], "Group prompt must use ForceReply so Telegram privacy mode forwards the user's reply.")
 
         restarted_bot, restarted_sent = make_bot()
-        due = (self.now + timedelta(days=2)).strftime("%d/%m %H:%M")
+        due = (self.now + timedelta(hours=2)).strftime("%d/%m %H:%M")
         restarted_bot._handle_command({
             "chat": {"id": 1001}, "from": {"id": 1001},
             "text": f"{due} Săn deal sau khi khởi động lại",

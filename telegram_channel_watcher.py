@@ -631,6 +631,30 @@ class TelegramChannelWatcher:
         )
         temp.replace(self.state_path)
 
+    def export_state(self) -> dict:
+        """Return a consistent snapshot for multi-device failover synchronization."""
+        with self._delivery_lock:
+            return self._load_state()
+
+    def synchronize_state(self, synchronizer) -> dict:
+        """Merge the cloud checkpoint without discarding device-local watcher metadata."""
+        with self._poll_lock, self._delivery_lock:
+            local_state = self._load_state()
+            merged = synchronizer.initialize(local_state, allow_initialize=True)
+            if not isinstance(merged, dict):
+                raise RuntimeError("Checkpoint đồng bộ trả về dữ liệu không hợp lệ.")
+            combined = dict(local_state)
+            for key in (
+                "channels", "sent_deal_signatures", "sent_fingerprints",
+                "error_price_reminder", "expanded_notifications", "recent_alerts",
+                "last_diagnostics", "telegram_admin_offset",
+                "literal_error_gate_started_at",
+            ):
+                if key in merged:
+                    combined[key] = merged[key]
+            self._write_state(combined)
+            return combined
+
     def _save_channel_state(self, channel_username: str, updates: dict):
         state = self._load_state()
         channels = state.setdefault("channels", {})

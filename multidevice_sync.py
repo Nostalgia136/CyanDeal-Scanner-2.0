@@ -10,6 +10,7 @@ import hashlib
 import http.server
 import json
 import secrets
+import re
 import threading
 import time
 import urllib.error
@@ -23,6 +24,7 @@ from typing import Any, Callable
 
 from secret_store import load_secret, save_secret
 from shared_secret import validate_shared_bot_token_payload
+from trusted_issuer_client import DeviceIssuerError, TrustedDeviceIssuerClient
 
 
 class SyncError(RuntimeError):
@@ -47,6 +49,7 @@ class SyncSettings:
     database_url: str
     google_client_id: str
     google_client_secret: str = ""
+    issuer_url: str = ""
 
     def validate(self) -> None:
         missing = [
@@ -61,6 +64,11 @@ class SyncSettings:
         parsed = urllib.parse.urlparse(self.database_url)
         if parsed.scheme != "https" or not parsed.netloc:
             raise SyncNotConfigured("Database URL phải là địa chỉ HTTPS hợp lệ.")
+        issuer_url = str(self.issuer_url or "").strip()
+        if issuer_url:
+            issuer = urllib.parse.urlparse(issuer_url)
+            if issuer.scheme != "https" or not issuer.netloc:
+                raise SyncNotConfigured("Dịch vụ cấp quyền thiết bị phải dùng HTTPS.")
 
 
 @dataclass
@@ -91,7 +99,7 @@ def load_public_sync_settings(path: str | Path) -> dict[str, str]:
     """Load non-secret Firebase project identifiers from a local JSON file."""
     target = Path(path)
     if not target.exists():
-        return {"firebase_api_key": "", "database_url": "", "google_client_id": ""}
+        return {"firebase_api_key": "", "database_url": "", "google_client_id": "", "issuer_url": ""}
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -102,6 +110,7 @@ def load_public_sync_settings(path: str | Path) -> dict[str, str]:
         "firebase_api_key": str(data.get("firebase_api_key") or ""),
         "database_url": str(data.get("database_url") or ""),
         "google_client_id": str(data.get("google_client_id") or ""),
+        "issuer_url": str(data.get("issuer_url") or ""),
     }
 
 
@@ -113,6 +122,7 @@ def save_public_sync_settings(path: str | Path, settings: SyncSettings) -> None:
         "firebase_api_key": settings.firebase_api_key.strip(),
         "database_url": settings.database_url.strip(),
         "google_client_id": settings.google_client_id.strip(),
+        "issuer_url": settings.issuer_url.strip(),
     }
     temporary = target.with_suffix(target.suffix + ".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -158,6 +168,17 @@ def clear_session(path: str | Path) -> None:
         target.unlink()
     except FileNotFoundError:
         return
+
+
+def load_or_create_device_secret(path: str | Path) -> str:
+    """Load a machine-bound DPAPI secret or create a fresh 256-bit installation proof."""
+    target = Path(path)
+    existing = load_secret(target)
+    if existing and re.fullmatch(r"[A-Za-z0-9_-]{40,64}", existing):
+        return existing
+    secret = secrets.token_urlsafe(32)
+    save_secret(secret, target)
+    return secret
 
 
 def new_device_id(path: str | Path) -> str:
@@ -247,6 +268,7 @@ class GoogleFirebaseAuth:
         *,
         opener: Callable = urllib.request.urlopen,
         browser_open: Callable[[str], Any] = webbrowser.open,
+        device_secret_path: str | Path | None = None,
     ):
         settings.validate()
         self.settings = settings
@@ -910,7 +932,7 @@ class FirebaseRealtimeClient:
 CHECKPOINT_KEYS = (
     "channels", "sent_deal_signatures", "sent_fingerprints",
     "error_price_reminder", "expanded_notifications", "recent_alerts",
-    "last_diagnostics",
+    "last_diagnostics", "telegram_admin_offset", "literal_error_gate_started_at",
 )
 
 
@@ -969,7 +991,8 @@ def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
     if isinstance(expanded, dict):
         valid_expanded = {
             str(key): {"timestamp": float(value.get("timestamp", 0) or 0),
-                       "text": str(value.get("text") or "")[:3900]}
+                       "text": str(value.get("text") or "")[:3900],
+                "purchase_links": [str(url) for url in (value.get("purchase_links") if isinstance(value.get("purchase_links"), list) else []) if isinstance(url, str) and url.startswith(("https://", "http://"))][:20]}
             for key, value in expanded.items()
             if isinstance(value, dict)
             and isinstance(value.get("timestamp"), (int, float))
@@ -983,6 +1006,10 @@ def export_checkpoint_state(state: dict[str, Any]) -> dict[str, Any]:
         result["recent_alerts"] = [
             item for item in alerts[-100:] if isinstance(item, dict)
         ]
+
+    gate_started = source.get("literal_error_gate_started_at")
+    if isinstance(gate_started, (int, float)):
+        result["literal_error_gate_started_at"] = float(gate_started)
 
     diagnostics = source.get("last_diagnostics")
     if isinstance(diagnostics, dict):
@@ -1080,6 +1107,13 @@ def merge_checkpoint_states(
             alert_map.values(),
             key=lambda item: float(item.get("timestamp", 0) or 0),
         )[-100:]
+
+    gate_started = max(
+        float(local.get("literal_error_gate_started_at", 0) or 0),
+        float(remote.get("literal_error_gate_started_at", 0) or 0),
+    )
+    if gate_started:
+        merged["literal_error_gate_started_at"] = gate_started
 
     admin_offset = max(
         int(local.get("telegram_admin_offset", 0) or 0),
@@ -1222,6 +1256,7 @@ class MultiDeviceCoordinator:
         self._no_lease_seen_at: float | None = None
         self._scanner_started = False
         self._closing = False
+        self._last_desired_state: str | None = None
         self._lock = threading.RLock()
         self.lease.on_lost = self._on_lease_lost
 
@@ -1258,10 +1293,15 @@ class MultiDeviceCoordinator:
             if self._closing:
                 return False
             control = self.client.read_control(self.uid)
-            if control.get("desired_state") != "running":
+            desired_state = str(control.get("desired_state") or "stopped")
+            state_changed = desired_state != self._last_desired_state
+            self._last_desired_state = desired_state
+            if desired_state != "running":
                 if self.lease.held or self._scanner_started:
                     self._stop_and_release()
                 self._no_lease_seen_at = None
+                if state_changed and self.on_status:
+                    self.on_status("CyanDeal Cloud đã dừng quét trên toàn bộ thiết bị.")
                 return False
 
             handoff = self.client.read_handoff_request(self.uid)
@@ -1351,7 +1391,7 @@ class MultiDeviceCoordinator:
                 self.on_status(f"Không đồng bộ được trạng thái quét: {exc}")
 
     def run_monitor(self, stop_event: threading.Event) -> None:
-        """Listen to runtime changes and renew the exclusive lease in parallel."""
+        """Listen to runtime changes, reconcile priority delays, and renew the lease."""
         heartbeat_stop = threading.Event()
         heartbeat = threading.Thread(
             target=self.lease.run_heartbeat,
@@ -1359,7 +1399,24 @@ class MultiDeviceCoordinator:
             name="CyanDealScannerLeaseHeartbeat",
             daemon=True,
         )
+
+        def periodic_reconcile():
+            # SSE delivers changes, while this bounded poll completes role delays
+            # and retries after transient reconnects even if no new event arrives.
+            while not stop_event.wait(1.0):
+                try:
+                    self.reconcile()
+                except Exception as exc:
+                    if self.on_status:
+                        self.on_status(f"Không đồng bộ được trạng thái quét: {exc}")
+
+        reconciler = threading.Thread(
+            target=periodic_reconcile,
+            name="CyanDealRuntimeReconciler",
+            daemon=True,
+        )
         heartbeat.start()
+        reconciler.start()
         try:
             self.client.listen(
                 f"users/{self.uid}/runtime",
@@ -1369,6 +1426,7 @@ class MultiDeviceCoordinator:
             )
         finally:
             heartbeat_stop.set()
+            reconciler.join(timeout=3)
             if not stop_event.is_set() and self.lease.held:
                 self._on_lease_lost()
                 if not self._scanner_started:
@@ -1404,12 +1462,16 @@ class MultiDeviceAccountService:
         )
         self.sessions = FirebaseSessionManager(self.auth, session_path)
         self.device_id = new_device_id(device_id_path)
+        secret_path = device_secret_path or Path(session_path).with_name("sync_device_secret.dpapi")
+        self.device_secret = load_or_create_device_secret(secret_path)
         self.device_label = str(device_label or "CyanDeal device")[:80]
         self.opener = opener
         self.client: FirebaseRealtimeClient | None = None
         self.role: str | None = None
         self.devices: dict[str, Any] = {}
         self.coordinator: MultiDeviceCoordinator | None = None
+        self.issuer: TrustedDeviceIssuerClient | None = None
+        self.pairing_required = False
 
     @property
     def session(self) -> FirebaseSession | None:
@@ -1423,31 +1485,79 @@ class MultiDeviceAccountService:
         ) >= 2
 
     def _connect(self) -> dict[str, Any]:
-        session = self.sessions.session
-        if session is None:
+        owner_session = self.sessions.session
+        if owner_session is None:
             raise AuthenticationError("Chưa đăng nhập Google vào CyanDeal.")
-        token = self.sessions.get_id_token()
+        if not self.settings.issuer_url.strip():
+            raise SyncNotConfigured(
+                "Chưa cấu hình dịch vụ cấp quyền thiết bị. Đồng bộ an toàn chưa thể bật."
+            )
+        self.issuer = TrustedDeviceIssuerClient(
+            self.settings.issuer_url, opener=self.opener
+        )
+        owner_token = self.sessions.get_id_token()
+        try:
+            issued = self.issuer.create_session(
+                owner_token, self.device_id, self.device_label, self.device_secret
+            )
+        except DeviceIssuerError as exc:
+            message = str(exc).lower()
+            if "pair this device" in message or "trusted device" in message:
+                self.client = None
+                self.role = None
+                self.devices = {}
+                self.pairing_required = True
+                return self.account_status()
+            raise
+
+        claimed_session = FirebaseSession(
+            uid=issued["uid"],
+            email=owner_session.email,
+            display_name=owner_session.display_name,
+            id_token=issued["id_token"],
+            refresh_token=issued["refresh_token"],
+            expires_at=time.time() + issued["expires_in"],
+        )
+        self.sessions.set_session(claimed_session)
         self.client = FirebaseRealtimeClient(
             self.settings.database_url,
-            token,
+            claimed_session.id_token,
             opener=self.opener,
             token_provider=self.sessions.get_id_token,
         )
-        self.role = self.client.register_device(
-            session.uid, self.device_id, self.device_label
-        )
-        self.devices = self.client.list_devices(session.uid)
-        self.client.set_presence(
-            session.uid,
-            self.device_id,
-            {
-                "online": True,
-                "app_version": "CyanDeal 2.x",
-                "last_seen_at": time.time(),
-                "role": self.role,
-            },
-        )
+        self.role = str((issued.get("device") or {}).get("role") or "temporary")
+        self.devices = self.client.list_devices(claimed_session.uid)
+        self.pairing_required = False
         return self.account_status()
+
+    def create_pairing_code(self) -> dict[str, Any]:
+        if self.issuer is None or self.sessions.session is None or self.pairing_required:
+            raise AuthenticationError("Thiết bị này chưa được ghép nối hoặc chưa kết nối dịch vụ.")
+        return self.issuer.create_pairing_code(
+            self.sessions.get_id_token(), self.device_id, self.device_secret
+        )
+
+    def redeem_pairing_code(self, pairing_code: str) -> dict[str, Any]:
+        owner_session = self.sessions.session
+        if self.issuer is None or owner_session is None or not self.pairing_required:
+            raise AuthenticationError("Thiết bị hiện tại không ở trạng thái chờ ghép nối.")
+        issued = self.issuer.redeem_pairing_code(
+            self.sessions.get_id_token(),
+            self.device_id,
+            self.device_label,
+            str(pairing_code or "").strip().upper(),
+            self.device_secret,
+        )
+        claimed_session = FirebaseSession(
+            uid=issued["uid"],
+            email=owner_session.email,
+            display_name=owner_session.display_name,
+            id_token=issued["id_token"],
+            refresh_token=issued["refresh_token"],
+            expires_at=time.time() + issued["expires_in"],
+        )
+        self.sessions.set_session(claimed_session)
+        return self._connect()
 
     def sign_in(self) -> dict[str, Any]:
         session = self.auth.sign_in()
@@ -1480,12 +1590,11 @@ class MultiDeviceAccountService:
                 if isinstance(item, dict) and not item.get("revoked", False)
             ),
             "sync_enabled": self.sync_enabled,
+            "pairing_required": self.pairing_required,
             "devices": self.devices,
         }
 
     def initialize_shared_config(self, local_config: dict[str, Any]) -> dict[str, Any]:
-        if not self.sync_enabled:
-            return dict(local_config)
         if self.client is None or self.sessions.session is None or not self.role:
             raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
         synchronizer = CloudConfigSynchronizer(
@@ -1526,8 +1635,6 @@ class MultiDeviceAccountService:
         ).pull()
 
     def publish_shared_config(self, local_config: dict[str, Any]) -> dict[str, Any] | None:
-        if not self.sync_enabled:
-            return None
         if self.client is None or self.sessions.session is None:
             raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
         return CloudConfigSynchronizer(
@@ -1561,7 +1668,11 @@ class MultiDeviceAccountService:
     def revoke_device(self, device_id: str) -> bool:
         if self.client is None or self.sessions.session is None:
             raise AuthenticationError("Chưa kết nối tài khoản CyanDeal.")
-        result = self.client.revoke_device(self.sessions.session.uid, device_id)
+        if self.issuer is None:
+            raise SyncNotConfigured("Chưa cấu hình dịch vụ cấp quyền thiết bị.")
+        result = self.issuer.revoke_device(
+            self.sessions.get_id_token(), self.device_id, device_id, self.device_secret
+        )
         self.devices = self.client.list_devices(self.sessions.session.uid)
         return result
 
@@ -1569,23 +1680,15 @@ class MultiDeviceAccountService:
         if self.coordinator:
             self.coordinator.release_for_exit()
             self.coordinator = None
-        if self.client and self.sessions.session:
-            try:
-                self.client.set_presence(
-                    self.sessions.session.uid,
-                    self.device_id,
-                    {"online": False, "last_seen_at": time.time(), "role": self.role or "temporary"},
-                )
-            except SyncError:
-                pass
+        # Signing out removes only this local session. Enrollment is retained so
+        # the same device can sign in again; revocation is an explicit owner action.
         if sign_out:
-            if self.client and self.sessions.session:
-                self.client.revoke_device(self.sessions.session.uid, self.device_id)
-                self.devices = self.client.list_devices(self.sessions.session.uid)
             self.sessions.sign_out()
             self.client = None
+            self.issuer = None
             self.role = None
             self.devices = {}
+            self.pairing_required = False
 
 
 class ScannerLeaseController:

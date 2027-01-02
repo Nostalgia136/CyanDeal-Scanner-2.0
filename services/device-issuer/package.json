@@ -1,0 +1,22 @@
+{
+  "name": "cyandeal-device-issuer",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "node --check src/index.js",
+    "test:rules": "firebase emulators:exec --config ../../firebase.json --only database --project demo-cyandeal \"node ../../tests/firebase_rules_emulator.test.cjs\"",
+    "test:issuer": "node --test ../../tests/device_issuer_security.test.mjs"
+  },
+  "dependencies": {
+    "jose": "^5.9.6"
+  },
+  "devDependencies": {
+    "wrangler": "^4.54.0",
+    "@firebase/rules-unit-testing": "4.0.1",
+    "firebase": "11.10.0",
+    "firebase-tools": "14.22.0"
+  }
+}

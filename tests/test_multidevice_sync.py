@@ -14,6 +14,7 @@ from multidevice_sync import (
     CloudConfigSynchronizer,
     FirebaseSession,
     FirebaseSessionManager,
+    load_or_create_device_secret,
     GoogleFirebaseAuth,
     SyncNotConfigured,
     SyncSettings,
@@ -53,6 +54,27 @@ class FakeResponse:
         return False
 
 
+class DeviceProofSecretTests(unittest.TestCase):
+    def test_creates_and_persists_random_installation_secret(self):
+        saved = []
+        with patch("multidevice_sync.load_secret", return_value=""), patch(
+            "multidevice_sync.save_secret", side_effect=lambda value, path: saved.append((value, path))
+        ):
+            secret = load_or_create_device_secret("fake-device-secret.dpapi")
+        self.assertGreaterEqual(len(secret), 40)
+        self.assertLessEqual(len(secret), 64)
+        self.assertEqual(saved[0][0], secret)
+
+    def test_reuses_existing_installation_secret(self):
+        existing = "existing-secret-" + "x" * 32
+        with patch("multidevice_sync.load_secret", return_value=existing), patch(
+            "multidevice_sync.save_secret"
+        ) as save:
+            secret = load_or_create_device_secret("fake-device-secret.dpapi")
+        self.assertEqual(secret, existing)
+        save.assert_not_called()
+
+
 class MultiDeviceSyncTests(unittest.TestCase):
     def test_one_registered_device_keeps_cloud_sync_disabled(self):
         service = MultiDeviceAccountService.__new__(MultiDeviceAccountService)
@@ -83,6 +105,15 @@ class MultiDeviceSyncTests(unittest.TestCase):
         with self.assertRaises(SyncNotConfigured):
             SyncSettings("api-key", "http://example.test", "google-client").validate()
 
+    def test_settings_reject_non_https_device_issuer_url(self):
+        with self.assertRaises(SyncNotConfigured):
+            SyncSettings(
+                "api-key",
+                "https://example-default-rtdb.firebaseio.com",
+                "google-client",
+                issuer_url="http://issuer.example",
+            ).validate()
+
     def test_public_sync_settings_persist_without_client_secret(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sync_settings.json"
@@ -91,6 +122,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
                 database_url="https://example-default-rtdb.firebaseio.com",
                 google_client_id="desktop-client-id",
                 google_client_secret="must-not-be-written",
+                issuer_url="https://issuer.example",
             )
             save_public_sync_settings(path, settings)
             raw = path.read_text(encoding="utf-8")
@@ -99,6 +131,7 @@ class MultiDeviceSyncTests(unittest.TestCase):
             loaded = load_public_sync_settings(path)
             self.assertEqual(loaded["firebase_api_key"], "firebase-public-key")
             self.assertEqual(loaded["google_client_id"], "desktop-client-id")
+            self.assertEqual(loaded["issuer_url"], "https://issuer.example")
 
     def test_device_id_is_stable_and_created_once(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -667,6 +700,27 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertNotIn("unrelated_secret", projected)
         self.assertNotIn("diagnostics", projected["channels"]["alpha"])
 
+    def test_checkpoint_preserves_error_gate_and_purchase_links(self):
+        source = {
+            "literal_error_gate_started_at": 123.5,
+            "expanded_notifications": {
+                "abc": {
+                    "timestamp": 100,
+                    "text": "Deal",
+                    "purchase_links": ["https://shop.example/item", "javascript:alert(1)"],
+                }
+            },
+        }
+        projected = export_checkpoint_state(source)
+        self.assertEqual(projected["literal_error_gate_started_at"], 123.5)
+        self.assertEqual(
+            projected["expanded_notifications"]["abc"]["purchase_links"],
+            ["https://shop.example/item"],
+        )
+        remote = {"literal_error_gate_started_at": 130}
+        merged = merge_checkpoint_states(source, remote)
+        self.assertEqual(merged["literal_error_gate_started_at"], 130)
+
     def test_build468_error_reminder_next_due_survives_checkpoint_projection(self):
         source = {
             "error_price_reminder": {
@@ -1133,6 +1187,45 @@ class MultiDeviceSyncTests(unittest.TestCase):
         self.assertIsNone(
             MemoryClient().request_priority_handoff("uid", "phone", now=200)
         )
+
+    def test_periodic_reconcile_completes_standby_priority_delay_without_new_sse_event(self):
+        started = threading.Event()
+        class MemoryClient:
+            def set_desired_state(self, *_args, **_kwargs):
+                return {"desired_state": "running"}
+            def read_control(self, _uid):
+                return {"desired_state": "running", "generation": 1}
+            def read_handoff_request(self, _uid):
+                return None
+            def read_active_lease(self, _uid):
+                return None
+            def acquire_lease(self, *_args, **_kwargs):
+                return True
+            def renew_lease(self, *_args, **_kwargs):
+                return True
+            def release_lease(self, *_args, **_kwargs):
+                return True
+            def listen(self, _path, stop_event, _callback, **_kwargs):
+                stop_event.wait(5)
+
+        client = MemoryClient()
+        lease = ScannerLeaseController(
+            client, "uid", "device-standby",
+            ttl_seconds=90, heartbeat_seconds=15,
+        )
+        coordinator = MultiDeviceCoordinator(
+            client, "uid", "device-standby", "standby", lease,
+            on_start=started.set, on_stop=lambda: None,
+        )
+        self.assertFalse(coordinator.request_start())
+        stop_event = threading.Event()
+        monitor = threading.Thread(target=coordinator.run_monitor, args=(stop_event,), daemon=True)
+        monitor.start()
+        try:
+            self.assertTrue(started.wait(4))
+        finally:
+            stop_event.set()
+            monitor.join(timeout=2)
 
     def test_clear_handoff_request_requires_matching_request_id(self):
         store = {

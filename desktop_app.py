@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import ctypes
+import platform
 import sys
 import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from app_paths import user_data_dir
 from config_store import load_config, save_config
@@ -16,6 +17,9 @@ from secret_store import load_secret, save_secret
 from telegram_channel_watcher import ChannelPost, ChannelSource, TelegramChannelWatcher
 from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
+from multidevice_sync import MultiDeviceAccountService, SyncSettings, load_public_sync_settings, save_public_sync_settings
+from shared_secret import decrypt_shared_bot_token, encrypt_shared_bot_token
+from connection_monitor import ConnectionOutageTracker, internet_reachable
 
 POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
@@ -54,12 +58,39 @@ class CyanDealApp:
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
         self.cfg = load_config(self.config_path)
+        self.connection_tracker = ConnectionOutageTracker(DATA_DIR / "connection_state.json")
+        self.sync_settings_path = DATA_DIR / "sync_settings.json"
+        try:
+            self.sync_saved = load_public_sync_settings(self.sync_settings_path)
+        except Exception:
+            self.sync_saved = {
+                "firebase_api_key": "", "database_url": "",
+                "google_client_id": "", "issuer_url": "",
+            }
+        self.sync_service = None
+        self.sync_coordinator = None
+        self.sync_monitor_stop = threading.Event()
+        self.sync_monitor_thread = None
+        self._sync_control_requested = False
+        self._sync_local_lease = False
+        self._sync_scan_credentials = None
+        self._sync_restore_pending = bool(
+            self.sync_saved.get("issuer_url")
+            and (DATA_DIR / "sync_session.dpapi").exists()
+        )
+        self._sync_restore_failed = False
         legacy_token = str(self.cfg.get("bot_token", "") or "")
         if legacy_token and not self.token_path.exists():
             save_secret(legacy_token, self.token_path)
         self.token = tk.StringVar(value=load_secret(self.token_path) or legacy_token)
         self.chat = tk.StringVar(value=str(self.cfg.get("chat_id", "") or ""))
         self.error_chat = tk.StringVar(value=str(self.cfg.get("error_chat_id", "") or ""))
+        self.sync_api_key = tk.StringVar(value=self.sync_saved.get("firebase_api_key", ""))
+        self.sync_database_url = tk.StringVar(value=self.sync_saved.get("database_url", ""))
+        self.sync_google_client_id = tk.StringVar(value=self.sync_saved.get("google_client_id", ""))
+        self.sync_issuer_url = tk.StringVar(value=self.sync_saved.get("issuer_url", ""))
+        self.sync_status = tk.StringVar(value="Chưa cấu hình đồng bộ nhiều thiết bị.")
+        self.sync_passphrase = tk.StringVar(value="")
         self.autostart_var = tk.BooleanVar(value=bool(self.cfg.get("run_on_startup", True)))
         self.status = tk.StringVar(value="Sẵn sàng. Cấu hình Telegram rồi bấm Khởi động.")
         self.channel_status = tk.StringVar(value="Nguồn Telegram: Chưa kiểm tra")
@@ -86,6 +117,8 @@ class CyanDealApp:
         self._log("Không sử dụng TinyFish, không quét sàn và không phân tích link sản phẩm.")
         self._ensure_admin_bot()
         self._apply_windows_startup(self.autostart_var.get())
+        if self._sync_restore_pending:
+            self.root.after(500, self._sync_restore_session)
         # The preference controls both Windows login startup and automatic
         # monitoring whenever the user opens the app manually.
         if self.autostart_var.get():
@@ -117,6 +150,16 @@ class CyanDealApp:
     def _auto_start_if_configured(self):
         """Start monitoring after launch when the saved preference is enabled."""
         if self.running:
+            return
+        if self._sync_restore_pending:
+            self.root.after(1000, self._auto_start_if_configured)
+            return
+        if self._sync_restore_failed:
+            self.status.set("Chưa tự quét: không xác minh được phiên đồng bộ nhiều thiết bị.")
+            self._log("Tự khởi động bị chặn vì phiên đồng bộ đã lưu không thể xác minh; tránh chạy trùng với máy khác.")
+            return
+        if self.sync_service is not None and self.sync_service.pairing_required:
+            self.status.set("Chưa tự quét: thiết bị này cần được ghép nối trước.")
             return
         enabled_channels = self._enabled_sources()
         if not startup_is_ready(
@@ -317,6 +360,7 @@ class CyanDealApp:
             ("channels", "Kênh Telegram"),
             ("rules", "Kết nối & quy tắc"),
             ("users", "Quản lý người dùng"),
+            ("sync", "Đồng bộ thiết bị"),
             ("log", "Nhật ký"),
         )
         for column, (key, label) in enumerate(tab_specs):
@@ -336,12 +380,14 @@ class CyanDealApp:
         channels_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         rules_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         users_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
+        sync_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         log_tab = ttk.Frame(page_host, padding=10, style="Workspace.TFrame")
         self._tab_frames = {
             "overview": overview,
             "channels": channels_tab,
             "rules": rules_tab,
             "users": users_tab,
+            "sync": sync_tab,
             "log": log_tab,
         }
         for page in self._tab_frames.values():
@@ -711,6 +757,56 @@ class CyanDealApp:
         log_frame.rowconfigure(0, weight=1)
         log_frame.columnconfigure(0, weight=1)
 
+        # Trusted multi-device account and pairing controls.
+        sync_box = ttk.LabelFrame(sync_tab, text="Cấu hình đồng bộ an toàn", padding=12)
+        sync_box.pack(fill="x", pady=(0, 8))
+        self._field(sync_box, "Firebase Web API Key", self.sync_api_key, 0)
+        self._field(sync_box, "Realtime Database URL", self.sync_database_url, 1)
+        self._field(sync_box, "Google OAuth Client ID", self.sync_google_client_id, 2)
+        self._field(sync_box, "Dịch vụ cấp quyền (HTTPS)", self.sync_issuer_url, 3)
+        sync_box.columnconfigure(1, weight=1)
+        sync_actions = ttk.Frame(sync_box)
+        sync_actions.grid(row=4, column=1, sticky="e", pady=6)
+        ttk.Button(sync_actions, text="Lưu cấu hình", command=self._save_sync_settings).pack(side="left", padx=4)
+        ttk.Button(sync_actions, text="Đăng nhập Google", command=self._sync_sign_in).pack(side="left", padx=4)
+        ttk.Label(
+            sync_box,
+            text="Các thông tin trên là cấu hình công khai của dự án Firebase và địa chỉ dịch vụ. "
+                 "Khóa Service Account không được nhập hoặc lưu trong ứng dụng Windows.",
+            style="Subtle.TLabel", wraplength=1000, justify="left",
+        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        pairing_box = ttk.LabelFrame(sync_tab, text="Ghép nối và quản lý thiết bị", padding=12)
+        pairing_box.pack(fill="both", expand=True)
+        ttk.Label(pairing_box, textvariable=self.sync_status, foreground="#174a75",
+                  wraplength=1000, justify="left").pack(anchor="w", pady=(0, 8))
+        sync_buttons = ttk.Frame(pairing_box)
+        sync_buttons.pack(fill="x", pady=(0, 8))
+        ttk.Button(sync_buttons, text="Tạo mã ghép nối", command=self._sync_create_pairing).pack(side="left", padx=(0, 6))
+        ttk.Button(sync_buttons, text="Nhập mã ghép nối", command=self._sync_redeem_pairing).pack(side="left", padx=6)
+        ttk.Button(sync_buttons, text="Làm mới thiết bị", command=self._sync_refresh_devices).pack(side="left", padx=6)
+        ttk.Button(sync_buttons, text="Thu hồi thiết bị chọn", command=self._sync_revoke_selected).pack(side="left", padx=6)
+
+        token_share = ttk.Frame(pairing_box)
+        token_share.pack(fill="x", pady=(0, 8))
+        ttk.Label(token_share, text="Mật khẩu chia sẻ Bot Token (tối thiểu 16 ký tự):").pack(side="left", padx=(0, 8))
+        ttk.Entry(token_share, textvariable=self.sync_passphrase, show="•", width=28).pack(side="left", padx=(0, 8))
+        ttk.Button(token_share, text="Mã hóa & chia sẻ Token", command=self._sync_encrypt_token).pack(side="left", padx=4)
+        ttk.Button(token_share, text="Giải mã Token trên máy này", command=self._sync_decrypt_token).pack(side="left", padx=4)
+        self.sync_device_list = tk.Listbox(
+            pairing_box, height=8, exportselection=False, activestyle="none",
+            font=("Segoe UI", 13), foreground="#374151", background="#e5e7eb",
+            selectbackground="#159b67", selectforeground="#ffffff",
+            highlightthickness=1, highlightbackground="#d1d5db", relief="flat", bd=0,
+        )
+        self.sync_device_list.pack(fill="both", expand=True)
+        ttk.Label(
+            pairing_box,
+            text="Quy trình: đăng nhập trên máy đầu tiên → tạo mã ghép nối → đăng nhập trên máy thứ hai → nhập mã. "
+                 "Mã chỉ dùng một lần và hết hạn sau 5 phút. Thu hồi không áp dụng cho máy đang giữ quyền quét.",
+            style="Subtle.TLabel", wraplength=1000, justify="left",
+        ).pack(anchor="w", pady=(8, 0))
+
         ttk.Label(
             log_tab,
             text="Lưu ý: Theo dõi gần realtime qua trang xem trước công khai Telegram. "
@@ -773,6 +869,297 @@ class CyanDealApp:
         self.log.see("end")
         self.log.configure(state="disabled")
 
+    def _current_sync_settings(self) -> SyncSettings:
+        settings = SyncSettings(
+            firebase_api_key=self.sync_api_key.get().strip(),
+            database_url=self.sync_database_url.get().strip(),
+            google_client_id=self.sync_google_client_id.get().strip(),
+            issuer_url=self.sync_issuer_url.get().strip(),
+        )
+        settings.validate()
+        return settings
+
+    def _save_sync_settings(self):
+        try:
+            if self.running or self._sync_control_requested:
+                messagebox.showwarning(
+                    "Đang theo dõi",
+                    "Hãy dừng đồng bộ quét trước khi thay đổi cấu hình dịch vụ.",
+                )
+                return False
+            settings = self._current_sync_settings()
+            save_public_sync_settings(self.sync_settings_path, settings)
+            self.sync_saved = load_public_sync_settings(self.sync_settings_path)
+            if self.sync_service is not None:
+                self.sync_monitor_stop.set()
+                self.sync_service.close()
+            self.sync_service = None
+            self.sync_coordinator = None
+            self.sync_status.set("Đã lưu cấu hình. Anh có thể đăng nhập Google để ghép nối thiết bị.")
+            self._log("Đã lưu cấu hình dịch vụ đồng bộ nhiều thiết bị.")
+            return True
+        except Exception as exc:
+            messagebox.showerror("Cấu hình đồng bộ chưa hợp lệ", str(exc))
+            return False
+
+    def _get_sync_service(self):
+        if self.sync_service is not None:
+            return self.sync_service
+        settings = self._current_sync_settings()
+        self.sync_service = MultiDeviceAccountService(
+            settings,
+            DATA_DIR / "sync_session.dpapi",
+            DATA_DIR / "sync_device.id",
+            platform.node() or "Windows PC",
+            device_secret_path=DATA_DIR / "sync_device_secret.dpapi",
+        )
+        return self.sync_service
+
+    def _sync_restore_session(self):
+        if not self._sync_restore_pending:
+            return
+        # A Windows login can happen before Wi-Fi/Ethernet is ready. Keep the
+        # saved session pending and retry instead of permanently disabling auto-start.
+        if not internet_reachable(timeout=3):
+            self._log("Mạng chưa sẵn sàng; sẽ tự thử khôi phục đồng bộ sau 15 giây.")
+            self.root.after(15000, self._sync_restore_session)
+            return
+        try:
+            service = self._get_sync_service()
+        except Exception as exc:
+            self._sync_restore_failed = True
+            self._sync_restore_pending = False
+            self._post(self._sync_show_error, str(exc))
+            return
+        def worker():
+            try:
+                status = service.restore_session()
+                if status is None:
+                    raise RuntimeError("Không tìm thấy phiên đồng bộ đã lưu.")
+                if not status.get("pairing_required"):
+                    try:
+                        shared_config = service.initialize_shared_config(dict(self.cfg))
+                        self._post(self._sync_apply_shared_config, shared_config)
+                    except Exception as sync_error:
+                        self._post(self._log, f"Chưa đồng bộ được cấu hình dùng chung: {sync_error}")
+                self._sync_restore_failed = False
+                self._sync_restore_pending = False
+                self._post(self._sync_render_status, status)
+                if self.autostart_var.get():
+                    self._post(self.root.after, 500, self._auto_start_if_configured)
+            except Exception as exc:
+                # If connectivity disappeared during the cloud handshake, retry
+                # without treating a temporary outage as a revoked/invalid device.
+                if not internet_reachable(timeout=3):
+                    self._post(self._log, "Mạng bị ngắt trong lúc khôi phục phiên; sẽ tự thử lại sau 15 giây.")
+                    self._post(self.root.after, 15000, self._sync_restore_session)
+                else:
+                    self._sync_restore_failed = True
+                    self._sync_restore_pending = False
+                    self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealSyncSessionRestore", daemon=True).start()
+
+    def _sync_sign_in(self):
+        if not self._save_sync_settings():
+            return
+        try:
+            service = self._get_sync_service()
+        except Exception as exc:
+            messagebox.showerror("Không khởi tạo được đồng bộ", str(exc))
+            return
+        self.sync_status.set("Đang mở trình duyệt để đăng nhập Google…")
+        def worker():
+            try:
+                status = service.sign_in()
+                self._sync_restore_failed = False
+                if not status.get("pairing_required"):
+                    try:
+                        shared_config = service.initialize_shared_config(dict(self.cfg))
+                        self._post(self._sync_apply_shared_config, shared_config)
+                    except Exception as sync_error:
+                        self._post(self._log, f"Chưa đồng bộ được cấu hình dùng chung: {sync_error}")
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealDeviceSignIn", daemon=True).start()
+
+    def _sync_apply_shared_config(self, shared_config):
+        if not isinstance(shared_config, dict):
+            return
+        self.cfg.update(shared_config)
+        self.chat.set(str(self.cfg.get("chat_id") or ""))
+        self.error_chat.set(str(self.cfg.get("error_chat_id") or ""))
+        channels = self.cfg.get("telegram_channels")
+        if isinstance(channels, list):
+            self.channel_config = [dict(item) for item in channels if isinstance(item, dict)]
+            self.watcher.set_channels(self._enabled_sources())
+            self._refresh_channel_list()
+        try:
+            save_config(self.cfg, self.config_path)
+            self._log("Đã đồng bộ cấu hình kênh và nhóm Telegram từ thiết bị tin cậy.")
+        except Exception as exc:
+            self._log(f"Không lưu được cấu hình sau khi đồng bộ: {exc}")
+
+    def _sync_render_status(self, status):
+        if status.get("pairing_required"):
+            self.sync_status.set(
+                "Đã đăng nhập Google nhưng máy này chưa được ghép nối. "
+                "Hãy tạo mã trên một máy đã tin cậy rồi chọn “Nhập mã ghép nối”."
+            )
+        else:
+            count = int(status.get("device_count", 0) or 0)
+            self.sync_status.set(
+                f"Đã kết nối tài khoản {status.get('email') or status.get('uid')}. "
+                f"{count} thiết bị đang hoạt động. "
+                + ("Đồng bộ nhiều máy đã sẵn sàng." if status.get("sync_enabled") else "Đang chờ ghép nối thêm thiết bị.")
+            )
+        self.sync_device_list.delete(0, "end")
+        self._sync_device_ids = []
+        devices = status.get("devices", {})
+        if isinstance(devices, dict):
+            for device_id, item in devices.items():
+                if not isinstance(item, dict):
+                    continue
+                self._sync_device_ids.append(device_id)
+                revoked = bool(item.get("revoked", False))
+                role = str(item.get("role") or "thiết bị")
+                label = str(item.get("label") or device_id)
+                state = "ĐÃ THU HỒI" if revoked else role.upper()
+                self.sync_device_list.insert("end", f"{state} · {label} · {device_id[:8]}")
+                if revoked:
+                    self.sync_device_list.itemconfig("end", foreground="#9ca3af")
+
+    def _sync_show_error(self, message):
+        self.sync_status.set("Đồng bộ gặp lỗi: " + message)
+        self._log("Đồng bộ thiết bị: " + message)
+        messagebox.showerror("Đồng bộ thiết bị", message)
+
+    def _sync_create_pairing(self):
+        if self.sync_service is None:
+            messagebox.showwarning("Chưa đăng nhập", "Anh cần đăng nhập trên máy đang hoạt động trước.")
+            return
+        self.sync_status.set("Đang tạo mã ghép nối…")
+        def worker():
+            try:
+                result = self.sync_service.create_pairing_code()
+                self._post(
+                    messagebox.showinfo,
+                    "Mã ghép nối CyanDeal",
+                    f"Mã: {result['pairing_code']}\nCó hiệu lực trong {result['expires_in']} giây.\n\nNhập mã này trên máy cần ghép nối.",
+                )
+                self._post(self.sync_status.set, "Đã tạo mã ghép nối dùng một lần, hết hạn sau 5 phút.")
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealCreatePairing", daemon=True).start()
+
+    def _sync_redeem_pairing(self):
+        if self.sync_service is None:
+            messagebox.showwarning("Chưa đăng nhập", "Anh cần đăng nhập Google trên máy này trước.")
+            return
+        code = simpledialog.askstring("Ghép nối thiết bị", "Nhập mã 20 ký tự được tạo trên máy đang hoạt động:", parent=self.root)
+        if not code:
+            return
+        self.sync_status.set("Đang xác thực mã ghép nối…")
+        def worker():
+            try:
+                status = self.sync_service.redeem_pairing_code(code)
+                self._sync_restore_failed = False
+                try:
+                    shared_config = self.sync_service.initialize_shared_config(dict(self.cfg))
+                    self._post(self._sync_apply_shared_config, shared_config)
+                except Exception as sync_error:
+                    self._post(self._log, f"Chưa đồng bộ được cấu hình dùng chung: {sync_error}")
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealRedeemPairing", daemon=True).start()
+
+    def _sync_refresh_devices(self):
+        if self.sync_service is None:
+            messagebox.showwarning("Chưa đăng nhập", "Anh cần đăng nhập trước.")
+            return
+        def worker():
+            try:
+                status = self.sync_service.refresh_devices()
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealRefreshDevices", daemon=True).start()
+
+    def _sync_encrypt_token(self):
+        token = self.token.get().strip()
+        passphrase = self.sync_passphrase.get()
+        if not token:
+            messagebox.showwarning("Thiếu Bot Token", "Hãy nhập Bot Token Telegram ở tab Kết nối & quy tắc trước.")
+            return
+        try:
+            payload = encrypt_shared_bot_token(token, passphrase)
+            self.cfg["telegram_bot_token_encrypted"] = payload
+            save_config(self.cfg, self.config_path)
+            self._publish_shared_config_async()
+            self.sync_passphrase.set("")
+            messagebox.showinfo(
+                "Đã mã hóa Bot Token",
+                "Bot Token đã được mã hóa bằng mật khẩu chia sẻ và đưa vào cấu hình đồng bộ. "
+                "Hãy dùng cùng mật khẩu trên thiết bị còn lại để giải mã.",
+            )
+        except Exception as exc:
+            messagebox.showerror("Không mã hóa được Bot Token", str(exc))
+
+    def _sync_decrypt_token(self):
+        payload = self.cfg.get("telegram_bot_token_encrypted")
+        if not isinstance(payload, dict):
+            messagebox.showwarning("Chưa có Bot Token dùng chung", "Thiết bị tin cậy chưa tải lên gói Bot Token đã mã hóa.")
+            return
+        try:
+            token = decrypt_shared_bot_token(payload, self.sync_passphrase.get())
+            self.token.set(token)
+            self.cfg["bot_token"] = token
+            save_secret(token, self.token_path)
+            save_config(self.cfg, self.config_path)
+            self.sync_passphrase.set("")
+            messagebox.showinfo("Đã giải mã Bot Token", "Bot Token đã được lưu cục bộ bằng Windows DPAPI.")
+        except Exception as exc:
+            messagebox.showerror("Không giải mã được Bot Token", str(exc))
+
+    def _sync_revoke_selected(self):
+        if self.sync_service is None or self.sync_service.client is None:
+            messagebox.showwarning("Chưa kết nối", "Anh cần đăng nhập trên một thiết bị đã ghép nối.")
+            return
+        selection = self.sync_device_list.curselection()
+        if not selection:
+            messagebox.showwarning("Chưa chọn thiết bị", "Anh hãy chọn một thiết bị trong danh sách.")
+            return
+        index = selection[0]
+        device_ids = getattr(self, "_sync_device_ids", [])
+        if index >= len(device_ids):
+            return
+        target = device_ids[index]
+        if target == self.sync_service.device_id:
+            messagebox.showwarning("Không thể thu hồi", "Đây là thiết bị đang dùng. Hãy chọn thiết bị khác.")
+            return
+        if not messagebox.askyesno("Thu hồi thiết bị", "Thu hồi quyền truy cập của thiết bị đã chọn?"):
+            return
+        def worker():
+            try:
+                self.sync_service.revoke_device(target)
+                status = self.sync_service.account_status()
+                self._post(self._sync_render_status, status)
+            except Exception as exc:
+                self._post(self._sync_show_error, str(exc))
+        threading.Thread(target=worker, name="CyanDealRevokeDevice", daemon=True).start()
+
+    def _publish_shared_config_async(self):
+        if self.sync_service is None or self.sync_service.client is None:
+            return
+        snapshot = dict(self.cfg)
+        def worker():
+            try:
+                self.sync_service.publish_shared_config(snapshot)
+            except Exception as exc:
+                self._post(self._log, f"Chưa đẩy được cấu hình dùng chung lên cloud: {exc}")
+        threading.Thread(target=worker, name="CyanDealSharedConfigPublisher", daemon=True).start()
+
     def _save(self):
         token = self.token.get().strip()
         chat = self.chat.get().strip()
@@ -798,6 +1185,7 @@ class CyanDealApp:
         self._log("Đã lưu cấu hình Telegram.")
         self.status.set("Đã lưu cấu hình Telegram.")
         self._ensure_admin_bot()
+        self._publish_shared_config_async()
         return True
 
     def _apply_windows_startup(self, enabled: bool):
@@ -1036,6 +1424,7 @@ class CyanDealApp:
             messagebox.showerror("Không lưu được danh sách kênh", str(exc))
             return False
         self._refresh_channel_list()
+        self._publish_shared_config_async()
         enabled = sum(1 for x in self.channel_config if x.get("enabled"))
         self.channel_details.set(f"Đang bật {enabled}/{len(self.channel_config)} kênh. Thay đổi áp dụng từ lượt quét kế tiếp.")
         self._log(f"Đã lưu danh sách kênh: {enabled} kênh đang bật.")
@@ -1184,7 +1573,7 @@ class CyanDealApp:
                     "Deal thường — sản phẩm không cần giảm giá",
                     ChannelPost(
                         post_id=now_id,
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá tham khảo: 500.000đ. "
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá tham khảo: 500.000đ. "
                              "Bài thử không có phần trăm giảm hay từ khóa sale.",
                         links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
@@ -1196,7 +1585,7 @@ class CyanDealApp:
                     "Voucher-only — ảnh voucher, không có sản phẩm",
                     ChannelPost(
                         post_id=now_id + 1,
-                        text="MÃ GIẢM GIÁ TOÀN SÀN\\nMã giảm 10% cho đơn đủ điều kiện. "
+                        text="MÃ GIẢM GIÁ TOÀN SÀN\nMã giảm 10% cho đơn đủ điều kiện. "
                              "Ví dụ kiểm thử, không phải mã đang hoạt động.",
                         photo_url=sample_image,
                         channel_username="kiemthunoibo",
@@ -1208,8 +1597,8 @@ class CyanDealApp:
                     "Lỗi giá — giảm 70%",
                     ChannelPost(
                         post_id=now_id + 2,
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\n"
-                             "Giá tham khảo: 1.290.000đ\\nGiá thử: 387.000đ\\n"
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\n"
+                             "Giá tham khảo: 1.290.000đ\nGiá thử: 387.000đ\n"
                              "Giảm 70%. Ví dụ kiểm thử, không phải ưu đãi đang diễn ra.",
                         links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
@@ -1257,10 +1646,10 @@ class CyanDealApp:
 
             messagebox.showinfo(
                 "Đã kiểm tra bộ lọc và gửi 3 mẫu",
-                "Cả 3 mẫu hợp lệ đã đi qua bộ lọc thật trước khi gửi:\\n"
-                "• Deal thường không cần giảm giá → 🍀\\n"
-                "• Voucher-only có ảnh → 🎁\\n"
-                "• Giảm 70% → 💥\\n\\n"
+                "Cả 3 mẫu hợp lệ đã đi qua bộ lọc thật trước khi gửi:\n"
+                "• Deal thường không cần giảm giá → 🍀\n"
+                "• Voucher-only có ảnh → 🎁\n"
+                "• Giảm 70% → 💥\n\n"
                 "Mẫu trò chuyện không liên quan đã bị bộ lọc loại đúng, không gửi thành deal. "
                 "Đây là dữ liệu giả lập; không phải ưu đãi đang hoạt động.",
             )
@@ -1326,36 +1715,178 @@ class CyanDealApp:
         send_next()
 
     def toggle_scan(self):
-        if self.running:
+        if self.running or self._sync_control_requested:
             self.stop()
         else:
             self.start()
 
     def start(self):
-        if self.running or not self._save():
+        if self._sync_restore_failed:
+            messagebox.showwarning(
+                "Chưa xác minh được đồng bộ",
+                "CyanDeal không thể xác minh phiên đồng bộ đã lưu. Hãy đăng nhập lại hoặc khôi phục dịch vụ trước khi quét để tránh hai máy chạy trùng.",
+            )
             return
-        if not self._enabled_sources():
+        if self.sync_service is not None and self.sync_service.pairing_required:
+            messagebox.showwarning(
+                "Thiết bị chưa ghép nối",
+                "Hãy nhập mã ghép nối từ một thiết bị đã tin cậy trước khi bật quét đồng bộ.",
+            )
+            return
+        if self.running or self._sync_control_requested or not self._save():
+            return
+        enabled_sources = self._enabled_sources()
+        if not enabled_sources:
             messagebox.showwarning("Chưa bật kênh", "Anh cần bật ít nhất một kênh Telegram.")
             return
-        self.watcher.set_channels(self._enabled_sources())
+        self.watcher.set_channels(enabled_sources)
+        self._sync_scan_credentials = (
+            self.token.get().strip(),
+            self.chat.get().strip(),
+            self.error_chat.get().strip(),
+        )
+        if (
+            self.sync_service is not None
+            and self.sync_service.client is not None
+            and self.sync_service.role
+        ):
+            self._start_cloud_controlled_scan(len(enabled_sources))
+        else:
+            self._start_local_scan(len(enabled_sources))
+
+    def _start_local_scan(self, channel_count=None):
+        if self.running:
+            return
+        enabled_sources = self._enabled_sources()
+        self.watcher.set_channels(enabled_sources)
+        credentials = self._sync_scan_credentials or (
+            self.token.get().strip(), self.chat.get().strip(), self.error_chat.get().strip()
+        )
         self.running = True
         self.stop_event.clear()
-        self.scan_button.configure(text="Dừng quét", bg="#159b67", activebackground="#118456")
-        self.status.set(f"Đang khởi động theo dõi {len(self._enabled_sources())} kênh Telegram…")
-        self._log("----------------------------------------")
-        self._log(f"BẮT ĐẦU THEO DÕI {len(self._enabled_sources())} KÊNH ĐANG BẬT (ON).")
-        self._log("Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
-        scan_token = self.token.get().strip()
-        scan_chat = self.chat.get().strip()
-        scan_error_chat = self.error_chat.get().strip()
+        self._post(self._update_scan_button)
+        self._post(self.status.set, f"Đang khởi động theo dõi {len(enabled_sources)} kênh Telegram…")
+        self._post(self._log, "----------------------------------------")
+        self._post(self._log, f"BẮT ĐẦU THEO DÕI {len(enabled_sources)} KÊNH ĐANG BẬT (ON).")
+        self._post(self._log, "Các kênh phản hồi trước được xử lý trước; chu kỳ khoảng 30 giây.")
         self.worker = threading.Thread(
             target=self._poll_loop,
-            args=(scan_token, scan_chat, scan_error_chat),
+            args=credentials,
+            name="CyanDealTelegramWatcher",
             daemon=True,
         )
         self.worker.start()
 
+    def _start_cloud_controlled_scan(self, channel_count):
+        self._sync_control_requested = True
+        def on_start():
+            # Pull/merge sent-post history before this device is allowed to send.
+            self.sync_service.synchronize_watcher_state(self.watcher)
+            self._sync_local_lease = True
+            self._start_local_scan(channel_count)
+
+        def on_stop():
+            self._stop_local_scan_for_handoff()
+            # Do not release the cloud lease if publishing the final checkpoint fails.
+            self.sync_service.publish_shared_checkpoint(self.watcher.export_state())
+            self._sync_local_lease = False
+
+        def on_status(message):
+            if "đã dừng quét trên toàn bộ thiết bị" in str(message).lower():
+                self._sync_control_requested = False
+                self._sync_local_lease = False
+                self._post(self._update_scan_button)
+            self._post(self._set_sync_runtime_status, message)
+
+        try:
+            monitor_alive = (
+                self.sync_coordinator is not None
+                and self.sync_monitor_thread is not None
+                and self.sync_monitor_thread.is_alive()
+            )
+            if not monitor_alive:
+                self.sync_monitor_stop.clear()
+                self.sync_coordinator = self.sync_service.create_coordinator(
+                    on_start=on_start,
+                    on_stop=on_stop,
+                    on_status=on_status,
+                )
+        except Exception as exc:
+            self._sync_control_requested = False
+            self._post(self._sync_show_error, str(exc))
+            return
+
+        self._post(self._update_scan_button)
+        self._post(self.status.set, "Đang xin quyền quét từ CyanDeal Cloud…")
+        def request_start():
+            try:
+                acquired = self.sync_coordinator.request_start()
+                if acquired:
+                    self._post(self._set_sync_runtime_status, "Thiết bị này đã nhận quyền quét.")
+                else:
+                    self._post(self._set_sync_runtime_status, "Đã gửi yêu cầu chạy; đang chờ thiết bị giữ quyền chuyển giao.")
+            except Exception as exc:
+                self._sync_control_requested = False
+                self._post(self._update_scan_button)
+                self._post(self._sync_show_error, str(exc))
+            finally:
+                if (
+                    self.sync_monitor_thread is None
+                    or not self.sync_monitor_thread.is_alive()
+                ):
+                    self.sync_monitor_thread = threading.Thread(
+                        target=self.sync_coordinator.run_monitor,
+                        args=(self.sync_monitor_stop,),
+                        name="CyanDealCloudRuntimeMonitor",
+                        daemon=True,
+                    )
+                    self.sync_monitor_thread.start()
+        threading.Thread(target=request_start, name="CyanDealCloudStartRequest", daemon=True).start()
+
+    def _stop_local_scan_for_handoff(self):
+        if not self.running:
+            return
+        self.stop_event.set()
+        worker = self.worker
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=75)
+            if worker.is_alive():
+                raise RuntimeError("Scanner chưa dừng hoàn toàn; giữ nguyên quyền quét để tránh chạy trùng.")
+        self.running = False
+
+    def _set_sync_runtime_status(self, message):
+        self.status.set(str(message))
+        self._log(str(message))
+
+    def _update_scan_button(self):
+        if self._sync_control_requested:
+            if self.running:
+                text, color = "Dừng quét", "#159b67"
+            else:
+                text, color = "Dừng đồng bộ", "#2563eb"
+        elif self.running:
+            text, color = "Dừng quét", "#159b67"
+        else:
+            text, color = "Khởi động", "#dc4c4c"
+        self.scan_button.configure(
+            state="normal", text=text, bg=color, activebackground=color
+        )
+
     def stop(self):
+        if self.sync_coordinator is not None and self._sync_control_requested:
+            self.scan_button.configure(state="disabled", text="Đang gửi lệnh dừng…", bg="#9ca3af", activebackground="#9ca3af")
+            self.status.set("Đang yêu cầu dừng quét trên tất cả thiết bị…")
+            def request_stop():
+                try:
+                    self.sync_coordinator.request_stop()
+                    self._sync_control_requested = False
+                    self._sync_local_lease = False
+                    self._post(self._finish_stop)
+                except Exception as exc:
+                    self._post(self._sync_show_error, str(exc))
+                    self._post(self._update_scan_button)
+            threading.Thread(target=request_stop, name="CyanDealCloudStopRequest", daemon=True).start()
+            return
         if not self.running:
             return
         self.stop_event.set()
@@ -1365,9 +1896,49 @@ class CyanDealApp:
 
     def _finish_stop(self):
         self.running = False
-        self.scan_button.configure(state="normal", text="Khởi động", bg="#dc4c4c", activebackground="#c83d3d")
-        self.status.set("Đã dừng theo dõi.")
+        self._update_scan_button()
+        if self._sync_control_requested:
+            self.status.set("Quyền quét đã được chuyển sang thiết bị khác. Có thể yêu cầu dừng toàn bộ từ đây.")
+        else:
+            self.status.set("Đã dừng theo dõi.")
         self._log("ĐÃ DỪNG THEO DÕI.")
+
+    def _check_connection_and_notify(self, token, chat_id):
+        event = self.connection_tracker.observe(internet_reachable())
+        if not event or not chat_id:
+            return
+        try:
+            if event["event"] in ("disconnected", "disconnected_pending"):
+                started = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(event["started_at"]))
+                send_message(
+                    token, chat_id,
+                    "⚠️ CYANDEAL MẤT KẾT NỐI INTERNET\n"
+                    f"Không thể liên lạc với dịch vụ mạng từ khoảng {started}. "
+                    "App sẽ tự thử kết nối lại; chưa cần thao tác thủ công.",
+                )
+                self.connection_tracker.mark_disconnect_notice_sent()
+                self._post(self._log, "Đã gửi cảnh báo mất kết nối vào nhóm Telegram.")
+            elif event["event"] in ("reconnected", "reconnected_pending"):
+                minutes = event["duration_seconds"] // 60
+                seconds = event["duration_seconds"] % 60
+                if event.get("disconnect_notice_sent"):
+                    message = (
+                        "✅ CYANDEAL ĐÃ KẾT NỐI LẠI\n"
+                        f"Thời gian gián đoạn khoảng {minutes} phút {seconds} giây. "
+                        "App tiếp tục theo dõi."
+                    )
+                else:
+                    started = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(event["started_at"]))
+                    message = (
+                        "⚠️ CYANDEAL TỪNG MẤT KẾT NỐI\n"
+                        f"Phát hiện gián đoạn từ khoảng {started}, kéo dài {minutes} phút {seconds} giây. "
+                        "Hiện mạng đã trở lại và app đang tiếp tục theo dõi."
+                    )
+                send_message(token, chat_id, message)
+                self.connection_tracker.mark_recovery_notice_sent()
+                self._post(self._log, "Đã gửi thông báo kết nối trở lại vào nhóm Telegram.")
+        except Exception as exc:
+            self._post(self._log, f"Chưa gửi được thông báo trạng thái kết nối: {exc}")
 
     def _poll_loop(self, token, chat_id, error_chat_id):
         previous_errors = None
@@ -1376,7 +1947,16 @@ class CyanDealApp:
             while not self.stop_event.is_set():
                 started = time.monotonic()
                 try:
+                    self._check_connection_and_notify(token, chat_id)
                     result = self.watcher.poll(token, chat_id, error_chat_id)
+                    if self._sync_local_lease and self.sync_service is not None:
+                        try:
+                            self.sync_service.publish_shared_checkpoint(self.watcher.export_state())
+                        except Exception as checkpoint_error:
+                            self._post(
+                                self._log,
+                                f"Chưa đẩy được checkpoint lên cloud; lease heartbeat vẫn tiếp tục: {checkpoint_error}",
+                            )
                     diagnostic = self.watcher.get_diagnostics()
                     self._post(self._update_diagnostics, diagnostic)
                     if first_poll and result.get("baseline"):
@@ -1474,6 +2054,12 @@ class CyanDealApp:
     def _on_close(self):
         if self.running:
             self.stop_event.set()
+        self.sync_monitor_stop.set()
+        if self.sync_service is not None:
+            try:
+                self.sync_service.close()
+            except Exception:
+                pass
         self.admin_stop_event.set()
         self.root.destroy()
 

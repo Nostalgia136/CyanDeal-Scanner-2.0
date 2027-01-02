@@ -1,0 +1,14 @@
+name = "cyandeal-device-issuer"
+main = "src/index.js"
+compatibility_date = "2026-12-29"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cyandeal-device-issuer"
+database_id = "00000000-0000-4000-8000-000000000000"
+
+[vars]
+FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+FIREBASE_DATABASE_URL = "https://REPLACE_WITH_FIREBASE_DATABASE_URL"
+FIREBASE_API_KEY = "REPLACE_WITH_FIREBASE_WEB_API_KEY"
+ALLOWED_ORIGIN = "https://REPLACE_WITH_APPROVED_ORIGIN"
