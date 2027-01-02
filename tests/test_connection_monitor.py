@@ -29,6 +29,29 @@ class ConnectionOutageTrackerTests(unittest.TestCase):
             tracker.mark_recovery_notice_sent()
             self.assertIsNone(tracker.observe(True, now=250))
 
+
+    def test_disconnect_notice_retries_after_app_restart_until_marked_sent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.json"
+            first = ConnectionOutageTracker(path, failure_threshold=1)
+            self.assertEqual(first.observe(False, now=100)["event"], "disconnected")
+
+            restarted = ConnectionOutageTracker(path, failure_threshold=1)
+            pending = restarted.observe(False, now=130)
+            self.assertEqual(pending["event"], "disconnected_pending")
+            restarted.mark_disconnect_notice_sent()
+            self.assertIsNone(restarted.observe(False, now=160))
+
+    def test_sent_disconnect_notice_is_not_repeated_after_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.json"
+            first = ConnectionOutageTracker(path, failure_threshold=1)
+            first.observe(False, now=100)
+            first.mark_disconnect_notice_sent()
+
+            restarted = ConnectionOutageTracker(path, failure_threshold=1)
+            self.assertIsNone(restarted.observe(False, now=130))
+
     def test_outage_survives_app_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.json"
