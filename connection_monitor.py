@@ -1,0 +1,73 @@
+"""Persistent, spam-resistant connectivity outage state for CyanDeal."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+
+class ConnectionOutageTracker:
+    """Detect sustained offline periods and emit one event per transition."""
+
+    def __init__(self, path: str | Path, *, failure_threshold: int = 2):
+        self.path = Path(path)
+        self.failure_threshold = max(1, int(failure_threshold))
+        self.state: dict[str, Any] = {
+            "consecutive_failures": 0,
+            "outage_started_at": None,
+            "disconnect_notice_sent": False,
+        }
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                self.state.update(data)
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(self.path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(self.state, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        os.replace(temporary, self.path)
+
+    def observe(self, connected: bool, *, now: float | None = None) -> dict[str, Any] | None:
+        now = time.time() if now is None else float(now)
+        if not connected:
+            self.state["consecutive_failures"] = int(self.state.get("consecutive_failures", 0)) + 1
+            if (
+                self.state.get("outage_started_at") is None
+                and self.state["consecutive_failures"] >= self.failure_threshold
+            ):
+                self.state["outage_started_at"] = now
+                self.state["disconnect_notice_sent"] = False
+                self._save()
+                return {"event": "disconnected", "started_at": now}
+            self._save()
+            return None
+
+        self.state["consecutive_failures"] = 0
+        started_at = self.state.get("outage_started_at")
+        if started_at is not None:
+            self.state["outage_started_at"] = None
+            self.state["disconnect_notice_sent"] = False
+            self._save()
+            return {
+                "event": "reconnected",
+                "started_at": float(started_at),
+                "ended_at": now,
+                "duration_seconds": max(0, int(now - float(started_at))),
+            }
+        self._save()
+        return None
+
+    def mark_disconnect_notice_sent(self) -> None:
+        self.state["disconnect_notice_sent"] = True
+        self._save()
