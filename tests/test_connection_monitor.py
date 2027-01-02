@@ -24,7 +24,10 @@ class ConnectionOutageTrackerTests(unittest.TestCase):
             up = tracker.observe(True, now=190)
             self.assertEqual(up["event"], "reconnected")
             self.assertEqual(up["duration_seconds"], 60)
-            self.assertIsNone(tracker.observe(True, now=220))
+            pending = tracker.observe(True, now=220)
+            self.assertEqual(pending["event"], "reconnected_pending")
+            tracker.mark_recovery_notice_sent()
+            self.assertIsNone(tracker.observe(True, now=250))
 
     def test_outage_survives_app_restart(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -35,6 +38,20 @@ class ConnectionOutageTrackerTests(unittest.TestCase):
             up = second.observe(True, now=160)
             self.assertEqual(up["event"], "reconnected")
             self.assertEqual(up["duration_seconds"], 60)
+            tracker.mark_recovery_notice_sent()
+            self.assertIsNone(tracker.observe(True, now=190))
+
+    def test_recovery_notice_remains_pending_until_marked_sent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tracker = ConnectionOutageTracker(Path(directory) / "state.json", failure_threshold=1)
+            tracker.observe(False, now=100)
+            tracker.mark_disconnect_notice_sent()
+            tracker.observe(True, now=160)
+            pending = tracker.observe(True, now=190)
+            self.assertEqual(pending["event"], "reconnected_pending")
+            self.assertEqual(pending["duration_seconds"], 60)
+            tracker.mark_recovery_notice_sent()
+            self.assertIsNone(tracker.observe(True, now=220))
 
 
 if __name__ == "__main__":
