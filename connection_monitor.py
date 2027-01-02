@@ -4,8 +4,21 @@ from __future__ import annotations
 import json
 import os
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
+
+
+def internet_reachable(*, timeout: int = 5) -> bool:
+    """Check network reachability without treating an HTTP response as offline."""
+    try:
+        with urllib.request.urlopen("https://api.telegram.org", timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return False
 
 
 class ConnectionOutageTracker:
@@ -51,6 +64,8 @@ class ConnectionOutageTracker:
                 self._save()
                 return {"event": "disconnected", "started_at": now}
             self._save()
+            if self.state.get("outage_started_at") is not None and not self.state.get("disconnect_notice_sent"):
+                return {"event": "disconnected_pending", "started_at": float(self.state["outage_started_at"])}
             return None
 
         self.state["consecutive_failures"] = 0
@@ -64,6 +79,7 @@ class ConnectionOutageTracker:
                 "started_at": float(started_at),
                 "ended_at": now,
                 "duration_seconds": max(0, int(now - float(started_at))),
+                "disconnect_notice_sent": bool(self.state.get("disconnect_notice_sent")),
             }
         self._save()
         return None
