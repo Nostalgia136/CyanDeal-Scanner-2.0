@@ -1906,7 +1906,7 @@ class CyanDealApp:
                 )
                 self.connection_tracker.mark_disconnect_notice_sent()
                 self._post(self._log, "Đã gửi cảnh báo mất kết nối vào nhóm Telegram.")
-            elif event["event"] == "reconnected":
+            elif event["event"] in ("reconnected", "reconnected_pending"):
                 minutes = event["duration_seconds"] // 60
                 seconds = event["duration_seconds"] % 60
                 if event.get("disconnect_notice_sent"):
@@ -1923,6 +1923,7 @@ class CyanDealApp:
                         "Hiện mạng đã trở lại và app đang tiếp tục theo dõi."
                     )
                 send_message(token, chat_id, message)
+                self.connection_tracker.mark_recovery_notice_sent()
                 self._post(self._log, "Đã gửi thông báo kết nối trở lại vào nhóm Telegram.")
         except Exception as exc:
             self._post(self._log, f"Chưa gửi được thông báo trạng thái kết nối: {exc}")
