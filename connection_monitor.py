@@ -69,21 +69,29 @@ class ConnectionOutageTracker:
             return None
 
         self.state["consecutive_failures"] = 0
+        pending_recovery = self.state.get("pending_recovery")
+        if isinstance(pending_recovery, dict):
+            return {"event": "reconnected_pending", **pending_recovery}
         started_at = self.state.get("outage_started_at")
         if started_at is not None:
             notice_sent = bool(self.state.get("disconnect_notice_sent"))
-            self.state["outage_started_at"] = None
-            self.state["disconnect_notice_sent"] = False
-            self._save()
-            return {
-                "event": "reconnected",
+            recovery = {
                 "started_at": float(started_at),
                 "ended_at": now,
                 "duration_seconds": max(0, int(now - float(started_at))),
                 "disconnect_notice_sent": notice_sent,
             }
+            self.state["outage_started_at"] = None
+            self.state["disconnect_notice_sent"] = False
+            self.state["pending_recovery"] = recovery
+            self._save()
+            return {"event": "reconnected", **recovery}
         self._save()
         return None
+
+    def mark_recovery_notice_sent(self) -> None:
+        self.state["pending_recovery"] = None
+        self._save()
 
     def mark_disconnect_notice_sent(self) -> None:
         self.state["disconnect_notice_sent"] = True
