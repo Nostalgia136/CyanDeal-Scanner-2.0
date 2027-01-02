@@ -71,6 +71,7 @@ class ConnectionOutageTracker:
         self.state["consecutive_failures"] = 0
         started_at = self.state.get("outage_started_at")
         if started_at is not None:
+            notice_sent = bool(self.state.get("disconnect_notice_sent"))
             self.state["outage_started_at"] = None
             self.state["disconnect_notice_sent"] = False
             self._save()
@@ -79,7 +80,7 @@ class ConnectionOutageTracker:
                 "started_at": float(started_at),
                 "ended_at": now,
                 "duration_seconds": max(0, int(now - float(started_at))),
-                "disconnect_notice_sent": bool(self.state.get("disconnect_notice_sent")),
+                "disconnect_notice_sent": notice_sent,
             }
         self._save()
         return None
