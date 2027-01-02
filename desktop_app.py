@@ -951,7 +951,7 @@ class CyanDealApp:
                 # If connectivity disappeared during the cloud handshake, retry
                 # without treating a temporary outage as a revoked/invalid device.
                 if not internet_reachable(timeout=3):
-                    self._log("Mạng bị ngắt trong lúc khôi phục phiên; sẽ tự thử lại sau 15 giây.")
+                    self._post(self._log, "Mạng bị ngắt trong lúc khôi phục phiên; sẽ tự thử lại sau 15 giây.")
                     self._post(self.root.after, 15000, self._sync_restore_session)
                 else:
                     self._sync_restore_failed = True
