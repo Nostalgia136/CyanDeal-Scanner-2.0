@@ -1573,7 +1573,7 @@ class CyanDealApp:
                     "Deal thường — sản phẩm không cần giảm giá",
                     ChannelPost(
                         post_id=now_id,
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\nGiá tham khảo: 500.000đ. "
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\nGiá tham khảo: 500.000đ. "
                              "Bài thử không có phần trăm giảm hay từ khóa sale.",
                         links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
@@ -1585,7 +1585,7 @@ class CyanDealApp:
                     "Voucher-only — ảnh voucher, không có sản phẩm",
                     ChannelPost(
                         post_id=now_id + 1,
-                        text="MÃ GIẢM GIÁ TOÀN SÀN\\nMã giảm 10% cho đơn đủ điều kiện. "
+                        text="MÃ GIẢM GIÁ TOÀN SÀN\nMã giảm 10% cho đơn đủ điều kiện. "
                              "Ví dụ kiểm thử, không phải mã đang hoạt động.",
                         photo_url=sample_image,
                         channel_username="kiemthunoibo",
@@ -1597,8 +1597,8 @@ class CyanDealApp:
                     "Lỗi giá — giảm 70%",
                     ChannelPost(
                         post_id=now_id + 2,
-                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\\n"
-                             "Giá tham khảo: 1.290.000đ\\nGiá thử: 387.000đ\\n"
+                        text="Tai nghe Bluetooth UGREEN mẫu CyanDeal Demo\n"
+                             "Giá tham khảo: 1.290.000đ\nGiá thử: 387.000đ\n"
                              "Giảm 70%. Ví dụ kiểm thử, không phải ưu đãi đang diễn ra.",
                         links=["https://www.lazada.vn/products/demo-earbuds"],
                         channel_username="kiemthunoibo",
@@ -1646,10 +1646,10 @@ class CyanDealApp:
 
             messagebox.showinfo(
                 "Đã kiểm tra bộ lọc và gửi 3 mẫu",
-                "Cả 3 mẫu hợp lệ đã đi qua bộ lọc thật trước khi gửi:\\n"
-                "• Deal thường không cần giảm giá → 🍀\\n"
-                "• Voucher-only có ảnh → 🎁\\n"
-                "• Giảm 70% → 💥\\n\\n"
+                "Cả 3 mẫu hợp lệ đã đi qua bộ lọc thật trước khi gửi:\n"
+                "• Deal thường không cần giảm giá → 🍀\n"
+                "• Voucher-only có ảnh → 🎁\n"
+                "• Giảm 70% → 💥\n\n"
                 "Mẫu trò chuyện không liên quan đã bị bộ lọc loại đúng, không gửi thành deal. "
                 "Đây là dữ liệu giả lập; không phải ưu đãi đang hoạt động.",
             )
@@ -1912,7 +1912,7 @@ class CyanDealApp:
                 started = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(event["started_at"]))
                 send_message(
                     token, chat_id,
-                    "⚠️ CYANDEAL MẤT KẾT NỐI INTERNET\\n"
+                    "⚠️ CYANDEAL MẤT KẾT NỐI INTERNET\n"
                     f"Không thể liên lạc với dịch vụ mạng từ khoảng {started}. "
                     "App sẽ tự thử kết nối lại; chưa cần thao tác thủ công.",
                 )
@@ -1923,14 +1923,14 @@ class CyanDealApp:
                 seconds = event["duration_seconds"] % 60
                 if event.get("disconnect_notice_sent"):
                     message = (
-                        "✅ CYANDEAL ĐÃ KẾT NỐI LẠI\\n"
+                        "✅ CYANDEAL ĐÃ KẾT NỐI LẠI\n"
                         f"Thời gian gián đoạn khoảng {minutes} phút {seconds} giây. "
                         "App tiếp tục theo dõi."
                     )
                 else:
                     started = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(event["started_at"]))
                     message = (
-                        "⚠️ CYANDEAL TỪNG MẤT KẾT NỐI\\n"
+                        "⚠️ CYANDEAL TỪNG MẤT KẾT NỐI\n"
                         f"Phát hiện gián đoạn từ khoảng {started}, kéo dài {minutes} phút {seconds} giây. "
                         "Hiện mạng đã trở lại và app đang tiếp tục theo dõi."
                     )
