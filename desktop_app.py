@@ -918,6 +918,12 @@ class CyanDealApp:
     def _sync_restore_session(self):
         if not self._sync_restore_pending:
             return
+        # A Windows login can happen before Wi-Fi/Ethernet is ready. Keep the
+        # saved session pending and retry instead of permanently disabling auto-start.
+        if not internet_reachable(timeout=3):
+            self._log("Mạng chưa sẵn sàng; sẽ tự thử khôi phục đồng bộ sau 15 giây.")
+            self.root.after(15000, self._sync_restore_session)
+            return
         try:
             service = self._get_sync_service()
         except Exception as exc:
@@ -937,14 +943,20 @@ class CyanDealApp:
                     except Exception as sync_error:
                         self._post(self._log, f"Chưa đồng bộ được cấu hình dùng chung: {sync_error}")
                 self._sync_restore_failed = False
-                self._post(self._sync_render_status, status)
-            except Exception as exc:
-                self._sync_restore_failed = True
-                self._post(self._sync_show_error, str(exc))
-            finally:
                 self._sync_restore_pending = False
+                self._post(self._sync_render_status, status)
                 if self.autostart_var.get():
                     self._post(self.root.after, 500, self._auto_start_if_configured)
+            except Exception as exc:
+                # If connectivity disappeared during the cloud handshake, retry
+                # without treating a temporary outage as a revoked/invalid device.
+                if not internet_reachable(timeout=3):
+                    self._log("Mạng bị ngắt trong lúc khôi phục phiên; sẽ tự thử lại sau 15 giây.")
+                    self._post(self.root.after, 15000, self._sync_restore_session)
+                else:
+                    self._sync_restore_failed = True
+                    self._sync_restore_pending = False
+                    self._post(self._sync_show_error, str(exc))
         threading.Thread(target=worker, name="CyanDealSyncSessionRestore", daemon=True).start()
 
     def _sync_sign_in(self):
