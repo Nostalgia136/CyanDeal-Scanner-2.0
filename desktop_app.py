@@ -19,6 +19,7 @@ from telegram_sender import send_message
 from telegram_admin_bot import AdminUserStore, TelegramAdminBot
 from multidevice_sync import MultiDeviceAccountService, SyncSettings, load_public_sync_settings, save_public_sync_settings
 from shared_secret import decrypt_shared_bot_token, encrypt_shared_bot_token
+from connection_monitor import ConnectionOutageTracker, internet_reachable
 
 POLL_SECONDS = 30
 DATA_DIR = user_data_dir()
@@ -57,6 +58,7 @@ class CyanDealApp:
         self.config_path = DATA_DIR / "config.json"
         self.token_path = DATA_DIR / "telegram_bot_token.dpapi"
         self.cfg = load_config(self.config_path)
+        self.connection_tracker = ConnectionOutageTracker(DATA_DIR / "connection_state.json")
         self.sync_settings_path = DATA_DIR / "sync_settings.json"
         try:
             self.sync_saved = load_public_sync_settings(self.sync_settings_path)
@@ -1889,6 +1891,42 @@ class CyanDealApp:
             self.status.set("Đã dừng theo dõi.")
         self._log("ĐÃ DỪNG THEO DÕI.")
 
+    def _check_connection_and_notify(self, token, chat_id):
+        event = self.connection_tracker.observe(internet_reachable())
+        if not event or not chat_id:
+            return
+        try:
+            if event["event"] in ("disconnected", "disconnected_pending"):
+                started = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(event["started_at"]))
+                send_message(
+                    token, chat_id,
+                    "⚠️ CYANDEAL MẤT KẾT NỐI INTERNET\\n"
+                    f"Không thể liên lạc với dịch vụ mạng từ khoảng {started}. "
+                    "App sẽ tự thử kết nối lại; chưa cần thao tác thủ công.",
+                )
+                self.connection_tracker.mark_disconnect_notice_sent()
+                self._post(self._log, "Đã gửi cảnh báo mất kết nối vào nhóm Telegram.")
+            elif event["event"] == "reconnected":
+                minutes = event["duration_seconds"] // 60
+                seconds = event["duration_seconds"] % 60
+                if event.get("disconnect_notice_sent"):
+                    message = (
+                        "✅ CYANDEAL ĐÃ KẾT NỐI LẠI\\n"
+                        f"Thời gian gián đoạn khoảng {minutes} phút {seconds} giây. "
+                        "App tiếp tục theo dõi."
+                    )
+                else:
+                    started = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(event["started_at"]))
+                    message = (
+                        "⚠️ CYANDEAL TỪNG MẤT KẾT NỐI\\n"
+                        f"Phát hiện gián đoạn từ khoảng {started}, kéo dài {minutes} phút {seconds} giây. "
+                        "Hiện mạng đã trở lại và app đang tiếp tục theo dõi."
+                    )
+                send_message(token, chat_id, message)
+                self._post(self._log, "Đã gửi thông báo kết nối trở lại vào nhóm Telegram.")
+        except Exception as exc:
+            self._post(self._log, f"Chưa gửi được thông báo trạng thái kết nối: {exc}")
+
     def _poll_loop(self, token, chat_id, error_chat_id):
         previous_errors = None
         first_poll = True
@@ -1896,6 +1934,7 @@ class CyanDealApp:
             while not self.stop_event.is_set():
                 started = time.monotonic()
                 try:
+                    self._check_connection_and_notify(token, chat_id)
                     result = self.watcher.poll(token, chat_id, error_chat_id)
                     if self._sync_local_lease and self.sync_service is not None:
                         try:
