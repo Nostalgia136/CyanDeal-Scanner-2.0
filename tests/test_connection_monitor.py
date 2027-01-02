@@ -38,8 +38,8 @@ class ConnectionOutageTrackerTests(unittest.TestCase):
             up = second.observe(True, now=160)
             self.assertEqual(up["event"], "reconnected")
             self.assertEqual(up["duration_seconds"], 60)
-            tracker.mark_recovery_notice_sent()
-            self.assertIsNone(tracker.observe(True, now=190))
+            second.mark_recovery_notice_sent()
+            self.assertIsNone(second.observe(True, now=190))
 
     def test_recovery_notice_remains_pending_until_marked_sent(self):
         with tempfile.TemporaryDirectory() as directory:
